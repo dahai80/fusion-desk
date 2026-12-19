@@ -1,0 +1,9 @@
+fusion-desk contains source derived from Airhand.
+
+Upstream project: https://github.com/sqlpxc/airhand
+Upstream version: 0.5.3
+Upstream revision: 7834ffd7855463e7c22e3084f14ab77ebc048b93
+Copyright: Copyright (c) 2026 sqlpxc
+License: MIT; see AIRHAND-LICENSE and vendor/airhand/LICENSE.
+
+The Apache-2.0 license at the repository root applies to Fusion-owned original work. It does not replace or remove upstream rights or notices.
