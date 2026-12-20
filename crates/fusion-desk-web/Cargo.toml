@@ -1,0 +1,31 @@
+[package]
+name = "fusion-desk-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+airhand-link = { path = "../../vendor/airhand/crates/airhand-link", features = ["console"] }
+airhand-proto = { path = "../../vendor/airhand/crates/airhand-proto" }
+anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
+base64 = "0.22"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
+rand = "0.10"
+rcgen = "0.14"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal", "net"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging"] }
+toml = "0.9"
+tower = { version = "0.5", default-features = false, features = ["util"] }
+tower-http = { version = "0.6", features = ["fs"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+tempfile = "3"
