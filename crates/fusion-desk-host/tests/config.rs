@@ -137,3 +137,9 @@ fn set_mode(_path: &Path, _mode: u32) {}
 // keep Duration import used on all platforms (socket timeouts documented below)
 #[allow(dead_code)]
 const TIMEOUT: Duration = Duration::from_secs(5);
+
+#[test]
+fn remote_terminal_defaults_off() {
+    let cfg = fusion_desk_host::config::Settings::default();
+    assert!(!cfg.remote_terminal, "remote shell must be off by default in fusion-desk");
+}

@@ -178,8 +178,10 @@ pub async fn check(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
     if !tls {
         // Basic credentials are only accepted over TLS: the same port
         // serves plain HTTP, and credentials on it could be observed.
-        // Wrong-password guessing is delayed on either transport.
-        if let Some(false) = auth.basic(req.headers()) {
+        // Verification over plain HTTP takes a constant delay whether the
+        // password is right or wrong, so response timing carries no signal
+        // that could be replayed against the TLS side.
+        if auth.basic(req.headers()).is_some() {
             tokio::time::sleep(WRONG_PASSWORD_DELAY).await;
         }
         return unauthorized();

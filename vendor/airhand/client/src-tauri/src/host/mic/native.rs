@@ -34,7 +34,10 @@ unsafe extern "C" {
 pub(super) fn supported() -> bool {
     #[cfg(target_os = "macos")]
     {
-        objc2::available!(macos = 14.2)
+        // fusion-desk patch: the virtual microphone is out of MVP scope
+        // (third_party/NOTICE); report unsupported so no controller can
+        // open an audio input on the host.
+        false
     }
     #[cfg(target_os = "linux")]
     true

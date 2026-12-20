@@ -9,6 +9,9 @@ FAIL=0
 ok() { PASS=$((PASS + 1)); echo "ok - $1"; }
 no() { FAIL=$((FAIL + 1)); echo "FAIL - $1"; }
 
+bash tests/source_boundary.sh > build/package-boundary.log 2>&1 || { echo "FAIL - source boundary"; tail -5 build/package-boundary.log; exit 1; }
+ok "vendored source matches patched manifest"
+
 bash scripts/build.sh > build/package-build.log 2>&1 || { echo "FAIL - build.sh"; tail -20 build/package-build.log; exit 1; }
 ok "build.sh completes"
 

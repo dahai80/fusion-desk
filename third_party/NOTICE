@@ -19,3 +19,10 @@ The Apache-2.0 license at the repository root applies to Fusion-owned original w
   unchanged. Protocol behavior, wire formats, and non-visible identifiers
   (`__AIRHAND_LANG__`, internal keys) are untouched.
 
+- Scope patch (2026-12-20, MVP exclusions): `host/mic/native.rs`
+  `supported()` returns `false` on macOS (virtual microphone out of
+  scope; no controller can open an audio input on the host), and
+  `host/virtual_display/mod.rs` `available()` returns `false` on macOS
+  (virtual display / privacy curtain out of scope). Wire formats and
+  all other paths are untouched. `third_party/airhand-files.sha256` is
+  regenerated against the patched tree after each documented patch.

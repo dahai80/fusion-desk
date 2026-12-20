@@ -4,6 +4,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 
+# Vendored Rust module-resolution alias (clipboard/image.rs re-exported as
+# image.rs); gitignored inside vendor, recreated on every clean checkout.
+SRC="vendor/airhand/client/src-tauri/src"
+[ -e "$SRC/image.rs" ] || ln -s clipboard/image.rs "$SRC/image.rs"
+
 echo "building rust binaries (release)"
 CARGO_TARGET_DIR="$PWD/target" cargo build --release \
     -p fusion-desk-host -p fusion-desk-web -p fusion-desk-relay

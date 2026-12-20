@@ -42,12 +42,23 @@ mkdir -p "$FUSION_DESK_HOME/etc" "$FUSION_DESK_HOME/var/relay"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
     -keyout "$FUSION_DESK_HOME/etc/web.key" -out "$FUSION_DESK_HOME/etc/web.crt" \
     -days 2 -nodes -subj "/CN=fusion-desk-lifecycle" >/dev/null 2>&1
-RELAY_FP=$(shasum -a 256 "$FUSION_DESK_HOME/etc/web.crt" | cut -d' ' -f1)
+RELAY_FP=""
 cat > "$FUSION_DESK_HOME/etc/relay.toml" <<EOF
 listen = "127.0.0.1:15433"
 state_dir = "$FUSION_DESK_HOME/var/relay"
 server_bin = "$FUSION_DESK_HOME/bin/airhand-server"
 EOF
+# Start the relay first so web.toml can pin the relay's own certificate
+# fingerprint (not the web cert's) — the pin must survive a real handshake.
+bash start.sh start relay --home "$FUSION_DESK_HOME" --label-prefix "$LABEL_PREFIX" >> "$LOG" 2>&1 \
+    && ok "start relay" || { no "relay start failed"; tail -10 "$LOG"; exit 1; }
+for i in $(seq 1 40); do
+    [ -f "$FUSION_DESK_HOME/var/relay/cert.pem" ] && break
+    sleep 0.25
+done
+RELAY_FP=$(shasum -a 256 "$FUSION_DESK_HOME/var/relay/cert.pem" 2>/dev/null | cut -d' ' -f1)
+[ -n "$RELAY_FP" ] || { no "relay certificate not generated"; exit 1; }
+ok "relay certificate generated"
 cat > "$FUSION_DESK_HOME/etc/web.toml" <<EOF
 relay_addr = "127.0.0.1:15433"
 relay_fingerprint = "$RELAY_FP"

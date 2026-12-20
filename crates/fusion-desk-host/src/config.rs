@@ -216,7 +216,7 @@ impl Default for Settings {
             play_remote_sound: true,
             privacy_policy: PrivacyPolicy::Manual,
             lock_on_end: false,
-            remote_terminal: true,
+            remote_terminal: false,
             host_view_only: false,
             terminal_shell: None,
             prevent_sleep: false,

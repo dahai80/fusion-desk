@@ -216,3 +216,21 @@ async fn basic_login_is_rejected_on_plain_http() {
         "Basic credentials are only accepted over TLS"
     );
 }
+
+#[tokio::test]
+async fn correct_password_over_plain_http_is_delayed_too() {
+    let (app, dir) = app();
+    let router = router_with(app, &dir);
+    let req = Request::builder()
+        .uri("/")
+        .header(AUTHORIZATION, basic("s3cret"))
+        .body(Body::empty())
+        .unwrap();
+    let start = Instant::now();
+    let res = router.oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    assert!(
+        start.elapsed() >= Duration::from_millis(450),
+        "correct password over plain HTTP must take the same constant time as a wrong one"
+    );
+}

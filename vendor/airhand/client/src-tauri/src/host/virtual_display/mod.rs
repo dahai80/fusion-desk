@@ -598,7 +598,9 @@ pub fn available() -> bool {
     #[cfg(windows)]
     return device::usable();
     #[cfg(target_os = "macos")]
-    return mac::usable();
+    // fusion-desk patch: virtual display / privacy curtain is out of MVP
+    // scope (third_party/NOTICE); report unavailable.
+    return false;
     #[cfg(not(any(windows, target_os = "macos")))]
     false
 }
