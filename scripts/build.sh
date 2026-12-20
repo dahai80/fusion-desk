@@ -18,6 +18,11 @@ echo "building vendored relay server (pinned revision)"
 cp build/airhand-target/release/airhand-server target/release/airhand-server
 
 echo "building web UI"
-(cd web-ui && npm ci --no-audit --no-fund && npm run build)
+# Vendored client sources (../vendor/airhand/client/src) resolve their
+# types by walking up from their own directory; expose the UI workspace
+# node_modules at the repo root so type-checking works in clean trees.
+(cd web-ui && npm ci --no-audit --no-fund)
+[ -e node_modules ] || ln -s web-ui/node_modules node_modules
+(cd web-ui && npm run build)
 
 echo "build complete"
