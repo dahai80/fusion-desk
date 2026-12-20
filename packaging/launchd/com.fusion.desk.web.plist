@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.fusion.desk.web</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>@FUSION_DESK_HOME@/bin/fusion-desk-web</string>
+        <string>--config</string>
+        <string>@FUSION_DESK_HOME@/etc/web.toml</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>@FUSION_DESK_HOME@</string>
+    <key>StandardOutPath</key>
+    <string>@FUSION_DESK_HOME@/var/logs/web.log</string>
+    <key>StandardErrorPath</key>
+    <string>@FUSION_DESK_HOME@/var/logs/web.log</string>
+    <key>KeepAlive</key>
+    <true/>
+    <key>Umask</key>
+    <integer>63</integer>
+    <key>RunAtLoad</key>
+    <false/>
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+</dict>
+</plist>

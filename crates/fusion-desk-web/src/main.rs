@@ -22,6 +22,10 @@ fn main() -> Result<()> {
                 println!("usage: fusion-desk-web --config <web.toml>");
                 return Ok(());
             }
+            "--version" | "-V" => {
+                println!("fusion-desk/{}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
             other => {
                 eprintln!("error: unknown argument '{other}' (expected --config <path>)");
                 std::process::exit(2);

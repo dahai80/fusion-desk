@@ -2,22 +2,52 @@
 
 Private observation and control of an existing logged-in macOS desktop from Android, macOS, and Windows browsers.
 
+fusion-desk watches and intervenes in the Aqua console a training Mac is already logged into — no second display, no extra user session, no public exposure. Access rides the existing Headscale/WireGuard mesh only. Built on the MIT-licensed Airhand 0.5.3 source base, hardened and rebranded; see `third_party/NOTICE`.
+
+## Components
+
+| Crate / app | Role |
+|---|---|
+| `fusion-desk-host` | Headless macOS console service (screen capture, input injection, pairing) |
+| `fusion-desk-relay` | Loopback-only wrapper around the pinned vendored relay server |
+| `fusion-desk-web` | Hardened HTTPS browser controller (auth, sessions, security headers) |
+| `web-ui` | Focused fusion-desk browser console (React/Tailwind, dark mode) |
+
+## Quick start
+
+```bash
+bash scripts/build.sh
+bash scripts/package-macos.sh
+bash scripts/install-local.sh build/fusion-desk-*.tar.gz
+# copy share/config/*.example.toml to etc/, fill in, then:
+bash start.sh start relay web
+```
+
+See [docs/deployment.md](docs/deployment.md) for the full runbook,
+[docs/certificate-enrollment.md](docs/certificate-enrollment.md) for
+controller trust, and [docs/operations.md](docs/operations.md) for
+recovery, upgrades, and rollback. 中文文档见 [README_CN.md](README_CN.md).
+
+## Security posture
+
+- Mandatory password auth; random in-memory sessions (30 min idle /
+  12 h absolute), logout, CSRF-guarded, delayed wrong-password
+  attempts, constant-time comparison.
+- Relay fingerprint pinning enforced; TOFU refused. Wildcard listens
+  refused. Missing certificates refused. Fail closed everywhere.
+- Loopback-only relay; external access only over the private mesh.
+- No dev updater, no privileged helper, no third-party relay or
+  hosted client. Secrets stay on the deployment host, never in git.
+
 ## Status
 
-The repository is being initialized. No application source or runnable release is available yet.
-
-The planned design uses the reviewed, MIT-licensed Airhand 0.5.3 source base with a headless macOS host, a private relay, and a browser controller service on the controlled Mac. Access stays within the existing Headscale/WireGuard network. H.264 is the initial browser interoperability baseline.
-
-The production target is reliable remote observation and intervention beside long-running training jobs. Completion requires real-device acceptance and a 72-hour workload run; it does not mean replacing CrossDesk before every acceptance gate passes and the owner approves cutover.
-
-## Security
-
-The MVP requires mandatory authentication, private HTTPS, protected controller identities, relay certificate pinning, device pairing and revocation, restricted private listeners, and disabled unapproved external egress. The browser controller service terminates end-to-end session encryption and must run on the trusted controlled Mac.
-
-Secrets, certificates, and private keys must remain on deployment hosts and must never be committed.
+Under development. Remaining before 0.1.0: real-device matrix
+acceptance (Android/Windows/macOS Chrome), security review, and a
+72-hour real-training soak. CrossDesk stays the production path until
+every acceptance gate passes and the owner approves cutover.
 
 ## License
 
 fusion-desk is licensed under the Apache License 2.0. See [LICENSE](LICENSE).
 
-Retained third-party source remains under its original license and notices. The selected Airhand source base is MIT-licensed.
+Retained third-party source remains under its original license and notices. The Airhand source base is MIT-licensed (see `third_party/AIRHAND-LICENSE`).

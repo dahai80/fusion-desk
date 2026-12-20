@@ -13,7 +13,7 @@ fn main() {
                 }
             },
             "--version" => {
-                println!("fusion-desk-host {}", fusion_desk_host::VERSION);
+                println!("{}", fusion_desk_host::VERSION);
                 return;
             }
             "--help" | "-h" => {
