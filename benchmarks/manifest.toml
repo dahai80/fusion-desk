@@ -1,0 +1,53 @@
+# Competitive assessment manifest: fixed conditions before any run.
+# Numbers are never inferred; every metric below names how it is
+# collected. Comparators that are not measured under these conditions
+# are recorded as "blocked", never estimated.
+
+[conditions]
+resolution = "1920x1080"
+codec = "h264"
+workload = "static-desktop-cursor"
+network = "loopback"
+duration_seconds = 60
+samples = { reconnect = 10, cpu_rss = 60, frame_interval = 300 }
+
+[comparators.fusion-desk]
+status = "measured-locally"
+method = "host + relay + web on one Mac over loopback; see run.sh"
+
+[comparators.crossdesk]
+status = "blocked-production"
+reason = "production path on the owner's machines; measured only in a dedicated window that cannot destabilize it (Task 8)"
+
+[comparators.browser-alternatives]
+status = "blocked-devices"
+reason = "requires the real-device matrix rig (Task 8): Android/Windows Chrome controllers against a second host"
+
+# Metrics: how each number is produced.
+[metrics.reconnect_ms]
+collect = "kill the relay process, restart it, poll the UDP listener; time from kill to listener back"
+measurable_locally = true
+
+[metrics.cpu_percent]
+collect = "ps sampling of the three fusion-desk processes every 1s"
+measurable_locally = true
+
+[metrics.rss_mb]
+collect = "ps sampling every 1s, sum of RSS across the three processes"
+measurable_locally = true
+
+[metrics.frame_interval_ms]
+collect = "host capture pipeline frame timestamps via the status socket revision stream proxy; deterministic where the rig allows, otherwise blocked"
+measurable_locally = false
+
+[metrics.input_to_visible_ms]
+collect = "requires an external observer (high-speed camera or OS event timestamping) — Task 8 rig"
+measurable_locally = false
+
+[metrics.bandwidth_mbps]
+collect = "loopback interface byte counters delta across the workload window"
+measurable_locally = true
+
+[metrics.stability_30min]
+collect = "SOAK=1 extends the cpu/rss sampling window to 1800s; session must stay connected"
+measurable_locally = true
