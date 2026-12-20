@@ -16,3 +16,5 @@ dist/
 build/
 coverage/
 *.log
+vendor/airhand/target
+vendor/airhand/client/src-tauri/gen/
