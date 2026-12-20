@@ -1,0 +1,18 @@
+# Airhand Upstream Boundary
+
+fusion-desk uses one vendored Airhand source revision for the macOS host, private relay, protocol/link libraries, and browser controller. The source revision is recorded in `upstream.env`; file integrity is recorded in `third_party/airhand-files.sha256`.
+
+## Why vendored
+
+Airhand uses separate root, desktop-client, and web Cargo workspaces. The host library also carries desktop application configuration/status dependencies. External path patches across those roots would be harder to reproduce and audit than one source snapshot with explicit Fusion changes. fusion-desk does not maintain a second submodule or path-dependency pattern.
+
+## Import rules
+
+- Import only with `scripts/import-airhand.sh` from the exact reviewed commit and a clean source checkout.
+- Never run upstream scripts during import.
+- Native mobile applications, hosted release automation, credentials, and Git metadata are excluded.
+- Retain upstream MIT license and source notices. Fusion-owned changes are Apache-2.0 unless a file retains its upstream notice.
+- Record every later in-tree upstream modification and, for a general defect, open an upstream English issue.
+- Build host, web, and relay from the same revision. Updating one component alone is forbidden.
+
+Run `bash scripts/check-source-boundary.sh` before builds and releases.

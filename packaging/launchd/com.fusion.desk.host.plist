@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.fusion.desk.host</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>@FUSION_DESK_HOME@/bin/fusion-desk-host</string>
+        <string>--config</string>
+        <string>@FUSION_DESK_HOME@/etc/host.toml</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>@FUSION_DESK_HOME@</string>
+    <key>StandardOutPath</key>
+    <string>@FUSION_DESK_HOME@/var/logs/host.log</string>
+    <key>StandardErrorPath</key>
+    <string>@FUSION_DESK_HOME@/var/logs/host.log</string>
+    <!-- The host captures the logged-in Aqua console: it must run inside
+         the user's GUI session, so this is a user LaunchAgent, never a
+         system daemon. It is NOT kept alive on purpose: a crashed host
+         must not auto-respawn and surprise whoever sits at the screen. -->
+    <key>KeepAlive</key>
+    <false/>
+    <key>Umask</key>
+    <integer>63</integer>
+    <key>RunAtLoad</key>
+    <false/>
+    <key>LimitLoadToSessionType</key>
+    <string>Aqua</string>
+</dict>
+</plist>

@@ -1,0 +1,8 @@
+@import "tailwindcss";
+
+/* fusion-desk chrome sits on top of the vendored console styles; only
+   this file may use Tailwind utilities. */
+
+.fusion-status-dot {
+    @apply inline-block size-2 rounded-full;
+}

@@ -1,0 +1,15 @@
+# fusion-desk-host example configuration.
+#
+# The relay address must be a loopback address: the relay never gets a
+# public port. Remote access rides the WireGuard mesh (Headscale) and
+# reaches this relay over the tailnet interface's loopback or a local
+# port forward — never an exposed public listener.
+relay_addr = "127.0.0.1:14433"
+
+# Fingerprint of the relay's TLS certificate (hex, 64 chars). The host
+# refuses to talk to a relay whose fingerprint does not match.
+relay_fp = "0000000000000000000000000000000000000000000000000000000000000000"
+
+# State directory: pairing state, server trust, the status socket, and
+# the instance lock live here. Must exist and be mode 0700.
+state_dir = "/var/lib/fusion-desk/host"

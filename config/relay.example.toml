@@ -1,0 +1,17 @@
+# fusion-desk-relay example configuration.
+#
+# listen must be a loopback address: the relay never gets a public port.
+# Hosts and controllers reach it over the WireGuard mesh (Headscale) —
+# on the same machine via loopback, on other mesh nodes via a local
+# port forward or the tailnet interface's local address.
+listen = "127.0.0.1:14433"
+
+# State directory: TLS certificate, private key, and the session database
+# live here. Created with mode 0700 if missing. Provision it on the
+# deployment host; never copy it between machines.
+state_dir = "/var/lib/fusion-desk/relay"
+
+# Path to the pinned vendored relay server binary.
+# Build it once from the vendored workspace:
+#   (cd vendor/airhand && cargo build --release -p airhand-server)
+server_bin = "/opt/fusion-desk/bin/airhand-server"

@@ -1,0 +1,14 @@
+{
+ "product": "fusion-desk",
+ "conditions": {
+  "resolution": "1920x1080",
+  "codec": "h264",
+  "workload": "static-desktop-cursor",
+  "network": "loopback"
+ },
+ "samples": {
+  "bandwidth_mbps": [
+   2.048
+  ]
+ }
+}

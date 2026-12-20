@@ -1,0 +1,24 @@
+.DS_Store
+.worktrees/
+.superpowers/
+.claude/settings.local.json
+.remember/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.mobileprovision
+node_modules/
+target/
+dist/
+build/
+coverage/
+*.log
+vendor/airhand/target
+vendor/airhand/client/src-tauri/gen/
+
+# Build glue: #[path]-mounted modules resolve submodules in the file's own directory, so the vendored clipboard.rs `mod image;` needs a same-dir alias (Rust submodule lookup quirk; vendored bytes untouched)
+vendor/airhand/client/src-tauri/src/image.rs
+/node_modules

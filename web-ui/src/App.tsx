@@ -1,0 +1,87 @@
+import { useEffect } from "react";
+import { ConfirmDialog } from "@vendor/components/ConfirmDialog.tsx";
+import { HomeView } from "@vendor/components/HomeView.tsx";
+import { SessionView } from "@vendor/components/SessionView.tsx";
+import { SettingsView } from "@vendor/components/SettingsView.tsx";
+import { TitleBar } from "@vendor/components/TitleBar.tsx";
+import { WallpaperProvider } from "@vendor/components/Wallpaper.tsx";
+import { WebUnsupported, webUnsupported } from "@vendor/components/WebUnsupported.tsx";
+import { api } from "@vendor/lib/api.ts";
+import { supportedWebDecoders } from "@vendor/lib/codec.ts";
+import { setLang, useLang } from "@vendor/lib/i18n.ts";
+import { markPlatform } from "@vendor/lib/platform.ts";
+import { isDesktop, observeServer, store, useStore } from "@vendor/lib/store.ts";
+import type { RemoteSession } from "@vendor/lib/session.ts";
+import { watchVisibility } from "@vendor/lib/visibility.ts";
+
+markPlatform();
+
+// fusion-desk focused console: single-host viewing and control. The
+// upstream multi-window surfaces (popouts, terminal tabs) and remote
+// power/privacy displays are intentionally not part of this build.
+
+export function App() {
+    useLang();
+    const unsupported = webUnsupported();
+    return unsupported ? <WebUnsupported reason={unsupported} /> : <Main />;
+}
+
+function Main() {
+    const view = useStore((s) => s.view);
+    const sessions = useStore((s) => s.sessions);
+
+    useEffect(() => {
+        const unVisibility = watchVisibility(document, store.setConsoleHidden, api.frame?.visibilityWindow());
+        const unLang = api.onLangChanged(setLang);
+        let live = true;
+        void Promise.all([
+            api.appInfo(),
+            api.serverSettings?.get().catch((e) => {
+                console.warn("can't load relay servers", e);
+                return undefined;
+            }),
+        ]).then(([info, cfg]) => {
+            if (!live) return;
+            store.configureServers(info, cfg);
+            setLang(info.lang);
+        });
+        const unServer = observeServer(api);
+        void supportedWebDecoders().then(store.setWebDecoders);
+        // Web: closing or reloading the tab drops every session; ask first.
+        const confirmLeave = (e: BeforeUnloadEvent) => {
+            if (api.kind === "web" && store.get().sessions.length > 0) e.preventDefault();
+        };
+        window.addEventListener("beforeunload", confirmLeave);
+        return () => {
+            unVisibility();
+            live = false;
+            unServer?.();
+            unLang();
+            window.removeEventListener("beforeunload", confirmLeave);
+        };
+    }, []);
+
+    // Terminal tabs are not part of the focused console: only remote
+    // desktop sessions get a view here.
+    const active = sessions.find(
+        (s): s is RemoteSession => s.id === view && isDesktop(s),
+    );
+
+    return (
+        <div className="app">
+            <WallpaperProvider visible={!active}>
+                <TitleBar />
+                <main className="main">
+                    {view === "settings" ? (
+                        <SettingsView />
+                    ) : active ? (
+                        <SessionView key={active.id} s={active} />
+                    ) : (
+                        <HomeView />
+                    )}
+                </main>
+            </WallpaperProvider>
+            <ConfirmDialog />
+        </div>
+    );
+}

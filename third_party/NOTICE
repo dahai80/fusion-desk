@@ -1,0 +1,28 @@
+fusion-desk contains source derived from Airhand.
+
+Upstream project: https://github.com/sqlpxc/airhand
+Upstream version: 0.5.3
+Upstream revision: 7834ffd7855463e7c22e3084f14ab77ebc048b93
+Copyright: Copyright (c) 2026 sqlpxc
+License: MIT; see AIRHAND-LICENSE and vendor/airhand/LICENSE.
+
+The Apache-2.0 license at the repository root applies to Fusion-owned original work. It does not replace or remove upstream rights or notices.
+
+## Documented patches (deviations from the pinned revision)
+
+- Branding patch (2026-12-20, product-layer directive): user-visible device
+  and UI label string literals in `vendor/airhand/client/src-tauri/src/`
+  (`"Airhand` → `"fusion-desk`, 28 files: device names, tray, config
+  defaults, test assertions of the same labels). The web bundle applies
+  the equivalent replacement at build time (`web-ui/vite.config.ts`,
+  `fusionBrand` plugin); vendored client TS/TSX files on disk are
+  unchanged. Protocol behavior, wire formats, and non-visible identifiers
+  (`__AIRHAND_LANG__`, internal keys) are untouched.
+
+- Scope patch (2026-12-20, MVP exclusions): `host/mic/native.rs`
+  `supported()` returns `false` on macOS (virtual microphone out of
+  scope; no controller can open an audio input on the host), and
+  `host/virtual_display/mod.rs` `available()` returns `false` on macOS
+  (virtual display / privacy curtain out of scope). Wire formats and
+  all other paths are untouched. `third_party/airhand-files.sha256` is
+  regenerated against the patched tree after each documented patch.
