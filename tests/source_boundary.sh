@@ -28,8 +28,11 @@ done
 [ -f "$ROOT/third_party/airhand-files.sha256" ] || fail "missing source manifest"
 (
     cd "$ROOT/vendor/airhand"
-    shasum -a 256 -c "$ROOT/third_party/airhand-files.sha256" >/dev/null
-) || fail "vendored content differs from import manifest"
+    /usr/bin/find . -type f \
+        ! -path './client/dist/*' ! -path './client/src-tauri/gen/*' ! -path './target/*' \
+        -print | LC_ALL=C sort | xargs shasum -a 256
+) | diff - "$ROOT/third_party/airhand-files.sha256" \
+    || fail "vendored content differs from manifest (or generated files drifted in)"
 
 if /usr/bin/grep -R -l -E '/Users/dahai/(harness|fusion/fusion-remote)|tmp_file-for-apikey' \
     "$ROOT/vendor/airhand" "$ROOT/upstream.env" "$ROOT/third_party" >/dev/null 2>&1; then
