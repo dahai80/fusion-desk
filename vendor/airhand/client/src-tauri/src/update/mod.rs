@@ -284,7 +284,7 @@ pub fn pick(
             if (channel == Channel::Stable && pre) || v <= *current {
                 return None;
             }
-            let name = format!("Airhand_{v}_{suffix}");
+            let name = format!("fusion-desk_{v}_{suffix}");
             let a = r.assets.iter().find(|a| a.name == name)?;
             if !a.browser_download_url.starts_with(&download) {
                 return None;
@@ -535,7 +535,7 @@ impl Worker {
                 let found = pick(list, channel, &current, self.repo, ASSET_SUFFIX);
                 match &found {
                     Some(r) => info!(version = r.version, "a new version is available"),
-                    None => info!(channel = channel.code(), "Airhand is up to date"),
+                    None => info!(channel = channel.code(), "fusion-desk is up to date"),
                 }
                 // 检查期间换了通道：这次的结果不算，按新的通道再查（Recheck 已经排着了）
                 if self.hub.borrow().update.channel != channel {
@@ -664,7 +664,7 @@ mod tests {
         }];
         if with_asset {
             assets.push(GhAsset {
-                name: format!("Airhand_{v}_{SUFFIX}"),
+                name: format!("fusion-desk_{v}_{SUFFIX}"),
                 browser_download_url: format!(
                     "https://github.com/{REPO}/releases/download/{tag}/Airhand_{v}_{SUFFIX}"
                 ),
@@ -768,7 +768,7 @@ mod tests {
             r.page,
             format!("https://github.com/{REPO}/releases/tag/v0.4.1")
         );
-        assert_eq!(r.asset.name, "Airhand_0.4.1_windows-x64-setup.exe");
+        assert_eq!(r.asset.name, "fusion-desk_0.4.1_windows-x64-setup.exe");
         assert_eq!(r.asset.size, 4_000_000);
         assert_eq!(r.asset.sha256, Some([0xab; 32]));
         assert!(r.asset.sums.unwrap().ends_with("/v0.4.1/SHA256SUMS.txt"));
@@ -779,7 +779,7 @@ mod tests {
         // GitHub API 的回答（截取）
         let json = r#"[{"tag_name":"v0.4.1-rc.4","draft":false,"prerelease":true,
             "html_url":"https://github.com/sqlpxc/airhand/releases/tag/v0.4.1-rc.4","published_at":"2026-11-28T10:09:12Z",
-            "assets":[{"name":"Airhand_0.4.1-rc.4_windows-x64-setup.exe","size":4331010,
+            "assets":[{"name":"fusion-desk_0.4.1-rc.4_windows-x64-setup.exe","size":4331010,
             "digest":"sha256:eb9901c6be1e4a137095007aeeeb9d3d52a24fd02f3a6c13054db6291d13e714",
             "browser_download_url":"https://github.com/sqlpxc/airhand/releases/download/v0.4.1-rc.4/Airhand_0.4.1-rc.4_windows-x64-setup.exe"}]}]"#;
         let list: Vec<GhRelease> = serde_json::from_str(json).unwrap();
@@ -804,10 +804,10 @@ mod tests {
             "CD".repeat(32)
         );
         assert_eq!(
-            sum_of(&sums, "Airhand_0.4.1_windows-x64-setup.exe"),
+            sum_of(&sums, "fusion-desk_0.4.1_windows-x64-setup.exe"),
             Some([0xcd; 32])
         );
-        assert_eq!(sum_of(&sums, "Airhand_0.4.1_linux-x64.deb"), None);
+        assert_eq!(sum_of(&sums, "fusion-desk_0.4.1_linux-x64.deb"), None);
         // sha256sum -b 的写法
         assert_eq!(
             sum_of(&format!("{} *a.deb", "22".repeat(32)), "a.deb"),

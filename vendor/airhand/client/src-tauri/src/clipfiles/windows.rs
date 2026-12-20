@@ -71,7 +71,7 @@ fn formats() -> &'static Formats {
             descriptor: RegisterClipboardFormatW(CFSTR_FILEDESCRIPTORW) as u16,
             contents: RegisterClipboardFormatW(CFSTR_FILECONTENTS) as u16,
             effect: RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT) as u16,
-            marker: RegisterClipboardFormatW(w!("Airhand Remote Files")) as u16,
+            marker: RegisterClipboardFormatW(w!("fusion-desk Remote Files")) as u16,
         }
     })
 }

@@ -105,7 +105,7 @@ pub(super) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .https_only(true)
         .user_agent(format!(
-            "Airhand/{} ({})",
+            "fusion-desk/{} ({})",
             crate::config::VERSION,
             std::env::consts::OS
         ))

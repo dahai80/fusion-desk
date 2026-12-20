@@ -58,7 +58,7 @@ pub fn state() -> Option<State> {
 ///
 /// `interactive`：用户点了开关。要在系统设置里允许时直接打开那个页面（第一次运行时默认打开的那次不打开，免得吓人）
 pub fn set(on: bool, interactive: bool) -> Result<State, String> {
-    let before = state().ok_or("Airhand isn't running from an app bundle")?;
+    let before = state().ok_or("fusion-desk isn't running from an app bundle")?;
     // 查一次就能决定做什么；只有实际登记 / 注销之后才需要再问系统。
     let after = match step(on, before) {
         Step::Nothing | Step::OpenSettings => before,

@@ -54,7 +54,7 @@ const SETTINGS_SDDL: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;W
 /// 设置文件所在的目录：`%ProgramData%\Airhand\VirtualDisplay`
 pub fn settings_dir() -> PathBuf {
     let data = std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into());
-    PathBuf::from(data).join("Airhand").join("VirtualDisplay")
+    PathBuf::from(data).join("fusion-desk").join("VirtualDisplay")
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -502,7 +502,7 @@ pub fn install(inf: &Path) -> Result<Installed> {
 pub fn uninstall() -> Result<()> {
     ensure!(elevated(), "administrator rights are needed");
     if !recorded() {
-        info!("Airhand didn't install a virtual display driver, nothing to remove");
+        info!("fusion-desk didn't install a virtual display driver, nothing to remove");
         return Ok(());
     }
     super::recover();

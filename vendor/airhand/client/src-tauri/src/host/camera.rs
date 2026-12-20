@@ -116,13 +116,13 @@ mod usb {
         }
         let config = match size {
             Some((w, h)) => CameraConfig::default()
-                .product("Airhand Screen")
+                .product("fusion-desk Screen")
                 .serial("AIRHANDSCREEN1")
                 .format(VideoFormat::Nv12)
                 .size(w, h)
                 .fps(60),
             None => CameraConfig::default()
-                .product("Airhand Camera")
+                .product("fusion-desk Camera")
                 .serial("AIRHANDCAMERA1")
                 .format(VideoFormat::Mjpeg)
                 .size(1280, 720)

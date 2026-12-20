@@ -1534,18 +1534,18 @@ mod tests {
         let mut original = view(&[1, 0]);
         original[0].max_short = 720;
         let vd = VirtualScreen {
-            extension: Some("Airhand".into()),
+            extension: Some("fusion-desk".into()),
             ..Default::default()
         };
         assert_eq!(extension_index(&screens, &vd, None), None);
-        let mirrored = [screens[0].clone(), d(1, "Airhand", 0, 1920, 1080)];
+        let mirrored = [screens[0].clone(), d(1, "fusion-desk", 0, 1920, 1080)];
         assert_eq!(extension_index(&mirrored, &vd, None), None);
         assert_eq!(
-            extension_index(&[d(0, "Airhand", 0, 1920, 1080)], &vd, None),
+            extension_index(&[d(0, "fusion-desk", 0, 1920, 1080)], &vd, None),
             None
         );
         let old = screens.clone();
-        screens.push(d(2, "Airhand", 3520, 1920, 1080));
+        screens.push(d(2, "fusion-desk", 3520, 1920, 1080));
         let selected = mode.select(
             &old,
             &original,
@@ -1557,7 +1557,7 @@ mod tests {
         // 新屏换到了左边，原有的副屏成了 2。不能用刚看到的临时视图覆盖之前保存的视图
         let moved = vec![
             old[0].clone(),
-            d(1, "Airhand", -1920, 1920, 1080),
+            d(1, "fusion-desk", -1920, 1920, 1080),
             d(2, "Other", 1920, 1600, 900),
         ];
         let selected = mode.select(

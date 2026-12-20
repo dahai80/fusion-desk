@@ -179,7 +179,7 @@ fn spawn_command(size: TermSize, command: &str) -> windows::core::Result<Pty> {
         },
         lpAttributeList: attrs.ptr(),
     };
-    let env = env_block(&[("COLORTERM", "truecolor"), ("TERM_PROGRAM", "Airhand")]);
+    let env = env_block(&[("COLORTERM", "truecolor"), ("TERM_PROGRAM", "fusion-desk")]);
     let home = std::env::var_os("USERPROFILE").map(wide);
     let mut cmdline = wide(command);
     let mut pi = PROCESS_INFORMATION::default();

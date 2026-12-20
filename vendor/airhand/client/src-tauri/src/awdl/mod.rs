@@ -334,8 +334,8 @@ fn install(app: AppHandle, enable: bool) {
     refresh();
     std::thread::spawn(move || {
         let r = helper::install(&tr!(
-            "Airhand 要安装一个小组件，在远程控制时暂停隔空投送，让 Wi-Fi 更流畅。",
-            "Airhand wants to install a small helper that pauses AirDrop during remote control for smoother Wi-Fi."
+            "fusion-desk 要安装一个小组件，在远程控制时暂停隔空投送，让 Wi-Fi 更流畅。",
+            "fusion-desk wants to install a small helper that pauses AirDrop during remote control for smoother Wi-Fi."
         ));
         {
             let mut st = state();
@@ -380,8 +380,8 @@ pub fn remove() -> Result<(), String> {
         return Ok(());
     }
     let r = helper::uninstall(&tr!(
-        "Airhand 要移除在远程控制时暂停隔空投送的组件。",
-        "Airhand wants to remove the helper that pauses AirDrop during remote control."
+        "fusion-desk 要移除在远程控制时暂停隔空投送的组件。",
+        "fusion-desk wants to remove the helper that pauses AirDrop during remote control."
     ));
     state().installed = None;
     r.map_err(|e| e.to_string())

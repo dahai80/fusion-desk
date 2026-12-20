@@ -93,7 +93,7 @@ use windows::Win32::System::Threading::{
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
 /// 系统服务的名称
-pub const SERVICE_NAME: &str = "Airhand";
+pub const SERVICE_NAME: &str = "fusion-desk";
 /// 开机启动托盘的注册表位置（为所有用户安装时在 HKLM 下，仅为当前用户安装时在 HKCU 下）
 const RUN_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
 /// 任务管理器的"启动应用"（还有"设置 → 应用 → 启动"）里启用 / 禁用过的启动项记在这里：一项一个值，值名和 [`RUN_KEY`]
@@ -209,7 +209,7 @@ fn init_debug_logging() {
             if self.0.is_empty() {
                 return;
             }
-            let text = format!("Airhand: {}", String::from_utf8_lossy(&self.0));
+            let text = format!("fusion-desk: {}", String::from_utf8_lossy(&self.0));
             unsafe {
                 windows::Win32::System::Diagnostics::Debug::OutputDebugStringW(&HSTRING::from(text))
             };
@@ -412,7 +412,7 @@ pub fn quit(on_stopped: impl FnOnce() + Send + 'static) {
                 MessageBoxW(
                     None,
                     &text,
-                    w!("Airhand"),
+                    w!("fusion-desk"),
                     MB_OK | MB_ICONERROR | MB_SETFOREGROUND,
                 );
             }
@@ -543,7 +543,7 @@ fn set_run_key(on: bool) -> Result<()> {
 fn install() -> Result<()> {
     let exe = std::env::current_exe()?;
     let bin = HSTRING::from(format!("\"{}\" --service", exe.display()));
-    let display = HSTRING::from("Airhand");
+    let display = HSTRING::from("fusion-desk");
     crate::config::ensure_file().context("can't create config.toml")?;
     let autostart = crate::config::settings().autostart;
     let start_type: SERVICE_START_TYPE = if autostart {
@@ -596,7 +596,7 @@ fn install() -> Result<()> {
     };
 
     unsafe {
-        let mut desc: Vec<u16> = "Airhand remote desktop host: lets this computer be controlled remotely, including the sign-in screen and UAC prompts."
+        let mut desc: Vec<u16> = "fusion-desk remote desktop host: lets this computer be controlled remotely, including the sign-in screen and UAC prompts."
             .encode_utf16()
             .chain([0])
             .collect();
@@ -836,11 +836,11 @@ fn process_path(pid: u32) -> Option<PathBuf> {
 pub fn show_not_installed() {
     use windows::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MessageBoxW};
     let text = HSTRING::from(tr!(
-        "Airhand 需要安装后才能使用：请运行 Airhand 安装程序。\n\n为所有用户安装时，Airhand 作为系统服务运行，锁屏、登录界面和 UAC 确认框也能被远程控制（需要管理员权限）。没有管理员权限也可以仅为自己安装，只是这些不能控制。",
-        "Airhand needs to be installed: please run the Airhand installer.\n\nInstalled for all users, Airhand runs as a system service, so the lock screen, the sign-in screen and UAC prompts can be controlled remotely too (needs administrator rights). Without administrator rights you can install it just for yourself, only those can't be controlled."
+        "fusion-desk 需要安装后才能使用：请运行 Airhand 安装程序。\n\n为所有用户安装时，Airhand 作为系统服务运行，锁屏、登录界面和 UAC 确认框也能被远程控制（需要管理员权限）。没有管理员权限也可以仅为自己安装，只是这些不能控制。",
+        "fusion-desk needs to be installed: please run the Airhand installer.\n\nInstalled for all users, Airhand runs as a system service, so the lock screen, the sign-in screen and UAC prompts can be controlled remotely too (needs administrator rights). Without administrator rights you can install it just for yourself, only those can't be controlled."
     ));
     unsafe {
-        MessageBoxW(None, &text, w!("Airhand"), MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(None, &text, w!("fusion-desk"), MB_OK | MB_ICONINFORMATION);
     }
 }
 

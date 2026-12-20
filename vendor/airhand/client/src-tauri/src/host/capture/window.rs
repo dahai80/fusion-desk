@@ -559,7 +559,7 @@ mod tests {
                 let hwnd = CreateWindowExW(
                     WS_EX_NOACTIVATE,
                     w!("STATIC"),
-                    w!("Airhand capture test"),
+                    w!("fusion-desk capture test"),
                     WS_POPUP | WS_VISIBLE | WINDOW_STYLE(style | 0x100), // SS_NOTIFY：接受鼠标命中
                     50,
                     50,
@@ -604,7 +604,7 @@ mod tests {
                 CreateWindowExW(
                     WS_EX_NOACTIVATE,
                     w!("#32770"),
-                    w!("Airhand caption test"),
+                    w!("fusion-desk caption test"),
                     WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                     50,
                     50,

@@ -67,18 +67,18 @@ pub fn done(mtm: MainThreadMarker, problems: &[String]) {
     let alert = NSAlert::new(mtm);
     let text = if problems.is_empty() {
         alert.setMessageText(&NSString::from_str(&tr!(
-            "Airhand 已卸载",
-            "Airhand has been uninstalled"
+            "fusion-desk 已卸载",
+            "fusion-desk has been uninstalled"
         )));
         tr!(
-            "Airhand 已经移到废纸篓，清空废纸篓就彻底删掉了。",
-            "Airhand is in the Trash now; empty the Trash to delete it for good."
+            "fusion-desk 已经移到废纸篓，清空废纸篓就彻底删掉了。",
+            "fusion-desk is in the Trash now; empty the Trash to delete it for good."
         )
     } else {
         alert.setAlertStyle(NSAlertStyle::Warning);
         alert.setMessageText(&NSString::from_str(&tr!(
-            "Airhand 没有完全卸载",
-            "Airhand wasn't completely uninstalled"
+            "fusion-desk 没有完全卸载",
+            "fusion-desk wasn't completely uninstalled"
         )));
         let list = problems
             .iter()

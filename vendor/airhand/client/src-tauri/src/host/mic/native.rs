@@ -109,9 +109,9 @@ pub(super) fn open() -> Result<Box<dyn Output>> {
     let (uid, tap) = identifiers();
     let mut error = [0; 256];
     let name = if cfg!(test) {
-        c"Airhand Test Microphone"
+        c"fusion-desk Test Microphone"
     } else {
-        c"Airhand Microphone"
+        c"fusion-desk Microphone"
     };
     let ptr = unsafe {
         ah_mic_open(

@@ -350,7 +350,7 @@ impl VirtualDisplay {
                 VENDOR,
                 PRODUCT,
                 SERIAL,
-                c"Airhand".as_ptr(),
+                c"fusion-desk".as_ptr(),
                 &mut id,
                 error.as_mut_ptr(),
                 error.len(),

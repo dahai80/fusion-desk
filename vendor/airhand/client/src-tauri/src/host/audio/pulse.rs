@@ -71,7 +71,7 @@ impl Client {
             Mainloop::new().ok_or_else(|| anyhow!("can't create the PulseAudio main loop"))?;
         let mut props =
             Proplist::new().ok_or_else(|| anyhow!("can't create the PulseAudio property list"))?;
-        let _ = props.set_str(properties::APPLICATION_NAME, "Airhand");
+        let _ = props.set_str(properties::APPLICATION_NAME, "fusion-desk");
         let mut context = Context::new_with_proplist(&mainloop, name, &props)
             .ok_or_else(|| anyhow!("can't create the PulseAudio context"))?;
         const CONNECT: &str = "can't connect to the sound server (is PulseAudio/PipeWire running?)";
@@ -168,7 +168,7 @@ pub(super) struct Speaker {
 
 impl super::mute::Output for Speaker {
     fn open() -> Result<Self> {
-        let mut client = Client::connect("Airhand audio output")?;
+        let mut client = Client::connect("fusion-desk audio output")?;
         let sink = client.default_sink()?;
         let index = client.sink_info(&sink)?.index;
         Ok(Self {
@@ -211,7 +211,7 @@ impl super::mute::Output for Speaker {
 
 impl Client {
     fn record(&mut self, monitor: &str, input: Option<u32>) -> Result<Stream> {
-        let mut stream = Stream::new(&mut self.context, "Airhand audio capture", &SPEC, None)
+        let mut stream = Stream::new(&mut self.context, "fusion-desk audio capture", &SPEC, None)
             .ok_or_else(|| anyhow!("can't create the capture stream"))?;
         if let Some(index) = input {
             stream.set_monitor_stream(index).map_err(PulseError)?;
@@ -324,7 +324,7 @@ pub struct Loopback {
 
 impl Loopback {
     pub fn open() -> Result<Self> {
-        let mut client = Client::connect("Airhand audio capture")?;
+        let mut client = Client::connect("fusion-desk audio capture")?;
         let sink = client.default_sink()?;
         let info = client.sink_info(&sink)?;
         let monitor = info
@@ -434,8 +434,8 @@ impl TonePlayer {
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<()>>();
         let thread = std::thread::spawn(move || {
             let run = || -> Result<()> {
-                let mut client = Client::connect("Airhand test tone")?;
-                let mut stream = Stream::new(&mut client.context, "Airhand test tone", &SPEC, None)
+                let mut client = Client::connect("fusion-desk test tone")?;
+                let mut stream = Stream::new(&mut client.context, "fusion-desk test tone", &SPEC, None)
                     .ok_or_else(|| anyhow!("can't create the playback stream"))?;
                 // 50 ms 的播放缓冲
                 let tlength = AUDIO_SAMPLE_RATE / 20 * FRAME_BYTES as u32;

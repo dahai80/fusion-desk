@@ -2068,7 +2068,7 @@ pub(crate) mod secret {
             if protect {
                 CryptProtectData(
                     &input,
-                    windows::core::w!("Airhand"),
+                    windows::core::w!("fusion-desk"),
                     Some(&entropy),
                     None,
                     None,

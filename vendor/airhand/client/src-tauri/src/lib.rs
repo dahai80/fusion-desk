@@ -396,7 +396,7 @@ fn show_console_window(app: &AppHandle) {
 }
 
 fn console_title() -> String {
-    "Airhand".into()
+    "fusion-desk".into()
 }
 
 /// 主窗口里换了外观：托盘立即记住，窗口本身跟着换（macOS 的标题栏、窗口的底色）。
@@ -1566,7 +1566,7 @@ fn watch_service_installed(app: AppHandle, instance: single_instance::Guard) {
                 break;
             }
         }
-        info!("Airhand got installed for all users, this copy steps aside");
+        info!("fusion-desk got installed for all users, this copy steps aside");
         EXITING.store(true, Ordering::Release);
         {
             let state = app.state::<AppState>();
