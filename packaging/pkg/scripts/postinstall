@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# fusion-desk .pkg postinstall: per-user home install + LaunchAgents.
+set -eu
+
+DEST="/opt/fusion-desk"
+HOME_DIR=$(/usr/bin/stat -f "%Su" /dev/console)
+[ "$HOME_DIR" = root ] && HOME_DIR=$(/usr/bin/logname 2>/dev/null || echo "")
+if [ -z "$HOME_DIR" ]; then
+    echo "fusion-desk: could not determine the console user" >&2
+    exit 1
+fi
+USER_HOME=$(/usr/bin/dscl . -read "/Users/$HOME_DIR" NFSHomeDirectory | /usr/bin/awk '{print $2}')
+FUSION_DESK_HOME="$USER_HOME/.fusion-desk"
+
+/usr/bin/sudo -u "$HOME_DIR" /bin/mkdir -p "$FUSION_DESK_HOME"/{bin,share,var/logs} "$USER_HOME/Library/LaunchAgents"
+/usr/bin/sudo -u "$HOME_DIR" /bin/chmod 700 "$FUSION_DESK_HOME" "$FUSION_DESK_HOME/var" "$FUSION_DESK_HOME/var/logs"
+for log in relay web host; do
+    /usr/bin/sudo -u "$HOME_DIR" /usr/bin/touch "$FUSION_DESK_HOME/var/logs/$log.log"
+    /usr/bin/sudo -u "$HOME_DIR" /bin/chmod 600 "$FUSION_DESK_HOME/var/logs/$log.log"
+done
+
+/bin/cp "$DEST/bin/"* "$FUSION_DESK_HOME/bin/"
+/bin/cp -R "$DEST/share/"* "$FUSION_DESK_HOME/share/"
+/usr/bin/sudo -u "$HOME_DIR" /bin/chmod +x "$FUSION_DESK_HOME/bin/"*.sh
+/bin/chown -R "$HOME_DIR" "$FUSION_DESK_HOME"
+
+for tpl in "$FUSION_DESK_HOME/share/launchd/"*.plist; do
+    name=$(/usr/bin/basename "$tpl" .plist)
+    /usr/bin/sed -e "s|@FUSION_DESK_HOME@|$FUSION_DESK_HOME|g" "$tpl" \
+        > "$USER_HOME/Library/LaunchAgents/$name.plist"
+    /bin/chown "$HOME_DIR" "$USER_HOME/Library/LaunchAgents/$name.plist"
+done
+
+echo ""
+echo "fusion-desk installed for $HOME_DIR into $FUSION_DESK_HOME"
+echo ""
+echo "Next steps (as $HOME_DIR):"
+echo "  1. Create etc/web.toml and etc/relay.toml from share/config/*.example.toml"
+echo "     - set a strong web password and a pinned relay fingerprint"
+echo "     - generate a TLS cert (see docs/certificate-enrollment.md)"
+echo "  2. Load the agents:  $FUSION_DESK_HOME/bin/start.sh start relay web host"
+echo "  3. Grant Screen Recording + Accessibility to fusion-desk-host in"
+echo "     System Settings > Privacy & Security, then open the web console."

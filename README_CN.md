@@ -15,7 +15,8 @@
 
 ```bash
 bash scripts/build.sh
-bash scripts/package-macos.sh
+bash scripts/package-macos.sh      # tar 包
+bash scripts/package-installer.sh  # 双击安装的 .pkg（也可直接用 release 附件）
 bash scripts/install-local.sh build/fusion-desk-*.tar.gz
 # 把 share/config/*.example.toml 复制到 etc/ 并填写，然后：
 bash start.sh start relay web
