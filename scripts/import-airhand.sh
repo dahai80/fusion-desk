@@ -40,6 +40,6 @@ mv "$STAGING/tree" "$ROOT/vendor/airhand"
 cp "$ROOT/vendor/airhand/LICENSE" "$ROOT/third_party/AIRHAND-LICENSE"
 (
     cd "$ROOT/vendor/airhand"
-    /usr/bin/find . -type f -print | LC_ALL=C sort | xargs shasum -a 256
+    /usr/bin/find . -type f ! -path "./client/dist/*" ! -path "./client/src-tauri/gen/*" ! -path "./target/*" -print | LC_ALL=C sort | xargs shasum -a 256
 ) > "$ROOT/third_party/airhand-files.sha256"
 printf 'Imported Airhand %s\n' "$AIRHAND_REVISION"
