@@ -32,7 +32,7 @@ bash start.sh start relay web
 
 ## 状态
 
-开发中。发布 0.1.0 前尚需：真机矩阵验收（Android/Windows/macOS Chrome）、安全评审、72 小时真实训练负载浸泡测试。全部验收门通过且所有者批准切换前，生产环境继续使用 CrossDesk。
+0.1.0：macOS（Apple Silicon）被控端 + 加固的浏览器控制端。控制端浏览器预期支持：macOS/Windows 上的 Chrome/Edge、Android Chrome、iOS Safari、鸿蒙浏览器——目前仅在 macOS Chrome 上完成验证，真机矩阵与 72 小时真实训练浸泡测试仍在进行中。全部验收门通过且所有者批准切换前，生产环境继续使用 CrossDesk。
 
 ## 许可
 

@@ -41,10 +41,12 @@ recovery, upgrades, and rollback. 中文文档见 [README_CN.md](README_CN.md).
 
 ## Status
 
-Under development. Remaining before 0.1.0: real-device matrix
-acceptance (Android/Windows/macOS Chrome), security review, and a
-72-hour real-training soak. CrossDesk stays the production path until
-every acceptance gate passes and the owner approves cutover.
+0.1.0: macOS (Apple Silicon) host with hardened browser controllers.
+Controller browsers expected to work: Chrome/Edge on macOS and Windows,
+Chrome on Android, Safari on iOS, and the HarmonyOS browser — validated
+so far only on macOS Chrome; the real-device matrix and a 72-hour
+real-training soak are still pending. CrossDesk stays the production
+path until every acceptance gate passes and the owner approves cutover.
 
 ## License
 
