@@ -57,6 +57,28 @@ for sh in "$ROOT"/bin/*.sh "$ROOT"/bin/start.sh; do
 done
 
 rm -rf "$STAGE"
+
+# 5. Double-click .pkg installer: payload and postinstall script valid.
+bash scripts/package-installer.sh > build/package-installer.log 2>&1 \
+    && ok "package-installer.sh completes" || { no "package-installer.sh failed"; tail -5 build/package-installer.log; exit 1; }
+INSTALLER=$(ls -t build/fusion-desk-*-macos.pkg | head -1)
+EXPAND=$(mktemp -d /tmp/fdpkgexp.XXXXXX)
+rmdir "$EXPAND"
+pkgutil --expand-full "$INSTALLER" "$EXPAND" > /dev/null 2>&1 && ok "pkg expands" || no "pkg expansion failed"
+[ -x "$EXPAND/Payload/opt/fusion-desk/bin/fusion-desk-host" ] \
+    && ok "pkg payload has host binary" || no "pkg payload missing host"
+[ -x "$EXPAND/Payload/opt/fusion-desk/bin/airhand-server" ] \
+    && ok "pkg payload has vendored server" || no "pkg payload missing vendored server"
+[ -f "$EXPAND/Payload/opt/fusion-desk/share/web/index.html" ] \
+    && ok "pkg payload has web UI" || no "pkg payload missing web UI"
+[ -f "$EXPAND/Payload/opt/fusion-desk/share/docs/deployment.md" ] \
+    && ok "pkg payload has operator docs" || no "pkg payload missing docs"
+bash -n "$EXPAND/Scripts/postinstall" && ok "postinstall syntax" || no "postinstall syntax error"
+grep -q 'identifier="com.fusion.desk.pkg"' "$EXPAND/PackageInfo" && ok "pkg identifier" || no "pkg identifier wrong"
+[ -z "$(find "$EXPAND/Payload" -name '._*' -print -quit)" ] \
+    && ok "payload tree free of AppleDouble files" || no "AppleDouble files in payload tree"
+rm -rf "$EXPAND"
+
 echo
 echo "passed: $PASS, failed: $FAIL"
 [ $FAIL -eq 0 ]

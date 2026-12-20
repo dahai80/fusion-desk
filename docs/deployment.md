@@ -22,6 +22,16 @@ bash tests/lifecycle.sh        # install/lifecycle contract
 
 ## Install
 
+Two equivalent paths:
+
+**Double-click installer (.pkg)** — `fusion-desk-<version>-<rev>-macos.pkg`
+from the release page. It installs the payload to `/opt/fusion-desk`
+(admin password required), then copies a working tree into the console
+user's `~/.fusion-desk` and renders user LaunchAgents. The package is
+unsigned; macOS shows a warning — right-click → Open to proceed.
+
+**Tarball (scripted)** —
+
 ```bash
 bash scripts/install-local.sh build/fusion-desk-<version>-<rev>.tar.gz
 ```

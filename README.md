@@ -17,7 +17,8 @@ fusion-desk watches and intervenes in the Aqua console a training Mac is already
 
 ```bash
 bash scripts/build.sh
-bash scripts/package-macos.sh
+bash scripts/package-macos.sh      # tarball
+bash scripts/package-installer.sh  # double-click .pkg (or use the release asset)
 bash scripts/install-local.sh build/fusion-desk-*.tar.gz
 # copy share/config/*.example.toml to etc/, fill in, then:
 bash start.sh start relay web
