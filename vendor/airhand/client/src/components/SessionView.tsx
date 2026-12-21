@@ -484,6 +484,18 @@ export function SessionView({ s }: { s: RemoteSession }) {
             </button>
             {menu === "keys" && (
               <Dropdown onClose={closeMenu}>
+                {/* fusion-desk: touch devices summon the system keyboard through the local IME. */}
+                {typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches && (
+                  <button
+                    className="dd-item"
+                    onClick={() => {
+                      s.openKeyboard();
+                      closeMenu();
+                    }}
+                  >
+                    {t("session.showKeyboard")}
+                  </button>
+                )}
                 {s.hostActions.length > 0
                   ? // 手机：系统操作（返回、主页……），对方列出了哪些就显示哪些
                     s.hostActions.map((a) => (

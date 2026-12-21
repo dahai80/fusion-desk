@@ -38,3 +38,19 @@ The Apache-2.0 license at the repository root applies to Fusion-owned original w
   `loopback_captures_tone` and `e2e_roundtrip` (verified passing on real
   hardware; reported upstream as sqlpxc/airhand#341). Production capture
   configuration and audio assertions are unchanged.
+
+- Touch input/view patch (2026-12-21, fusion-desk touch UX): web client
+  changes so phone browsers can type and zoom. (1) `client/src/lib/input.ts`
+  adds `RemoteInput.showIme()`, which focuses the local IME field when
+  interactive so the system keyboard opens. (2) `client/src/lib/session.ts`
+  constructs the local IME for desktop sessions too (the imeLabel argument
+  is no longer application-mode only) and adds `RemoteSession.openKeyboard()`
+  delegating to `showIme()`. (3) `client/src/components/SessionView.tsx`
+  keyboard menu gains a "Show keyboard" entry on coarse-pointer (touch)
+  devices. (4) `client/src/locales/{en,zh}.ts` add the
+  `session.showKeyboard` key. Gesture handling itself (pinch-zoom, two-
+  finger pan, double-tap reset) is fusion-owned code layered on top
+  (`web-ui/src/components/TouchGestures.tsx`, `web-ui/src/lib/pinch.ts`)
+  and does not modify vendored files.
+  `third_party/airhand-files.sha256` is regenerated against the patched
+  tree after each documented patch.

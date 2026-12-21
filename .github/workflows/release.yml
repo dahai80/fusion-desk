@@ -113,10 +113,11 @@ jobs:
           if (-not (Test-Path "$src/image.rs")) {
               Copy-Item "$src/clipboard/image.rs" "$src/image.rs"
           }
+          $root = $PWD
           $env:CARGO_TARGET_DIR = "$PWD/target"
           cargo build --release -p fusion-desk-host -p fusion-desk-web -p fusion-desk-relay
           Push-Location vendor/airhand
-          $env:CARGO_TARGET_DIR = "$PWD/build/airhand-target"
+          $env:CARGO_TARGET_DIR = "$root/build/airhand-target"
           cargo build --release -p airhand-server
           Pop-Location
           New-Item -ItemType Directory -Force -Path target/release | Out-Null
