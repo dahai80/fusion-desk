@@ -1,0 +1,14 @@
+[Unit]
+Description=fusion-desk relay (loopback-only QUIC rendezvous)
+Documentation=https://github.com/dahai80/fusion-desk
+After=network.target
+
+[Service]
+ExecStart=@FUSION_DESK_HOME@/bin/fusion-desk-relay --config @FUSION_DESK_HOME@/etc/relay.toml
+WorkingDirectory=@FUSION_DESK_HOME@
+UMask=0077
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

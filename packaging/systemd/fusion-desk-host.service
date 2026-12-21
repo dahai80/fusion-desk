@@ -1,0 +1,20 @@
+[Unit]
+Description=fusion-desk host (desktop capture/input for the logged-in session)
+Documentation=https://github.com/dahai80/fusion-desk
+# The host captures the logged-in desktop: it must run inside the user's
+# graphical session, never as a system daemon. It depends on the session
+# environment (DISPLAY/XAUTHORITY) imported by the Xsession.d drop-in
+# shipped next to this unit.
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=@FUSION_DESK_HOME@/bin/fusion-desk-host --config @FUSION_DESK_HOME@/etc/host.toml
+WorkingDirectory=@FUSION_DESK_HOME@
+UMask=0077
+# NOT kept alive on purpose, matching the macOS LaunchAgent: a crashed
+# host must not auto-respawn and surprise whoever sits at the screen.
+Restart=no
+
+[Install]
+WantedBy=graphical-session.target
