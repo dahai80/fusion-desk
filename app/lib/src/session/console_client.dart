@@ -34,8 +34,13 @@ final class ConsoleClient {
         await _subscription?.cancel();
         _pending.failAll(const TransportClosed(TransportCloseReason.disposed));
         await previous?.dispose();
+        // Callers pass the HTTPS gateway base URL used for authentication;
+        // the console socket upgrades the same host to its secure scheme.
+        final base = endpoint.replace(
+            scheme: endpoint.scheme == 'http' ? 'ws' : 'wss',
+        );
         final transport = await WssTransport.connect(
-            endpoint.resolve('/ws'),
+            base.resolve('/ws'),
             bearerToken,
             connector: _connector,
         );

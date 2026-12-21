@@ -18,6 +18,7 @@ void main() {
         client = ConsoleClient(
             connector: (uri, headers, protocolPingInterval) async {
                 final socket = FakeSocket();
+                socket.uri = uri;
                 sockets.add(socket);
                 return socket;
             },
@@ -26,6 +27,26 @@ void main() {
 
     tearDown(() async {
         await client.dispose();
+    });
+
+    test('maps https and http base endpoints to wss and ws schemes', () async {
+        await client.connect(Uri.parse('https://desk.example'), 'token');
+        expect(sockets.single.uri.scheme, 'wss');
+        expect(sockets.single.uri.host, 'desk.example');
+        expect(sockets.single.uri.path, '/ws');
+        await client.dispose();
+
+        sockets.clear();
+        client = ConsoleClient(
+            connector: (uri, headers, protocolPingInterval) async {
+                final socket = FakeSocket();
+                socket.uri = uri;
+                sockets.add(socket);
+                return socket;
+            },
+        );
+        await client.connect(Uri.parse('http://127.0.0.1:11433'), 'token');
+        expect(sockets.single.uri.scheme, 'ws');
     });
 
     test('correlates out of order replies and ignores unknown ids', () async {

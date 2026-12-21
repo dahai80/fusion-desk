@@ -12,6 +12,7 @@ final class FakeSocket implements ConsoleSocket {
 
     final StreamController<dynamic> _received;
     final List<Object> sent = <Object>[];
+    Uri uri = Uri.parse('wss://placeholder');
     @override
     Stream<dynamic> get stream => _received.stream;
     bool closed = false;

@@ -22,8 +22,29 @@ void main() {
       'hostKey': 'ab',
       'pairing': '482913',
       'audio': false,
-      'settings': {'codec': 'h264'},
+      'settings': {
+        'fps': 60,
+        'bitrateKbps': 8000,
+        'maxShort': 1080,
+        'adaptive': true,
+        'codec': 'h264',
+      },
     });
+  });
+
+  test('connect settings carry every field the host requires', () {
+    // The vendored QualitySettings has no serde defaults: fps, bitrateKbps,
+    // maxShort, adaptive, and codec are all mandatory in the connect JSON.
+    // Omitting any makes the relay reject the command with
+    // "data did not match any variant of untagged enum Call".
+    const options = ConnectOptions(id: 1, code: '123456', channel: 0, clipboard: true);
+    final settings = options.toJson()['settings']! as Map<String, Object?>;
+    expect(settings['fps'], isA<int>());
+    expect(settings['fps'], inInclusiveRange(1, 120));
+    expect(settings['bitrateKbps'], greaterThan(0));
+    expect(settings['maxShort'], greaterThan(0));
+    expect(settings['adaptive'], isA<bool>());
+    expect(settings['codec'], 'h264');
   });
 
   test('optional reconnect credentials are omitted only when absent', () {

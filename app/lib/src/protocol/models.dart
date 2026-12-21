@@ -30,7 +30,15 @@ final class ConnectOptions {
       if (hostKey != null) 'hostKey': hostKey,
       if (pairing != null) 'pairing': pairing,
       'audio': false,
-      'settings': const {'codec': 'h264'},
+      // The vendored QualitySettings schema has no serde defaults: every
+      // field below is mandatory or the relay rejects the whole command.
+      'settings': const {
+        'fps': 60,
+        'bitrateKbps': 8000,
+        'maxShort': 1080,
+        'adaptive': true,
+        'codec': 'h264',
+      },
     };
   }
 }

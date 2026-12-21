@@ -465,6 +465,29 @@ void main() {
             expect(coordinator.receiveRemoteText(), 'hello');
         });
 
+        test('events stay live on a reused link after a failed attempt', () async {
+            final first = coordinator.connect('123456');
+            await settle();
+            links.single.fail('invalidCode');
+            await first;
+            await coordinator.disconnect();
+            await settle();
+
+            final second = coordinator.connect('123456');
+            await settle();
+            links.single.succeed();
+            await second;
+            await settle();
+
+            links.single.emit(<String, dynamic>{
+                'type': 'event',
+                'ch': 0,
+                'event': <String, dynamic>{'type': 'clipboard', 'text': 'reused'},
+            });
+            await settle();
+            expect(coordinator.receiveRemoteText(), 'reused');
+        });
+
         test('empty clipboard event clears availability', () async {
             await runConnect('ok');
             links.single.emit(<String, dynamic>{

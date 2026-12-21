@@ -115,6 +115,12 @@ final class SessionCoordinator {
     bool _paused = false;
     bool _disposed = false;
 
+    SessionViewState? _latestState;
+
+    /// Most recent state, for widgets that need the value synchronously.
+    /// Null before the first transition; use [states] to observe changes.
+    SessionViewState? get currentState => _latestState;
+
     Stream<SessionViewState> get states => _states.stream;
 
     Stream<String> get diagnostics => _diagnostics.stream;
@@ -253,12 +259,19 @@ final class SessionCoordinator {
                 return;
             }
             _link = link;
-            await _eventSub?.cancel();
-            await _closedSub?.cancel();
-            _eventSub = link.events.listen((event) => _onEvent(gen, event));
-            _closedSub = link.closed.listen((_) => _onLinkClosed(gen));
             _diag('link $gen established');
         }
+        // A reused link keeps its old subscription otherwise, which would
+        // carry a stale generation and have every event dropped as outdated.
+        // Swap synchronously and cancel the old listeners without awaiting:
+        // broadcast cancel detaches the listener immediately, and awaiting
+        // the cancel future can stall under fake-async test environments.
+        final oldEvents = _eventSub;
+        final oldClosed = _closedSub;
+        _eventSub = link.events.listen((event) => _onEvent(gen, event));
+        _closedSub = link.closed.listen((_) => _onLinkClosed(gen));
+        unawaited(oldEvents?.cancel());
+        unawaited(oldClosed?.cancel());
         final resume = await _identity.resumeToken(code);
         final hostKey = await _identity.hostKey(code);
         if (_generation != gen || _disposed) {
@@ -474,6 +487,7 @@ final class SessionCoordinator {
     }
 
     void _setState(SessionViewState state) {
+        _latestState = state;
         if (!_disposed && !_states.isClosed) {
             _states.add(state);
         }
