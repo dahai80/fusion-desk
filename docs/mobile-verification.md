@@ -3,10 +3,11 @@
 Status: development verification only. This is not device acceptance and not
 a production completion claim. Physical iOS/Android/HarmonyOS control, signed
 releases, and the 72-hour real-training soak remain open acceptance gates.
+Per-platform release decisions live in
+`docs/verification/native-release-gate.md`.
 
-Revision: task 9 of the shared Flutter controller plan, cut from commit
-`8972e85` (native video bridge contract). Unit counts below refer to that
-tree.
+Revision: task 17 of the shared Flutter controller plan. Unit counts below
+refer to that tree.
 
 ## What ran live (real gateway slice)
 
@@ -49,8 +50,25 @@ product).
 
 - `flutter analyze`: no issues.
 - `flutter test`: 190/190 passed.
-- `cargo test -p fusion-desk-web`: 33/33 passed.
-- Gateway slice: 4/4 passed (see above).
+- `cargo check --workspace`: pass (host build-script warnings are upstream
+  API deprecations in vendored sources).
+- `cargo test --workspace`: all results ok, 0 failed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: pass after
+  mount-site lint allowances for byte-pinned vendored modules and small
+  Fusion-owned fixes (`Config::from_str` renamed to `parse`, explicit
+  truncate on the host lock file, redundant cast removed, bool assert in
+  the web fixture test rewritten as `assert!`).
+- `cargo fmt --check -p fusion-desk-host -p fusion-desk-web
+  -p fusion-desk-relay`: pass. The whole-workspace `cargo fmt --all`
+  command is not usable here: rustfmt follows `#[path]` mounts and path
+  dependencies into the byte-pinned vendored tree and rewrites it, which
+  the manifest forbids. Fusion-owned crates are formatted; vendored trees
+  are exempt by pinning.
+- `bash tests/source_boundary.sh`: pass.
+- `bash tests/spike_config.sh`: pass.
+- `bash crates/fusion-desk-web/tests/web_security.sh`: 15/15 passed.
+- web-ui `npm ci && npm run build && npm test`: pass.
+- Gateway slice (recorded at task 9): 4/4 passed (see above).
 
 ## Android status at this revision
 

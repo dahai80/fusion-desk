@@ -10,7 +10,7 @@ The implementation design is maintained outside this repository at `/Users/dahai
 
 ## Product and Delivery
 
-fusion-desk observes and controls an existing logged-in macOS Aqua console from Android, macOS, and Windows browsers. It targets long-running training workloads, not gaming, native mobile applications, virtual sessions, pre-login access, or general device management.
+fusion-desk observes and controls an existing logged-in macOS Aqua console from Android, macOS, and Windows browsers, plus native Android/iOS controller apps under development in `app/` (shared Flutter frontend, native hardware decoding; see `docs/mobile-controller.md`). It targets long-running training workloads, not gaming, virtual sessions, pre-login access, or general device management.
 
 Production completion requires real-device acceptance and a 72-hour run beside a real training workload, with CrossDesk still operational until the full gate passes. A compiling tree, disabled feature, localhost-only demo, or passing unit tests alone is not completion. Keep training independent of remote-desktop availability.
 
@@ -26,7 +26,7 @@ The three product components are:
 
 Android, macOS, and Windows browsers reach `fusion-desk-web` over Headscale/WireGuard. The web service connects to the relay over loopback; the macOS host connects to that same private relay. Host, web, and relay must build from one pinned revision and upgrade together because they share protocol/link code.
 
-The intended MVP removes native controllers, non-macOS hosts, Tauri playback, public STUN/hole punching, hosted relays, automatic updates, remote terminal, file transfer, power actions, virtual displays, USB/gamepad/microphone forwarding, and fleet administration. Prefer target-specific dependencies, feature flags, and thin patches over wholesale upstream deletion. Choose either pinned path dependencies or a vendored source tree after proving maintainability; do not maintain both patterns.
+The intended MVP removes non-macOS hosts, Tauri playback, public STUN/hole punching, hosted relays, automatic updates, remote terminal, file transfer, power actions, virtual displays, USB/gamepad/microphone forwarding, and fleet administration. Native mobile controllers are being built in `app/` (Flutter + native Android/iOS decoders; HarmonyOS blocked per `docs/verification/harmonyos-flutter-spike.md`) and stay off until their physical-device, release, and soak gates pass. Prefer target-specific dependencies, feature flags, and thin patches over wholesale upstream deletion. Choose either pinned path dependencies or a vendored source tree after proving maintainability; do not maintain both patterns.
 
 ## Security and Network Boundaries
 

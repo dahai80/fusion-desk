@@ -15,7 +15,9 @@ fn bytes(hex: &str) -> Vec<u8> {
 }
 
 fn decode_u16(packet: &[u8], offset: usize) -> usize {
-    usize::from(u16::from_le_bytes(packet[offset..offset + 2].try_into().unwrap()))
+    usize::from(u16::from_le_bytes(
+        packet[offset..offset + 2].try_into().unwrap(),
+    ))
 }
 
 fn decode_u32(packet: &[u8], offset: usize) -> u32 {
@@ -50,7 +52,10 @@ fn h264_stream_zero_packets_pin_header_and_extended_payload_offset() {
         assert_eq!(decode_u16(&packet, 10), 1080);
         assert_eq!(decode_u64(&packet, 16), 1_000_000 + index as u64);
         assert_eq!(packet[header_len..], vec![0xde, 0xad, 0xbe, 0xef]);
-        assert_eq!(usize::from(packet[3]), expected["headerBytes"].as_u64().unwrap() as usize);
+        assert_eq!(
+            usize::from(packet[3]),
+            expected["headerBytes"].as_u64().unwrap() as usize
+        );
     }
 }
 
@@ -74,7 +79,7 @@ fn valid_unknown_codec_is_still_acknowledged_without_decoding() {
     let packet = bytes(expected["hex"].as_str().unwrap());
     assert_eq!(packet[0], 1);
     assert_eq!(packet[2], 255);
-    assert_eq!(packet.len() >= 24 && (24..=packet.len()).contains(&usize::from(packet[3])), true);
+    assert!(packet.len() >= 24 && (24..=packet.len()).contains(&usize::from(packet[3])));
     assert_eq!(decode_u32(&packet, 4), 9);
     assert_eq!(packet[12], 0);
     assert_eq!(packet[24..], vec![0xde, 0xad, 0xbe, 0xef]);

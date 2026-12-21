@@ -26,6 +26,16 @@ The same console on a phone (Android Chrome layout):
 | `fusion-desk-relay` | Loopback-only wrapper around the pinned vendored relay server |
 | `fusion-desk-web` | Hardened HTTPS browser controller (auth, sessions, security headers) |
 | `web-ui` | Focused fusion-desk browser console (React/Tailwind, dark mode) |
+| `app/` | Shared Flutter controller with native Android/iOS video decoding (under development; not released) |
+
+## Native mobile apps (under development)
+
+A shared Flutter controller with native hardware video decoding is being
+built for Android and iOS; HarmonyOS is blocked at a feasibility gate. The
+browser console remains the production controller. Native apps are
+unavailable for production use — physical-device acceptance, signed
+releases, and the 72-hour soak are still open. See
+`docs/mobile-controller.md` and `docs/verification/native-release-gate.md`.
 
 ## Installation
 

@@ -21,12 +21,13 @@ struct InstanceLock {
 #[cfg(unix)]
 impl InstanceLock {
     fn acquire(state_dir: &std::path::Path) -> Result<Self> {
-        use std::os::unix::io::AsRawFd;
         use std::os::unix::fs::OpenOptionsExt;
+        use std::os::unix::io::AsRawFd;
         let path = state_dir.join("host.lock");
         let file = std::fs::OpenOptions::new()
             .create(true)
             .write(true)
+            .truncate(true)
             .mode(0o600)
             .open(&path)
             .with_context(|| format!("can't open the instance lock {}", path.display()))?;
@@ -92,12 +93,10 @@ pub async fn run(cfg: Config) -> Result<()> {
 
 #[cfg(unix)]
 async fn wait_for_shutdown() -> Result<()> {
-    let mut term =
-        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .context("can't install the SIGTERM handler")?;
-    let mut int =
-        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())
-            .context("can't install the SIGINT handler")?;
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .context("can't install the SIGTERM handler")?;
+    let mut int = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())
+        .context("can't install the SIGINT handler")?;
     tokio::select! {
         _ = term.recv() => tracing::info!("SIGTERM received, shutting down"),
         _ = int.recv() => tracing::info!("SIGINT received, shutting down"),
@@ -283,10 +282,12 @@ fn restrict_file(path: &std::path::Path) -> Result<()> {
 fn events(st: &AppStatus) -> Vec<String> {
     let mut out = Vec::new();
     let host = &st.host;
-    let perms = st.missing_permissions.unwrap_or(crate::status::Permissions {
-        screen: false,
-        input: false,
-    });
+    let perms = st
+        .missing_permissions
+        .unwrap_or(crate::status::Permissions {
+            screen: false,
+            input: false,
+        });
     out.push(json!({
         "event": "permissions",
         "screen": perms.screen,

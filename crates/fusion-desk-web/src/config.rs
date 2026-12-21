@@ -32,11 +32,10 @@ impl Config {
     pub fn load(path: &Path) -> Result<Config> {
         let raw = std::fs::read_to_string(path)
             .with_context(|| format!("can't read the web config {}", path.display()))?;
-        Self::from_str(&raw)
-            .with_context(|| format!("can't parse the web config {}", path.display()))
+        Self::parse(&raw).with_context(|| format!("can't parse the web config {}", path.display()))
     }
 
-    pub fn from_str(raw: &str) -> Result<Config> {
+    pub fn parse(raw: &str) -> Result<Config> {
         let cfg: Config = toml::from_str(raw).context("invalid web config")?;
         cfg.validate()?;
         Ok(cfg)
@@ -44,7 +43,9 @@ impl Config {
 
     fn validate(&self) -> Result<()> {
         if self.password.is_empty() {
-            anyhow::bail!("web password is required: set `password` in the config (an open console is not accepted)");
+            anyhow::bail!(
+                "web password is required: set `password` in the config (an open console is not accepted)"
+            );
         }
         if self.relay_fingerprint.len() != 64
             || !self

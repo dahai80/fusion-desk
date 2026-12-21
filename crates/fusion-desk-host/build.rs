@@ -2,8 +2,11 @@ fn main() {
     // Compile the vendored host's platform-specific C/ObjC sources.
     // Paths are relative to this crate; the sources stay byte-pinned
     // in the vendor tree (no copies).
-    let vendor = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/airhand/client/src-tauri");
-    let vendor = vendor.canonicalize().expect("vendored airhand source tree must exist");
+    let vendor = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../vendor/airhand/client/src-tauri");
+    let vendor = vendor
+        .canonicalize()
+        .expect("vendored airhand source tree must exist");
     let host = vendor.join("src/host");
 
     match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
@@ -11,8 +14,14 @@ fn main() {
             let output = host.join("audio/output.c");
             println!("cargo:rerun-if-changed={}", output.display());
             cc::Build::new().file(&output).compile("airhand_output");
-            println!("cargo:rerun-if-changed={}", host.join("mic/pcm.h").display());
-            println!("cargo:rerun-if-changed={}", host.join("mic/tap.m").display());
+            println!(
+                "cargo:rerun-if-changed={}",
+                host.join("mic/pcm.h").display()
+            );
+            println!(
+                "cargo:rerun-if-changed={}",
+                host.join("mic/tap.m").display()
+            );
             cc::Build::new()
                 .std("gnu11")
                 .flag("-fobjc-arc")

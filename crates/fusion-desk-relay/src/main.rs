@@ -138,8 +138,18 @@ fn run(cfg: Config, listen: SocketAddr) -> Result<()> {
 
     // Forward the child's log verbatim; announce readiness in the product's
     // own words when the vendored server reports it is up.
-    let stdout = child.lock().unwrap().stdout.take().context("relay server has no stdout")?;
-    let stderr = child.lock().unwrap().stderr.take().context("relay server has no stderr")?;
+    let stdout = child
+        .lock()
+        .unwrap()
+        .stdout
+        .take()
+        .context("relay server has no stdout")?;
+    let stderr = child
+        .lock()
+        .unwrap()
+        .stderr
+        .take()
+        .context("relay server has no stderr")?;
     let forward = std::thread::spawn(move || {
         let announce = |line: &str| {
             if line.contains("started on udp://") {
@@ -169,20 +179,22 @@ fn run(cfg: Config, listen: SocketAddr) -> Result<()> {
     // Watcher: reports how the child ended (exit status or wait error).
     let (status_tx, status_rx) = mpsc::channel();
     let watcher_child = Arc::clone(&child);
-    let watcher = std::thread::spawn(move || loop {
-        let mut child = watcher_child.lock().unwrap();
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let _ = status_tx.send(Ok(status));
-                break;
-            }
-            Ok(None) => {
-                drop(child);
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            Err(e) => {
-                let _ = status_tx.send(Err(e));
-                break;
+    let watcher = std::thread::spawn(move || {
+        loop {
+            let mut child = watcher_child.lock().unwrap();
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    let _ = status_tx.send(Ok(status));
+                    break;
+                }
+                Ok(None) => {
+                    drop(child);
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(e) => {
+                    let _ = status_tx.send(Err(e));
+                    break;
+                }
             }
         }
     });

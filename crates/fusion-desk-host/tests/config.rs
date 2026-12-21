@@ -40,8 +40,14 @@ fn valid_minimal_config_loads_with_loopback_defaults() {
     let cfg = Config::load(&path).expect("minimal config must load");
     assert_eq!(cfg.relay_addr, "127.0.0.1:14433");
     // Status socket defaults to a private, loopback-only endpoint
-    assert!(cfg.status_socket_is_loopback(), "status socket must be loopback-only");
-    assert!(cfg.status_permissions_strict(), "status socket permissions must be restrictive");
+    assert!(
+        cfg.status_socket_is_loopback(),
+        "status socket must be loopback-only"
+    );
+    assert!(
+        cfg.status_permissions_strict(),
+        "status socket permissions must be restrictive"
+    );
 }
 
 #[test]
@@ -53,7 +59,10 @@ fn non_loopback_relay_is_rejected_with_english_error() {
     let path = write_config(tmp.path(), "relay.example.com:14433", &state);
     let err = Config::load(&path).expect_err("non-loopback relay must be rejected");
     let msg = format!("{err:#}");
-    assert!(msg.contains("loopback"), "error must name the loopback rule: {msg}");
+    assert!(
+        msg.contains("loopback"),
+        "error must name the loopback rule: {msg}"
+    );
     assert!(msg.is_ascii(), "errors must be English: {msg}");
 }
 
@@ -89,7 +98,10 @@ fn world_readable_state_dir_is_rejected() {
     let path = write_config(tmp.path(), "127.0.0.1:14433", &state);
     let err = Config::load(&path).expect_err("non-0700 state dir must be rejected");
     let msg = format!("{err:#}");
-    assert!(msg.contains("0700"), "error must state the required mode: {msg}");
+    assert!(
+        msg.contains("0700"),
+        "error must state the required mode: {msg}"
+    );
 }
 
 #[test]
@@ -119,8 +131,14 @@ fn status_socket_path_is_bounded_under_state_dir() {
     let path = write_config(tmp.path(), "127.0.0.1:14433", &state);
     let cfg = Config::load(&path).unwrap();
     let sock = cfg.status_socket_path();
-    assert!(sock.starts_with(&state), "socket must live under the state dir: {sock:?}");
-    assert!(sock.to_string_lossy().len() < 104, "unix socket path must stay under sun_path: {sock:?}");
+    assert!(
+        sock.starts_with(&state),
+        "socket must live under the state dir: {sock:?}"
+    );
+    assert!(
+        sock.to_string_lossy().len() < 104,
+        "unix socket path must stay under sun_path: {sock:?}"
+    );
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────
@@ -141,5 +159,8 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 #[test]
 fn remote_terminal_defaults_off() {
     let cfg = fusion_desk_host::config::Settings::default();
-    assert!(!cfg.remote_terminal, "remote shell must be off by default in fusion-desk");
+    assert!(
+        !cfg.remote_terminal,
+        "remote shell must be off by default in fusion-desk"
+    );
 }

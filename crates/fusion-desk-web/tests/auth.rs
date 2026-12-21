@@ -307,10 +307,12 @@ async fn native_login_issues_distinct_hashed_bearer_sessions() {
     let second = native_login(&router, "s3cret").await;
     for session in [&first, &second] {
         assert_eq!(session.token.len(), 64);
-        assert!(session
-            .token
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+        assert!(
+            session
+                .token
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        );
         assert_eq!(session.protocol_version, 1);
         assert!(session.idle_expires_at.ends_with('Z'));
         assert!(session.absolute_expires_at.ends_with('Z'));
