@@ -38,7 +38,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libglib2.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-            libpulse-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libunwind-dev libpulse-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libwayland-dev pkg-config
 
       - name: Install web UI deps
@@ -145,11 +145,20 @@ jobs:
       - name: Publish release
         shell: bash
         run: |
-          cat artifacts/*.sha256 > artifacts/checksums.txt
-          gh release upload "${GITHUB_REF_NAME}" artifacts/fusion-desk-* artifacts/checksums.txt --clobber --repo dahai80/fusion-desk || \
-          gh release create "${GITHUB_REF_NAME}" artifacts/fusion-desk-* artifacts/checksums.txt \
+          cd artifacts
+          # Asset names must match the release tag, not the crate version
+          # or the packaging rev — rename before upload.
+          tag="${GITHUB_REF_NAME}"
+          mv fusion-desk-*macos.tar.gz     "fusion-desk-${tag}-macos-aarch64.tar.gz"
+          mv fusion-desk-*macos.pkg        "fusion-desk-${tag}-macos-aarch64.pkg"
+          mv fusion-desk-*linux-x86_64.tar.gz "fusion-desk-${tag}-linux-x86_64.tar.gz"
+          mv fusion-desk-*windows-x86_64.zip  "fusion-desk-${tag}-windows-x86_64.zip"
+          rm -f *.sha256
+          sha256sum fusion-desk-* > checksums.txt
+          gh release upload "${tag}" fusion-desk-* checksums.txt --clobber --repo dahai80/fusion-desk || \
+          gh release create "${tag}" fusion-desk-* checksums.txt \
               --repo dahai80/fusion-desk \
-              --title "${GITHUB_REF_NAME} — fusion-desk (macOS / Linux / Windows)" \
-              --notes "Release artifacts built by CI for macOS (Apple Silicon, tar.gz + .pkg), Linux x86_64 (musl tar.gz + systemd user units), and Windows x86_64 (zip + install.ps1). See README for install steps and Gatekeeper notes for the unsigned macOS pkg."
+              --title "${tag} — fusion-desk (macOS / Linux / Windows)" \
+              --notes "Release artifacts built by CI for macOS Apple Silicon (tar.gz + .pkg), Linux x86_64 glibc (tar.gz + systemd user units), and Windows x86_64 (zip + install.ps1). Asset names match this tag. See README for install steps and Gatekeeper notes for the unsigned macOS pkg."
         env:
           GH_TOKEN: ${{ github.token }}
