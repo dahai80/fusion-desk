@@ -10,6 +10,10 @@ The SDK pin is Flutter `3.50.3` with Dart `3.14.3` for macOS arm64, SHA-256 `2a6
 
 Dart files use four-space indentation. `analysis_options.yaml` configures page width and lints; the Dart formatter does not expose an indentation-width setting.
 
+The native authentication client uses pinned `http` `1.6.0` and `web_socket_channel` `3.0.3`. The latter's `IOWebSocketChannel.connect` forwards `Map<String, dynamic> headers` to `dart:io` `WebSocket.connect` on Android and iOS, so bearer authentication uses an Authorization header rather than a URL credential. Task 5 exercises this behavior against the gateway. HarmonyOS transport support remains blocked on the platform engine/toolchain spike.
+
+`SecureStore` is the protected-storage boundary. Physical Keychain, Android Keystore-backed storage, and HarmonyOS secure storage implementations require their corresponding platform tasks; an in-memory test store is not a production credential store.
+
 ## Protocol
 
 `app/lib/src/protocol` parses the existing console JSON and media protocol. Media acknowledgement is receipt-time behavior: a structurally valid video packet is acknowledged even when its codec is unsupported, without waiting for native decoder admission, decoding, or painting. A session identifier is required before acknowledgement can be sent; only the latest sequence per stream is retained beforehand.
