@@ -251,11 +251,11 @@ c5f90b1e6549355048d45888b9b285ebe4b3b8625d9170047095b133d7afc625  ./client/src/l
 f3f5c30a48571f905fd84f6d7e963079cd4de992c0c62819260c85b655ea5b97  ./client/src/lib/fit.ts
 3c41708d9df01a50436149b52da3ece8685e4239dbc52fa68953419434fe8457  ./client/src/lib/gamepad.ts
 98942d12f5f15c3e5a943d55e24f5e9265ba24e471bf6dae952c735305abb510  ./client/src/lib/i18n.ts
-e13cb48b373be76db30781531457f1cd962308cb7beb5b121e040edebff3bbf9  ./client/src/lib/input.ts
+04b5c60b44e6da05064b3f337399af60c965b5cb16245d8d2726bc693b08d244  ./client/src/lib/input.ts
 d6ba3f8a5b8b64dd513f35527493eebfabe7529bf41dcd47b121de6718201c2f  ./client/src/lib/jitter.ts
 8f16db53d8468b12f6cded445b63ce4fdb6f2d1d64f15b0967dc699966a3eec6  ./client/src/lib/keyboard-lock.ts
 b0c77f674b3ff92978c60867a3afbcfd2fa3eed923f97b40b4637d2b29dab6b0  ./client/src/lib/local-image.ts
-5a769512123a28dd6ce520c7f266737bc8363156d6cea710b388efe90a22318f  ./client/src/lib/local-ime.ts
+91f35861332ab2066037c051c481f92f13e6af63f9f7516439ac064a03de21c6  ./client/src/lib/local-ime.ts
 d56935fff9520f6bc2504a38024597bfd961b0b69318ecc163f901031571b699  ./client/src/lib/local-screen.ts
 b17b41ed8c18fb2241e9175e8bffbdf29f4a8e90d147ba4268c44b5171000a30  ./client/src/lib/media.ts
 9fea871047dc1c286f86c80dba4eddc1f7bf8a61b7c97da2e51859845e193962  ./client/src/lib/messages.ts

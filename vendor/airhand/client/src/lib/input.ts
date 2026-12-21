@@ -197,7 +197,10 @@ export class RemoteInput {
     this.locate = locate ?? null;
     this.doc = canvas.ownerDocument ?? (typeof document !== "undefined" ? document : null);
     if (imeLabel && canvas.ownerDocument) {
-      this.ime = new LocalIme(canvas, imeLabel, this.abort.signal, text => this.sendText(text));
+      this.ime = new LocalIme(canvas, imeLabel, this.abort.signal, text => this.sendText(text), code => {
+        const physical = this.outgoingCode(code);
+        this.enqueue([{ type: "key", code: physical, down: true }, { type: "key", code: physical, down: false }], true);
+      });
     }
     this.bind();
   }
