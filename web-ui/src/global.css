@@ -28,6 +28,45 @@
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
     max-width: calc(100vw - 16px);
 }
+/* Touch preedit belongs in the bar, including masked input. The desktop
+   composition field keeps its original inline presentation. */
+.remote-ime.touch-ime.composing { opacity: 0; }
+.keybar-preview {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    margin: 1px 1px 0;
+    padding: 0 10px;
+    min-height: 38px;
+    border-radius: 9px;
+    background: var(--sunken, rgb(127 127 127 / 10%));
+    color: var(--text, #18181b);
+    user-select: none;
+    -webkit-user-select: none;
+}
+.keybar-line {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: pre;
+    font: 16px/1.6 var(--font, system-ui);
+    text-align: left;
+}
+.keybar-caret {
+    display: inline-block;
+    width: 2px;
+    height: 1.1em;
+    vertical-align: -0.2em;
+    margin-inline: 1px;
+    background: var(--primary, #2563eb);
+}
+.keybar-marked { text-decoration: underline var(--primary, #2563eb) 2px; text-underline-offset: 3px; }
+.keybar-placeholder { font-size: 14px; margin-left: 5px; color: var(--muted, #71717a); }
+@media (orientation: landscape) and (max-height: 500px) {
+    .keybar { padding-block: 3px; gap: 1px; }
+    .keybar .keybar-btn { min-height: 30px; }
+    .keybar-preview { min-height: 30px; }
+}
 .keybar-row {
     display: flex;
     justify-content: center;

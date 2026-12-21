@@ -880,7 +880,13 @@ export class RemoteSession implements GamepadTarget {
         this.applyViewOnly(ev.on || this.viewOnlyLocked);
         break;
       case "textTarget":
-        if (this.canCaptureKeyboard) this.input.onTextTarget?.(ev.id, ev.editable);
+        if (this.canCaptureKeyboard) {
+          this.input.onTextTarget?.(ev.id, ev.editable, ev.preview === true);
+          this.input.onTextFocus?.(ev.id, ev.editable && ev.preview === true);
+        }
+        return;
+      case "textAreas":
+        if (this.canCaptureKeyboard) this.input.onTextAreas?.(ev.id, ev.areas);
         return;
       case "annotation":
         if (this.mode !== "desktop") return;
@@ -1177,7 +1183,7 @@ export class RemoteSession implements GamepadTarget {
   }
 
   /** fusion-desk: open the system keyboard on touch devices via the local IME field. */
-  openKeyboard() { this.input.showIme(); }
+  openKeyboard(preview?: boolean) { this.input.showIme(preview); }
 
   // Starting a pinch in fit mode must use the displayed scale, not 100%.
   get renderedZoom() {
