@@ -54,6 +54,7 @@ The Apache-2.0 license at the repository root applies to Fusion-owned original w
   and does not modify vendored files.
   `third_party/airhand-files.sha256` is regenerated against the patched
   tree after each documented patch.
+<<<<<<< HEAD
 
 - Soft-keyboard delete patch (2026-12-21, follow-up to the touch
   input/view patch): Android soft keyboards deliver Backspace/Delete as
@@ -66,4 +67,3 @@ The Apache-2.0 license at the repository root applies to Fusion-owned original w
   queue. Text insertion paths are unchanged.
   `third_party/airhand-files.sha256` is regenerated against the patched
   tree after each documented patch.
-EOF
