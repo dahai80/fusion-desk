@@ -33,7 +33,7 @@ if find "$ROOT" -type f \( -name "*.key" -o -name "*.pem" -o -name "identity*" -
     exit 1
 fi
 
-TARBALL="build/fusion-desk-$VERSION-$REV.tar.gz"
+TARBALL="build/fusion-desk-$VERSION-$REV-macos.tar.gz"
 mkdir -p build
 tar -czf "$TARBALL" -C "$STAGE" "$(basename "$ROOT")"
 echo "packaged $TARBALL"
