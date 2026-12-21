@@ -105,9 +105,9 @@ e6afd48f96547cb818045e90e80aca56bf979cee504551b475e324f09b945dcf  ./client/src-t
 b73fe18245fbfc4ab251a8c446abc70342c726d48e8588422708c5df8c2d40dc  ./client/src-tauri/src/host/input/evdev.rs
 7ce199a6a01ef9b87ffeb27349155ab46e6667724b2249f0af42fc01bf0ee120  ./client/src-tauri/src/host/input/keymap.rs
 611c1bc475e5c742b622b9cc589967d833ae3e824c876dc9966b9a7b90b1fffc  ./client/src-tauri/src/host/input/mackeys.rs
-51f083829803b0dae3712276f29c2bf40e608b717dc5dcdc7866531d8ecb2c15  ./client/src-tauri/src/host/input/macos.rs
+c68b1a4d6bc4380e81be1702743724511842f7748c93676a4307575b62a202be  ./client/src-tauri/src/host/input/macos.rs
 c41fa74117ca81dc7d6f8d911accef5c5ca6a497e1a2845e8a15d82ea8da2f33  ./client/src-tauri/src/host/input/mod.rs
-580175e1aae68a788e1fd096f09b432746a54ee12b800c8778b8b699f22d8bef  ./client/src-tauri/src/host/input/thread.rs
+f110ced1dd3f0ecbb10422335920c94331c3750691b47f3c66fe10edba7387e2  ./client/src-tauri/src/host/input/thread.rs
 93d9c2641ebfa8d662f1dd135e605bb83498c1a6eefd49fd4639bf8733568295  ./client/src-tauri/src/host/input/wayland.rs
 6652b6dbbc41957df721c92090dea57c29c3111181228bb34e3bd90ee902509a  ./client/src-tauri/src/host/input/windows.rs
 2546a8bb5591c678cd022972570ad9b72482c5e164427147bbc3572f7de08ee0  ./client/src-tauri/src/host/input/windows/usb.rs
@@ -128,7 +128,7 @@ dabb20f3009c882c6f377c2a38101369021c6e9b70a244d610654e359386ac12  ./client/src-t
 92f0c27c45074c8956f1bab407076a72f29463245da02eb6bd5583450fa89c0e  ./client/src-tauri/src/host/pipeline.rs
 98767ae1f1b2bed46867e788e794cdcf46ef0f90e9cac381012cf251d0254956  ./client/src-tauri/src/host/power.rs
 5216ff5926f28838cfb4ce529531542ca1933b2b8d7b3dcb7056b46b61848409  ./client/src-tauri/src/host/sck.rs
-ca45d3a13a36150dfea458b4f4a07a333d07f8499c47ccc78e1686493e237c48  ./client/src-tauri/src/host/session.rs
+38ba2f44443b8f7a90fd3a51269bda1d9bf1603354434f70a9285b26e5b52355  ./client/src-tauri/src/host/session.rs
 9ee6417eef17509d5a144e1dec22108b71d6a78e2a65497fee90aee34ed8031a  ./client/src-tauri/src/host/terminal/conpty.rs
 c499affa2b81385552cff8a6ec51bac32574fdc5dfb7b3d133ac2a961c0c5e50  ./client/src-tauri/src/host/terminal/helper.rs
 74f25cddf79d96de6b5db9bcca3231ef64615777c9c7e3a0fd5206e456cffc0e  ./client/src-tauri/src/host/terminal/mod.rs

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 
 import type { RemoteSession } from "@vendor/lib/session.ts";
 
@@ -17,18 +18,6 @@ const MODS: { code: ModCode; label: string }[] = [
     { code: "AltLeft", label: "Alt" },
     { code: "MetaLeft", label: "⌘" },
     { code: "ShiftLeft", label: "⇧" },
-];
-
-const KEYS: { code: string; label: string }[] = [
-    { code: "Escape", label: "Esc" },
-    { code: "Tab", label: "Tab" },
-    // Backspace, not Delete: HID "Delete" is forward-delete on macOS and
-    // does nothing when the cursor sits at the end of the line.
-    { code: "Backspace", label: "Del" },
-    { code: "ArrowLeft", label: "←" },
-    { code: "ArrowUp", label: "↑" },
-    { code: "ArrowDown", label: "↓" },
-    { code: "ArrowRight", label: "→" },
 ];
 
 export function KeyBar({ s }: { s: RemoteSession }) {
@@ -100,35 +89,60 @@ export function KeyBar({ s }: { s: RemoteSession }) {
     };
     const copyMod: ModCode = mac ? "MetaLeft" : "ControlLeft";
 
+    // Fire on mousedown (synthesized from touch) rather than click: focusing
+    // the IME textarea on a key-bar press blurs the textarea, which hides the
+    // bar and unmounts the button between mousedown and mouseup — a click
+    // whose target disappears is silently dropped, so onClick never runs.
+    // preventDefault on pointerdown keeps the IME textarea focused through
+    // the press, so the bar stays mounted.
+    const press = (e: ReactPointerEvent<HTMLButtonElement>, fn: () => void) => {
+        e.preventDefault();
+        fn();
+    };
+
+    const keyButton = (label: string, onPress: () => void, className = "keybar-btn", pressed?: boolean) => (
+        <button
+            key={label}
+            className={className}
+            aria-pressed={pressed}
+            onPointerDown={(e) => press(e, onPress)}
+            onClick={(e) => e.preventDefault()}
+        >
+            {label}
+        </button>
+    );
+
     return (
         <div className="keybar" role="toolbar" aria-label="Touch key bar">
             {log.length > 0 && <div className="keybar-debug">{log.join(" | ")}</div>}
-            {MODS.map((m) => (
-                <button
-                    key={m.code}
-                    className={`keybar-btn mod ${latched.includes(m.code) ? "active" : ""}`}
-                    aria-pressed={latched.includes(m.code)}
-                    onClick={() => setLatched((cur) => latch(cur, m.code))}
-                >
-                    {m.label}
-                </button>
-            ))}
-            <span className="keybar-sep" />
-            {KEYS.map((k) => (
-                <button key={k.code} className="keybar-btn" onClick={() => tap(latched, k.code)}>
-                    {k.label}
-                </button>
-            ))}
-            <span className="keybar-sep" />
-            <button className="keybar-btn" onClick={() => tap(["ShiftLeft"], "Tab")}>
-                ⇧Tab
-            </button>
-            <button className="keybar-btn" onClick={() => tap([copyMod], "KeyC")}>
-                {mac ? "⌘C" : "Ctrl+C"}
-            </button>
-            <button className="keybar-btn" onClick={() => tap([copyMod], "KeyV")}>
-                {mac ? "⌘V" : "Ctrl+V"}
-            </button>
+            <div className="keybar-row">
+                {MODS.map((m) =>
+                    keyButton(
+                        m.label,
+                        () => setLatched((cur) => latch(cur, m.code)),
+                        `keybar-btn mod ${latched.includes(m.code) ? "active" : ""}`,
+                        latched.includes(m.code),
+                    ),
+                )}
+                <span className="keybar-sep" />
+                {keyButton("Esc", () => tap(latched, "Escape"))}
+                {keyButton("Tab", () => tap(latched, "Tab"))}
+                {keyButton("⇧Tab", () => tap(["ShiftLeft"], "Tab"))}
+                <span className="keybar-sep" />
+                {keyButton(mac ? "⌘C" : "Ctrl+C", () => tap([copyMod], "KeyC"))}
+                {keyButton(mac ? "⌘V" : "Ctrl+V", () => tap([copyMod], "KeyV"))}
+            </div>
+            <div className="keybar-row">
+                {keyButton("Del", () => tap(latched, "Backspace"))}
+                {keyButton("←", () => tap(latched, "ArrowLeft"))}
+                {keyButton("↑", () => tap(latched, "ArrowUp"))}
+                {keyButton("↓", () => tap(latched, "ArrowDown"))}
+                {keyButton("→", () => tap(latched, "ArrowRight"))}
+                <span className="keybar-sep" />
+                {keyButton("Home", () => tap(latched, "Home"))}
+                {keyButton("End", () => tap(latched, "End"))}
+                {keyButton("⏎", () => tap(latched, "Enter"))}
+            </div>
         </div>
     );
 }

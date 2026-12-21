@@ -1185,6 +1185,9 @@ impl Platform for Desktop {
                 }
                 if !events.is_empty() {
                     let displays = self.stream_displays();
+                    // fusion-desk: debug trace so dropped input (no injector
+                    // yet, empty display list) is visible in host.log.
+                    tracing::debug!(events = events.len(), displays = displays.len(), injector = self.injector.is_some(), "input request");
                     if let Some(injector) = &mut self.injector {
                         injector.handle(events, &displays);
                     }
