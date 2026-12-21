@@ -206,6 +206,7 @@ export class RemoteInput {
   }
 
   get interactive() { return this._interactive; }
+  get touchKeyboard() { return this.ime?.touchScreen ?? false; }
   // fusion-desk: touch key-bar hooks. When modifiers are latched, a single
   // soft-keyboard character becomes a physical key combo instead of text.
   latchedMods: (() => string[]) | null = null;
@@ -353,7 +354,16 @@ export class RemoteInput {
   }
 
   /** Focus the local IME field so the system keyboard opens (touch devices). */
-  showIme() { if (this.ime && this._interactive) this.ime.field.focus({ preventScroll: true }); }
+  showIme() {
+    if (!this.ime || !this._interactive) return;
+    const { field } = this.ime;
+    // iOS can leave the textarea focused after dismissing the software
+    // keyboard. A new explicit gesture needs a real focus transition.
+    if (this.touchKeyboard && field.ownerDocument.activeElement === field) {
+      this.canvas.focus({ preventScroll: true });
+    }
+    field.focus({ preventScroll: true });
+  }
 
   sendText(text: string) {
     // fusion-desk: with latched key-bar modifiers, a single soft-keyboard

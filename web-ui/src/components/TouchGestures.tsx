@@ -7,10 +7,23 @@ import { isDoubleTap, pinchZoom, type TapPoint } from "../lib/pinch.ts";
 
 const HOLD_MS = 400;
 const SLOP = 8;
-const TARGET_TIMEOUT_MS = 550;
+// A remote click is queued only on release. Some editors expose their
+// editable child to Accessibility only after processing that click.
+const RECHECK_MS = 120;
+const HINT_WINDOW_MS = 1800;
+const HINT_VISIBLE_MS = 4000;
 type Point = { clientX: number; clientY: number };
 type Marker = Point & { kind: "tap" | "hold" | "keyboard"; id: number };
+type Probe = {
+    id: number;
+    retry?: number;
+    sid: RemoteSession["sid"];
+    ready: boolean;
+    released?: number;
+    rect: DOMRect;
+};
 let sequence = 0;
+const nextId = () => sequence = (sequence + 1) >>> 0;
 
 const distance = (a: Point, b: Point) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
 const midpoint = (a: Point, b: Point) => ({
@@ -35,7 +48,21 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
         let lastTap: TapPoint | null = null;
         let holdTimer: number | undefined;
         let markerTimer: number | undefined;
-        let target: { id: number; editable?: boolean; tapped: boolean; sid: RemoteSession["sid"]; expires: number } | null = null;
+        let recheckTimer: number | undefined;
+        let target: Probe | null = null;
+
+        function forgetTarget() {
+            clearTimeout(recheckTimer);
+            target = null;
+        }
+
+        function current(t: Probe) {
+            if (target !== t || t.sid !== s.sid || !s.canCaptureKeyboard || s.mode !== "desktop"
+                || document.hidden || !s.screen.isConnected) return false;
+            const rect = s.screen.getBoundingClientRect();
+            return rect.left === t.rect.left && rect.top === t.rect.top
+                && rect.width === t.rect.width && rect.height === t.rect.height;
+        }
 
         function mark(kind?: Marker["kind"], duration = 0) {
             clearTimeout(markerTimer);
@@ -46,20 +73,26 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
         // Ask on contact so a quick answer can be used in the trusted
         // pointerup gesture. No probe response ever clicks, moves or types.
         s.input.onTextTarget = (id, editable) => {
-            if (target?.id !== id) return;
-            target.editable = editable;
-            if (!target.tapped) return;
-            // Some mobile browsers don't open a keyboard after an async
-            // reply. Offer a direct gesture at the hit instead of stealing focus.
-            if (editable && target.sid === s.sid && s.canCaptureKeyboard && performance.now() < target.expires) {
-                mark("keyboard", 1800);
+            const t = target;
+            if (!t || (id !== t.id && id !== t.retry)) return;
+            if (!current(t)) return forgetTarget();
+            if (t.released === undefined) {
+                t.ready = editable;
+                return;
             }
-            target = null;
+            // A miss before the click must not suppress the post-click check.
+            if (!editable && id === t.id) return;
+            forgetTarget();
+            // WebKit can focus a textarea without showing the software
+            // keyboard outside a user gesture. Require a real tap here.
+            if (editable && performance.now() - t.released < HINT_WINDOW_MS) {
+                mark("keyboard", HINT_VISIBLE_MS);
+            }
         };
 
         function stopSingle() {
             clearTimeout(holdTimer);
-            target = null;
+            forgetTarget();
             lastTap = null;
             if (mode === "drag") s.input.releaseAll();
             mark();
@@ -91,20 +124,20 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
 
             start = at;
             startSession = s.sid;
-            target = null;
+            forgetTarget();
             mark();
             if (s.screen.contains(document.activeElement)) s.screen.focus({ preventScroll: true });
             // Letterbox and view-only gestures can pan/zoom, never click.
             mode = s.canCaptureKeyboard && s.screen.contains(e.target as Node) ? "pending" : "pan";
             if (mode !== "pending") return;
-            sequence = (sequence + 1) >>> 0;
+            const id = nextId();
             if (s.hostPlatform === "mac" && s.mode === "desktop") {
-                target = { id: sequence, tapped: false, sid: s.sid, expires: performance.now() + TARGET_TIMEOUT_MS };
-                s.input.probeTextTarget(start, sequence);
+                target = { id, ready: false, sid: s.sid, rect: s.screen.getBoundingClientRect() };
+                s.input.probeTextTarget(start, id);
             }
             holdTimer = window.setTimeout(() => {
                 if (mode !== "pending" || !s.canCaptureKeyboard || startSession !== s.sid) return;
-                target = null;
+                forgetTarget();
                 lastTap = null;
                 mode = "held";
                 mark("hold");
@@ -189,14 +222,23 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
                 return;
             }
             lastTap = tap;
-            if (!s.input.touchMouse(start, "tap")) return;
+            if (!s.input.touchMouse(start, "tap")) return stopSingle();
             mark("tap", 320);
-            if (target) {
-                target.tapped = true;
-                const { editable, sid, expires } = target;
-                if (editable !== undefined) target = null;
-                if (editable && sid === s.sid && performance.now() < expires) s.openKeyboard();
+            const t = target;
+            if (!t || !current(t)) return forgetTarget();
+            if (t.ready) {
+                forgetTarget();
+                s.openKeyboard();
+                return;
             }
+            const released = performance.now();
+            t.released = released;
+            const point = start;
+            recheckTimer = window.setTimeout(() => {
+                if (!current(t) || performance.now() - released >= HINT_WINDOW_MS) return;
+                t.retry = nextId();
+                s.input.probeTextTarget(point, t.retry);
+            }, RECHECK_MS);
         }
 
         const controller = new AbortController();
@@ -220,7 +262,7 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
         document.addEventListener("visibilitychange", cancel, capture);
         document.addEventListener("pointerdown", (e) => {
             if (!points.size && !(e.target as Element).closest(".touch-keyboard")) {
-                target = null;
+                forgetTarget();
                 mark();
                 if (e.pointerType !== "touch" || !s.screen.contains(e.target as Node)) lastTap = null;
             }
@@ -242,6 +284,7 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
                     left: `clamp(24px, ${marker.clientX}px, 100% - 24px)`,
                     top: `clamp(24px, ${marker.clientY - 48}px, 100% - 24px)`,
                 }} aria-label={t("session.showKeyboard")}
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => { setMarker(null); if (s.canCaptureKeyboard) s.openKeyboard(); }}>
                     <IconKeyboard size={25} />
                 </button>

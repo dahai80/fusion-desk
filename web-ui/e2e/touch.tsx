@@ -15,7 +15,15 @@ const events: InputEvent[] = [];
 const link = {
     view: () => ({ setLayout() {} }),
     command: async (c: Command) => {
-        if (c.cmd === "input") events.push(...c.events);
+        if (c.cmd !== "input") return;
+        events.push(...c.events);
+        if (window.fixture.immediateMatch) {
+            for (const event of c.events) {
+                if (event.type === "probeTextTarget") {
+                    window.fixture.s.onEvent({ type: "textTarget", id: event.id, editable: true });
+                }
+            }
+        }
     },
 } as unknown as SessionLink;
 const s = new RemoteSession({ server: "fixture", link }, "", presetSettings("balanced", "h264"));

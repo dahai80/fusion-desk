@@ -35,3 +35,10 @@ as the mouse injector and replies with `TextTarget` (28) over the existing
 control lane. Older hosts skip the probe in the open input vector. The
 reply contains the request ID and a boolean only. The host, link queue,
 controller and TypeScript event types are tracked in the vendor manifest.
+
+The touch toolbar provides a direct keyboard action independent of host
+detection. The IME can regain focus in the same gesture if the OS hid
+the keyboard while leaving the field active. After an inconclusive tap,
+the web UI sends at most one additional read-only probe at the same
+point. Late replies only offer a button and never move focus or replay
+the click.

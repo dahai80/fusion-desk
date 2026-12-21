@@ -144,10 +144,12 @@ code alone. See [recovery and upgrades](docs/operations.md#web-account).
 - **Touch** — Tap to click. Slide one finger to pan a zoomed view, or
   hold until the ring appears (400 ms) and move to drag with the left
   mouse button. Pinch to zoom. Double-tap a zoomed view to fit it again.
-- **Typing** — A Mac with Accessibility access can identify an editable
-  control under the tap. A timely match opens the keyboard on release.
-  For a late match, tap the small keyboard beside the point. For terminals,
-  custom editors and other hosts, use *Send shortcut → Show keyboard*.
+- **Typing** — On a touch device, the toolbar keyboard opens the local
+  keyboard in one tap. The arrow beside it opens shortcuts. On a Mac with
+  Accessibility access, a match before release also requests the keyboard
+  automatically. When a field becomes editable only after the click, tap
+  the keyboard icon that appears near it. For custom editors or a missed
+  match, use the toolbar keyboard.
 - **Quality**: *Balanced* (1080p·30fps·4 Mbps) suits supervision; *HD* or
   *Original* when you need to read small text; *Data saver* over weak
   links.
