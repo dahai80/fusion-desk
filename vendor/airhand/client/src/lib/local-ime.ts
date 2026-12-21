@@ -20,6 +20,9 @@ export class LocalIme {
   readonly field: HTMLTextAreaElement;
   private composing = false;
   private readonly onKey?: (code: string) => void;
+  // fusion-desk: set when a named edit key was delivered via keydown, so the
+  // beforeinput twin produced by the same press is not sent a second time.
+  private lastSynthetic: { key: string; at: number } | null = null;
 
   constructor(screen: HTMLElement, label: string, signal: AbortSignal, commit: (text: string) => void, onKey?: (code: string) => void) {
     this.onKey = onKey;
@@ -56,11 +59,24 @@ export class LocalIme {
       this.reset();
       if (send && e.data) commit(e.data);
     }, { signal });
+    // fusion-desk: soft keyboards often emit synthetic edit keydowns with an
+    // empty e.code; the vendored physical path (physicalCode) drops those
+    // silently. Intercept named edit keys here and deliver them directly,
+    // before the vendored keydown handler can drop them.
+    field.addEventListener("keydown", (e) => {
+      const key = e.key;
+      if (!NAMED_EDIT_KEYS.has(key) || !active()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.lastSynthetic = { key, at: Date.now() };
+      this.onKey?.(key);
+    }, { signal });
     // fusion-desk: turn Android's delete/line-break beforeinput events into
     // physical key presses. preventDefault keeps the sentinel in the field
     // so the IME keeps sending delete events for consecutive backspaces.
     field.addEventListener("beforeinput", (e) => {
       const special = SPECIAL_INPUT_TYPES[(e as InputEvent).inputType];
+      if (special && this.lastSynthetic && this.lastSynthetic.key === special && Date.now() - this.lastSynthetic.at < 100) return;
       if (special && e.cancelable && this.onKey) {
         e.preventDefault();
         if (active()) this.onKey(special);

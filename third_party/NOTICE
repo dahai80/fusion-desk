@@ -93,3 +93,12 @@ The Apache-2.0 license at the repository root applies to Fusion-owned original w
   bar can install those hooks.
   `third_party/airhand-files.sha256` is regenerated against the patched
   tree after each documented patch.
+
+### vendor/airhand/client/src/lib/local-ime.ts — synthetic edit keydown interception
+fusion-desk: Android soft keyboards emit named edit keydowns (Backspace,
+Delete, Enter, Tab) with an empty e.code; the vendored physical-key path
+drops them silently. The IME field now intercepts named edit keydowns
+directly and delivers them via the onKey hook, with a dedup guard so the
+beforeinput twin of the same press is not sent twice. Design follows
+Tailremote's approach of keeping the sentinel field non-empty so IMEs
+keep emitting cancelable delete events.

@@ -255,7 +255,7 @@ b6434c14b0d55a14dfe3166f2c5f69a2960bd818636137ef1a5c6c3da5fe4b3e  ./client/src/l
 d6ba3f8a5b8b64dd513f35527493eebfabe7529bf41dcd47b121de6718201c2f  ./client/src/lib/jitter.ts
 8f16db53d8468b12f6cded445b63ce4fdb6f2d1d64f15b0967dc699966a3eec6  ./client/src/lib/keyboard-lock.ts
 b0c77f674b3ff92978c60867a3afbcfd2fa3eed923f97b40b4637d2b29dab6b0  ./client/src/lib/local-image.ts
-6b5b95cb1b37cf011c6cd3a8ecd5766aaf975e19935aec36a7c96c4a7aa5250d  ./client/src/lib/local-ime.ts
+0a78ac289dc139dacb741fc2d415b543fdbea486843dac97c11e271b2964d1f4  ./client/src/lib/local-ime.ts
 d56935fff9520f6bc2504a38024597bfd961b0b69318ecc163f901031571b699  ./client/src/lib/local-screen.ts
 b17b41ed8c18fb2241e9175e8bffbdf29f4a8e90d147ba4268c44b5171000a30  ./client/src/lib/media.ts
 9fea871047dc1c286f86c80dba4eddc1f7bf8a61b7c97da2e51859845e193962  ./client/src/lib/messages.ts

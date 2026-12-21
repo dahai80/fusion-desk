@@ -22,7 +22,9 @@ const MODS: { code: ModCode; label: string }[] = [
 const KEYS: { code: string; label: string }[] = [
     { code: "Escape", label: "Esc" },
     { code: "Tab", label: "Tab" },
-    { code: "Delete", label: "Del" },
+    // Backspace, not Delete: HID "Delete" is forward-delete on macOS and
+    // does nothing when the cursor sits at the end of the line.
+    { code: "Backspace", label: "Del" },
     { code: "ArrowLeft", label: "←" },
     { code: "ArrowUp", label: "↑" },
     { code: "ArrowDown", label: "↓" },
@@ -32,6 +34,7 @@ const KEYS: { code: string; label: string }[] = [
 export function KeyBar({ s }: { s: RemoteSession }) {
     const [latched, setLatched] = useState<ModCode[]>([]);
     const [visible, setVisible] = useState(false);
+    const [log, setLog] = useState<string[]>([]);
     const latchedRef = useRef<ModCode[]>([]);
     latchedRef.current = latched;
 
@@ -66,6 +69,28 @@ export function KeyBar({ s }: { s: RemoteSession }) {
         };
     }, []);
 
+    useEffect(() => {
+        // Diagnostic strip: capture the raw IME field events (key name, keyCode,
+        // cancelable) so on-device behavior can be verified from a screenshot.
+        if (!visible) return;
+        const field = (s.input as unknown as { ime?: { field: HTMLTextAreaElement } }).ime?.field;
+        if (!field) return;
+        const rec = (tag: string) => (e: Event) => {
+            const ke = e as KeyboardEvent & InputEvent;
+            const name = (e as KeyboardEvent).key ?? (e as InputEvent).inputType ?? "?";
+            setLog((cur) => [...cur.slice(-5), `${tag}:${name}/${ke.keyCode ?? ""}/${e.cancelable ? "C" : "n"}`]);
+        };
+        const handlers = [
+            ["keydown", rec("kd")],
+            ["beforeinput", rec("bi")],
+            ["input", rec("in")],
+        ] as const;
+        for (const [type, handler] of handlers) field.addEventListener(type, handler);
+        return () => {
+            for (const [type, handler] of handlers) field.removeEventListener(type, handler);
+        };
+    }, [s, visible]);
+
     if (!visible) return null;
 
     const tap = (mods: ModCode[], code: string) => {
@@ -77,6 +102,7 @@ export function KeyBar({ s }: { s: RemoteSession }) {
 
     return (
         <div className="keybar" role="toolbar" aria-label="Touch key bar">
+            {log.length > 0 && <div className="keybar-debug">{log.join(" | ")}</div>}
             {MODS.map((m) => (
                 <button
                     key={m.code}
@@ -94,6 +120,9 @@ export function KeyBar({ s }: { s: RemoteSession }) {
                 </button>
             ))}
             <span className="keybar-sep" />
+            <button className="keybar-btn" onClick={() => tap(["ShiftLeft"], "Tab")}>
+                ⇧Tab
+            </button>
             <button className="keybar-btn" onClick={() => tap([copyMod], "KeyC")}>
                 {mac ? "⌘C" : "Ctrl+C"}
             </button>
