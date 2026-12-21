@@ -43,8 +43,11 @@ pub(crate) mod winsvc {
 #[path = "tauri.rs"]
 pub mod async_runtime;
 
-#[path = "../../../vendor/airhand/client/src-tauri/src/clipboard.rs"]
-mod clipboard;
+#[path = "../../../vendor/airhand/client/src-tauri/src"]
+mod upstream {
+    pub mod clipboard;
+}
+use upstream::clipboard;
 #[path = "../../../vendor/airhand/client/src-tauri/src/sysinfo.rs"]
 mod sysinfo;
 #[path = "../../../vendor/airhand/client/src-tauri/src/host/mod.rs"]
