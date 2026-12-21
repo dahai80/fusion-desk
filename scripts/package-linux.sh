@@ -5,9 +5,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-[ -x target/x86_64-unknown-linux-musl/release/fusion-desk-host ] || { echo "run scripts/build-linux.sh first" >&2; exit 1; }
+[ -x target/x86_64-unknown-linux-gnu/release/fusion-desk-host ] || { echo "run scripts/build-linux.sh first" >&2; exit 1; }
 
-BIN=target/x86_64-unknown-linux-musl/release
+BIN=target/x86_64-unknown-linux-gnu/release
 VERSION=$("$BIN/fusion-desk-host" --version | cut -d/ -f2)
 REV=$(git rev-parse --short=7 HEAD)
 STAGE=$(mktemp -d /tmp/fdstage.XXXXXX)
