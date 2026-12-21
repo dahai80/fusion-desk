@@ -54,3 +54,16 @@ The Apache-2.0 license at the repository root applies to Fusion-owned original w
   and does not modify vendored files.
   `third_party/airhand-files.sha256` is regenerated against the patched
   tree after each documented patch.
+
+- Soft-keyboard delete patch (2026-12-21, follow-up to the touch
+  input/view patch): Android soft keyboards deliver Backspace/Delete as
+  `deleteContentBackward` / `deleteContentForward` input events on the
+  IME textarea with no keydown at all, so deletion never reached the
+  remote host. `client/src/lib/local-ime.ts` now forwards those input
+  types through an optional `onKey` callback, and
+  `client/src/lib/input.ts` supplies one that enqueues a physical key
+  press/release pair (`Backspace` / `Delete`) via the normal input
+  queue. Text insertion paths are unchanged.
+  `third_party/airhand-files.sha256` is regenerated against the patched
+  tree after each documented patch.
+EOF

@@ -3,8 +3,10 @@
 export class LocalIme {
   readonly field: HTMLTextAreaElement;
   private composing = false;
+  private readonly onKey?: (code: string) => void;
 
-  constructor(screen: HTMLElement, label: string, signal: AbortSignal, commit: (text: string) => void) {
+  constructor(screen: HTMLElement, label: string, signal: AbortSignal, commit: (text: string) => void, onKey?: (code: string) => void) {
+    this.onKey = onKey;
     const doc = screen.ownerDocument;
     const field = this.field = doc.createElement("textarea");
     field.className = "remote-ime";
@@ -39,6 +41,17 @@ export class LocalIme {
     field.addEventListener("input", (e) => {
       const { isComposing, inputType } = e as InputEvent;
       if (this.composing || isComposing) return;
+      // fusion-desk: Android soft keyboards deliver Backspace/Delete as
+      // delete* input events with no keydown at all; forward them as
+      // physical key presses so deletion reaches the remote host.
+      if (inputType === "deleteContentBackward" || inputType === "deleteWordBackward") {
+        if (active() && this.onKey) this.onKey("Backspace");
+        return;
+      }
+      if (inputType === "deleteContentForward") {
+        if (active() && this.onKey) this.onKey("Delete");
+        return;
+      }
       // 直接输入的字符（包括标点、表情）没有 composition 事件。只读实际新增的值：
       // compositionend 已清空编辑框，不能再发送尾随 input 的 data。
       const text = field.value;
