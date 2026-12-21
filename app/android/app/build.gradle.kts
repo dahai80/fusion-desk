@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -34,9 +36,24 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Signing inputs are supplied externally (key.properties written
+            // by the build wrapper from environment variables). Without them
+            // releases fall back to debug signing and are development
+            // evidence only.
+            val keyProperties = rootProject.file("key.properties")
+            if (keyProperties.exists()) {
+                val props = Properties().apply {
+                    keyProperties.inputStream().use { load(it) }
+                }
+                signingConfig = signingConfigs.create("external") {
+                    storeFile = file(props.getProperty("storeFile"))
+                    storePassword = props.getProperty("storePassword")
+                    keyAlias = props.getProperty("keyAlias")
+                    keyPassword = props.getProperty("keyPassword")
+                }
+            } else {
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
     }
 }

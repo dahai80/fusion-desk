@@ -52,6 +52,26 @@ product).
 - `cargo test -p fusion-desk-web`: 33/33 passed.
 - Gateway slice: 4/4 passed (see above).
 
+## Android status at this revision
+
+- `scripts/build-mobile-android.sh` verified end to end: dependency
+  resolution, `flutter analyze` (no issues), shared Dart tests (190/190),
+  Android JVM unit tests (`AnnexBParserTest` 11/11), and a debug APK build.
+  The script prints `UNSIGNED DEVELOPMENT BUILD (not release evidence)` for
+  unsigned output; release signing requires externally supplied keystores.
+- Physical-device acceptance has NOT run: no Android device was attached to
+  the development machine for tasks 10-11. `connectedDebugAndroidTest` and
+  `app/integration_test/android_device_test.dart` (secure storage,
+  FLAG_SECURE toggling, hardware decoder identity, device gateway slice)
+  are written and must pass on the selected physical models before any
+  Android release flag is enabled.
+- Scenarios that Android automation cannot drive (mesh reachability over
+  WireGuard vs private DERP, lock/sleep, process death, CA rotation,
+  Wi-Fi/cellular transitions, packet delay/loss injection) are recorded as
+  manual steps for the physical run; they were not executed.
+- Android release availability remains off. Task 17 owns thresholds, signed
+  releases, the 72-hour real-training soak, and owner cutover.
+
 ## Known behavior notes
 
 - The host pins its clipboard sequence at session start and does not report

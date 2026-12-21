@@ -14,7 +14,9 @@ Dart files use four-space indentation. `analysis_options.yaml` configures page w
 
 The native authentication client uses pinned `http` `1.6.0` and `web_socket_channel` `3.0.3`. The latter's `IOWebSocketChannel.connect` forwards `Map<String, dynamic> headers` to `dart:io` `WebSocket.connect` on Android and iOS, so bearer authentication uses an Authorization header rather than a URL credential. Task 5 exercises this behavior against the gateway. HarmonyOS transport support remains blocked on the platform engine/toolchain spike.
 
-`SecureStore` is the protected-storage boundary. Physical Keychain, Android Keystore-backed storage, and HarmonyOS secure storage implementations require their corresponding platform tasks; an in-memory test store is not a production credential store.
+`SecureStore` is the protected-storage boundary. Physical Keychain and HarmonyOS secure storage implementations require their corresponding platform tasks; Android uses Keystore-backed `EncryptedSharedPreferences` behind the `fusion.desk/secure_store` channel. An in-memory test store is not a production credential store.
+
+Android builds run through `scripts/build-mobile-android.sh` (analyze, shared tests, Android unit tests, APK/AAB). Unsigned debug output is development evidence only; release signing inputs are supplied externally through `FUSION_DESK_ANDROID_*` environment variables and are never downloaded or stored in the repository.
 
 ## Protocol
 
