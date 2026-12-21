@@ -1,0 +1,28 @@
+# Flutter native controllers
+
+## Development status
+
+The shared controller is under implementation. It is not enabled for production use and has not passed physical-device or release acceptance.
+
+## Toolchain
+
+The SDK pin is Flutter `3.50.3` with Dart `3.14.3` for macOS arm64, SHA-256 `2a6c9fef5472d4edf8ca56ac32ba9b09220146c10e07ca219cd4b7d65cb981ae`, from the official Flutter stable release archive. Dependency versions are locked in `app/pubspec.lock`.
+
+Dart files use four-space indentation. `analysis_options.yaml` configures page width and lints; the Dart formatter does not expose an indentation-width setting.
+
+## Protocol
+
+`app/lib/src/protocol` parses the existing console JSON and media protocol. Media acknowledgement is receipt-time behavior: a structurally valid video packet is acknowledged even when its codec is unsupported, without waiting for native decoder admission, decoding, or painting. A session identifier is required before acknowledgement can be sent; only the latest sequence per stream is retained beforehand.
+
+The fixture is copied byte-for-byte from `crates/fusion-desk-web/tests/fixtures/native-console-protocol.json`. It is a test contract, not evidence of device support.
+
+## Verification
+
+Run with the pinned Flutter SDK:
+
+```sh
+cd app
+flutter test test/protocol
+```
+
+No mobile package, hardware decoder, physical-device run, 72-hour workload soak, or production cutover is claimed here.
