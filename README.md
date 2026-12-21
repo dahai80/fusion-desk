@@ -133,7 +133,7 @@ auto-restarts after a crash; `FusionDeskRelay`/`FusionDeskWeb` restart).
 - **Typing** — A Mac with Accessibility access can identify an editable
   control under the tap. A timely match opens the keyboard on release.
   For a late match, tap the small keyboard beside the point. For terminals,
-  custom editors and other hosts, use *Shortcuts → Show keyboard*.
+  custom editors and other hosts, use *Send shortcut → Show keyboard*.
 - **Quality**: *Balanced* (1080p·30fps·4 Mbps) suits supervision; *HD* or
   *Original* when you need to read small text; *Data saver* over weak
   links.

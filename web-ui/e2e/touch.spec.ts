@@ -19,6 +19,11 @@ const screen = ".remote-screen";
 const field = ".remote-ime";
 const keybar = ".keybar";
 
+async function summonKeyboard(page: Page) {
+    await page.getByRole("button", { name: "Send shortcut", exact: true }).tap();
+    await page.getByRole("button", { name: "Show keyboard", exact: true }).tap();
+}
+
 async function pointer(page: Page, type: string, x = 160, y = 365, id = 1) {
     await page.locator(screen).dispatchEvent(type, {
         pointerId: id, pointerType: "touch", clientX: x, clientY: y,
@@ -58,6 +63,15 @@ test.describe("touch gestures", () => {
         await expect(page.locator(field)).not.toBeFocused();
     });
 
+    test("the real shortcut menu opens the IME and a later canvas tap dismisses it", async ({ page }) => {
+        await summonKeyboard(page);
+        await expect(page.locator(field)).toBeFocused();
+        await expect(page.locator(keybar)).toBeVisible();
+        await page.locator(".remote-canvas").tap();
+        await expect(page.locator(field)).not.toBeFocused();
+        await expect(page.locator(keybar)).toHaveCount(0);
+    });
+
     test("a real browser tap clicks once without focusing the IME", async ({ page }) => {
         await page.locator(".remote-canvas").tap();
         await expect(page.locator(field)).not.toBeFocused();
@@ -82,7 +96,7 @@ test.describe("touch gestures", () => {
             .toEqual(["ShiftLeft", "Tab", "Tab", "ShiftLeft"]);
         await page.getByRole("button", { name: "Hide keyboard" }).tap();
         await expect(page.locator(field)).not.toBeFocused();
-        await page.getByRole("button", { name: "Show keyboard" }).tap();
+        await summonKeyboard(page);
         await expect(page.locator(field)).toBeFocused();
     });
 
@@ -110,6 +124,31 @@ test.describe("touch gestures", () => {
         expect(await host.evaluate(el => el.scrollLeft)).toBeGreaterThan(before + 50);
         expect(await sent(page)).toEqual([]);
         await expect(page.locator(field)).not.toBeFocused();
+    });
+
+    test("a long press without motion cannot click or summon the keyboard", async ({ page }) => {
+        await pointer(page, "pointerdown");
+        await reply(page, true);
+        await expect(page.locator(".touch-marker.hold")).toBeVisible();
+        await pointer(page, "pointerup");
+        await expect(page.locator(".touch-marker")).toHaveCount(0);
+        await expect(page.locator(field)).not.toBeFocused();
+        expect(await sent(page)).toEqual([]);
+    });
+
+    test("a delayed answer after panning or cancellation is ignored", async ({ page }) => {
+        await zoomIn(page);
+        await pointer(page, "pointerdown");
+        await pointer(page, "pointermove", 120);
+        await pointer(page, "pointerup", 120);
+        await reply(page, true);
+        await expect(page.locator(".touch-keyboard")).toHaveCount(0);
+        await pointer(page, "pointerdown");
+        await pointer(page, "pointercancel");
+        await reply(page, true);
+        await expect(page.locator(".touch-keyboard")).toHaveCount(0);
+        await expect(page.locator(field)).not.toBeFocused();
+        expect(await sent(page)).toEqual([]);
     });
 
     test("holding then moving drags from the original point and releases once", async ({ page }) => {
@@ -153,7 +192,7 @@ test.describe("touch gestures", () => {
         await pointer(page, "pointerup", 95);
         expect((await canvas.boundingBox())!.width).toBeGreaterThan(before!.width);
         expect(await sent(page)).toEqual([]);
-        await page.getByRole("button", { name: "Show keyboard" }).tap();
+        await summonKeyboard(page);
         await expect(page.locator(field)).toBeFocused();
         // Moving focus to the toolbar may release held physical keys.
         expect((await sent(page)).filter(e => e.type !== "releaseAll")).toEqual([]);

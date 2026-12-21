@@ -214,7 +214,7 @@ ecd4e614caff59bf23454c718feaea5ac45e0b3cc75a402bad0f1b54ff18b280  ./client/src/c
 74567db1112df57bfc1ecff020612784d04c03074832912f880ac96bb52f9adc  ./client/src/components/Route.tsx
 161815c1d428a2277c1bac815791ca3f8a28d6f02cfd52ad24e8d35ef6ed15da  ./client/src/components/SessionOverlay.tsx
 12b7e378769f689ddb198059aac9bf910dc1b33f6350e20bc42fb2ef22ae0dc8  ./client/src/components/SessionToolbar.tsx
-4087171c9edede0a3ff3d163f1447eb1a504cf860f661eba14e1a328d1ab976b  ./client/src/components/SessionView.tsx
+ab85c220484c4d9f084c136dc2201c338f47ff1d9fb6b3c0b41abf52a158cd69  ./client/src/components/SessionView.tsx
 f528adcf0d05bb1c975c4151f85f10e6c5dfa28c61d25261bf7d7220186125f0  ./client/src/components/SettingsView.tsx
 f9ae1cef49b7e703db195d22d90a5bdd74e79c54b61a356d7cbb3b1e4c3987f9  ./client/src/components/SystemShortcuts.tsx
 6b206bc35d5f81b5ab5d0bac0397966b1c5abe245c2c3735ab2baedcd4994aed  ./client/src/components/TerminalView.tsx

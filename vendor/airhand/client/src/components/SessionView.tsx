@@ -485,12 +485,12 @@ export function SessionView({ s }: { s: RemoteSession }) {
             {menu === "keys" && (
               <Dropdown onClose={closeMenu}>
                 {/* fusion-desk: touch devices summon the system keyboard through the local IME. */}
-                {(matchMedia("(any-pointer: coarse)").matches || navigator.maxTouchPoints > 0) && (
+                {typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches && (
                   <button
                     className="dd-item"
                     onClick={() => {
-                      closeMenu();
                       s.openKeyboard();
+                      closeMenu();
                     }}
                   >
                     {t("session.showKeyboard")}

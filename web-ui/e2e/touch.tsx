@@ -1,9 +1,10 @@
 import { createRoot } from "react-dom/client";
 import { RemoteSession } from "@vendor/lib/session.ts";
-import { CanvasHost } from "@vendor/components/SessionView.tsx";
+import { SessionView } from "@vendor/components/SessionView.tsx";
 import { presetSettings } from "@vendor/lib/presets.ts";
 import type { Command, InputEvent, SessionLink } from "@vendor/lib/api.ts";
 import "@vendor/styles.css";
+import "@vendor/glass.css";
 import "../src/global.css";
 import { TouchGestures } from "../src/components/TouchGestures.tsx";
 import { KeyBar } from "../src/components/KeyBar.tsx";
@@ -25,11 +26,8 @@ Object.assign(s, {
 });
 Object.assign(window, { fixture: { s, events } });
 createRoot(document.getElementById("root")!).render(
-    <>
-        <button onClick={() => s.openKeyboard()}>Show keyboard</button>
-        <div style={{ position: "absolute", inset: "48px 0 0" }}>
-            <TouchGestures s={s}><CanvasHost s={s} interactive /></TouchGestures>
-            <KeyBar s={s} />
-        </div>
-    </>,
+    <div className="app"><main className="main">
+        <TouchGestures s={s}><SessionView s={s} /></TouchGestures>
+        <KeyBar s={s} />
+    </main></div>,
 );
