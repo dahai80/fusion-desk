@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import type { RemoteSession } from "@vendor/lib/session.ts";
+import { IconKeyboard } from "@vendor/components/Icons.tsx";
 import { t } from "@vendor/lib/i18n.ts";
 import { isDoubleTap, pinchZoom, type TapPoint } from "../lib/pinch.ts";
 
@@ -242,7 +243,7 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
                     top: `clamp(24px, ${marker.clientY - 48}px, 100% - 24px)`,
                 }} aria-label={t("session.showKeyboard")}
                     onClick={() => { setMarker(null); if (s.canCaptureKeyboard) s.openKeyboard(); }}>
-                    ⌨
+                    <IconKeyboard size={25} />
                 </button>
             ) : (
                 <span key={marker.id} aria-hidden="true" className={`touch-marker ${marker.kind}`} style={position} />

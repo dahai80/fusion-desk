@@ -108,7 +108,10 @@ test.describe("touch gestures", () => {
         await pointer(page, "pointerup");
         await expect(page.locator(field)).not.toBeFocused();
         await reply(page, true);
-        await page.locator(".touch-keyboard").tap();
+        const button = page.getByRole("button", { name: "Show keyboard", exact: true });
+        await expect(button.locator("svg")).toBeVisible();
+        expect((await button.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+        await button.tap();
         await expect(page.locator(field)).toBeFocused();
         expect((await sent(page)).filter(e => e.type === "mouseButton")).toHaveLength(4);
     });
