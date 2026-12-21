@@ -1,39 +1,134 @@
 # fusion-desk（中文说明）
 
-从 Android、macOS、Windows 浏览器私密地观察和操控一台已登录的 macOS 桌面。面向长时间训练任务的旁观与介入：不建第二个会话、不新增公网暴露，全部流量走既有 Headscale/WireGuard 私有网络。基于 MIT 协议的 Airhand 0.5.3 源码加固改造并全面品牌化为 fusion-desk，见 `third_party/NOTICE`。
+从手机或另一台电脑的浏览器，私密地观察和操控一台**已登录**的桌面。面向长时间训练任务的旁观与介入：不建第二个会话、不新增公网暴露，全部流量走既有 Headscale/WireGuard 私有网络。基于 MIT 协议的 Airhand 源码加固改造并全面品牌化为 fusion-desk，见 `third_party/NOTICE`。
+
+> English documentation: [README.md](README.md)。
+
+## 界面预览
+
+桌面端浏览器控制台：
+
+![fusion-desk 控制台主页](docs/screenshots/console-home.png)
+
+手机端（Android Chrome 布局）：
+
+![fusion-desk 手机端控制台](docs/screenshots/console-mobile.png)
+
+*截图展示控制台界面；Android/iOS/Windows 真机上的实时会话截图将随真机验收矩阵推进陆续补充。*
 
 ## 组件
 
 | 组件 | 职责 |
 |---|---|
-| `fusion-desk-host` | 无头 macOS 控制台服务（屏幕采集、输入注入、配对） |
+| `fusion-desk-host` | 无头桌面控制台服务（屏幕采集、输入注入、配对） |
 | `fusion-desk-relay` | 仅回环监听的中继封装（内嵌固定版本的服务端） |
 | `fusion-desk-web` | 加固的 HTTPS 浏览器控制台（认证、会话、安全响应头） |
 | `web-ui` | fusion-desk 浏览器界面（React/Tailwind，深色模式） |
 
-## 快速开始
+## 安装
+
+### 方式一 — macOS 安装包（推荐）
+
+从 [GitHub Releases](https://github.com/dahai80/fusion-desk/releases) 下载 `fusion-desk-<版本>.pkg`：
 
 ```bash
-bash scripts/build.sh
-bash scripts/package-macos.sh      # tar 包
-bash scripts/package-installer.sh  # 双击安装的 .pkg（也可直接用 release 附件）
-bash scripts/install-local.sh build/fusion-desk-*.tar.gz
-# 把 share/config/*.example.toml 复制到 etc/ 并填写，然后：
-bash start.sh start relay web
+# 安装包暂未签名：首次使用请右键 → 打开，或：
+sudo installer -pkg fusion-desk-*.pkg -target /
 ```
 
-完整部署见 [docs/deployment.md](docs/deployment.md)；控制器证书信任见 [docs/certificate-enrollment.md](docs/certificate-enrollment.md)；恢复/升级/回滚见 [docs/operations.md](docs/operations.md)。
+安装器将二进制放入 `/opt/fusion-desk`，运行目录复制到 `~/.fusion-desk`，并注册用户级 LaunchAgent（`com.fusion.desk.{host,relay,web}`）。除下次登录外不会自动启动，见下方「首次使用」。
+
+### 方式二 — macOS 源码构建
+
+需要 Rust（stable，aarch64）与 Node/Bun（web UI）：
+
+```bash
+git clone https://github.com/dahai80/fusion-desk.git
+cd fusion-desk
+bash scripts/build.sh              # 二进制 + web UI
+bash scripts/package-macos.sh      # 版本化 tar 包
+bash scripts/install-local.sh build/fusion-desk-*.tar.gz
+```
+
+### 方式三 — Linux（Ubuntu，x86_64）— 进行中
+
+Linux host 代码已可编译，但**尚未在真机验收**；验收完成前视为实验性。
+
+```bash
+bash scripts/build-linux.sh        # musl 静态二进制（需 musl 工具链）
+bash scripts/package-linux.sh      # 含 systemd user unit 的 tar 包
+bash scripts/install-linux-local.sh build/fusion-desk-*-linux-x86_64.tar.gz
+# 一次性 root 步骤（导入 X11 会话环境），然后：
+sudo cp ~/.fusion-desk/share/systemd/95fusion-desk-import /etc/X11/Xsession.d/
+systemctl --user enable --now fusion-desk-relay.service fusion-desk-web.service
+systemctl --user start fusion-desk-host.service   # 在 X11 会话内执行
+```
+
+### 方式四 — Windows — 进行中
+
+Windows host 已通过 mingw 交叉编译检查，但**尚未在真机验收**。
+
+```powershell
+# 在 macOS/Linux 交叉构建或原生构建：
+bash scripts/build-windows.sh
+# 在 Windows 机器上，普通 PowerShell 执行：
+powershell -ExecutionPolicy Bypass -File packaging\windows\install.ps1 -Pkg fusion-desk-*.tar.gz
+```
+
+`install.ps1` 注册登录触发的计划任务（`FusionDeskHost` 崩溃后**不会**自动重启；`FusionDeskRelay`/`FusionDeskWeb` 会重启）。
+
+## 首次使用
+
+1. **配置 host**。复制配置模板并填写：
+
+   ```bash
+   mkdir -p ~/.fusion-desk/etc
+   cp ~/.fusion-desk/share/config/*.example.toml ~/.fusion-desk/etc/
+   # 编辑 etc/host.toml、etc/relay.toml、etc/web.toml
+   ```
+
+   host 首次启动会生成 6 位控制码与配对密钥；密钥只保留在 `~/.fusion-desk`，不会同步到任何地方。
+
+2. **启动服务**（macOS）：
+
+   ```bash
+   bash ~/.fusion-desk/bin/start.sh start relay web
+   # host 运行在你的 GUI 会话中：
+   launchctl load ~/Library/LaunchAgents/com.fusion.desk.host.plist
+   launchctl start com.fusion.desk.host
+   ```
+
+3. **信任 web 证书**。每台控制端设备都要做一次，见
+   [docs/certificate-enrollment.md](docs/certificate-enrollment.md)。
+
+4. **连接**。在手机或另一台电脑的 Chrome 打开 `https://<host-mesh-IP>:<web-端口>`，用 web 密码登录，输入 host 的 6 位控制码，选择画质档位。
+
+## 日常使用
+
+- **旁观**：控制台选 *View only*，只看不动，适合盯训练进度。
+- **介入**：选 *Remote desktop* 获得完整键鼠控制；会话走 mesh，tailnet 能到的地方都能用。
+- **画质**：*Balanced*（1080p·30fps·4 Mbps）适合日常监督；需要看清小字选 *HD* 或 *Original*；弱网选 *Data saver*。
+- **终端**：不开完整桌面会话，直接进 host shell（默认关闭，在 host 配置里开启）。
+- **结束**：关掉标签页即结束会话；可在 host 配置开 `lock_on_end`，断开时自动锁屏。
+
+## 运维
+
+- 完整部署手册：[docs/deployment.md](docs/deployment.md)
+- 恢复/升级/回滚：[docs/operations.md](docs/operations.md)
+- 证书信任：[docs/certificate-enrollment.md](docs/certificate-enrollment.md)
+
+升级：直接用新 tar 包重装——安装器会把上一版保留在 `~/.fusion-desk/versions/` 供回滚。
 
 ## 安全设计
 
 - 强制密码认证；随机内存会话（30 分钟空闲 / 12 小时绝对过期），支持登出、防 CSRF、错误密码延迟、常数时间比较。
 - 中继证书指纹必须显式固定，拒绝 TOFU；拒绝通配监听；拒绝缺失证书——全部快速失败。
-- 中继只监听回环；外部访问只能走私有 mesh。
+- 中继只监听回环；外部访问只能走私有 mesh。fusion-desk 不打开任何公网端口。
 - 无开发更新器、无特权辅助进程、无第三方中继或托管客户端。密钥只留在部署主机，绝不入库。
 
 ## 状态
 
-0.1.0：macOS（Apple Silicon）被控端 + 加固的浏览器控制端。控制端浏览器预期支持：macOS/Windows 上的 Chrome/Edge、Android Chrome、iOS Safari、鸿蒙浏览器——目前仅在 macOS Chrome 上完成验证，真机矩阵与 72 小时真实训练浸泡测试仍在进行中。全部验收门通过且所有者批准切换前，生产环境继续使用 CrossDesk。
+0.1.x：macOS（Apple Silicon）被控端 + 加固的浏览器控制端；Linux/Windows host 已可编译，真机验收进行中。控制端浏览器预期支持：macOS/Windows 上的 Chrome/Edge、Android Chrome、iOS Safari、鸿蒙浏览器——目前仅在 macOS Chrome 上完成验证，真机矩阵与 72 小时真实训练浸泡测试仍在进行中。全部验收门通过且所有者批准切换前，生产环境继续使用 CrossDesk。
 
 ## 许可
 
