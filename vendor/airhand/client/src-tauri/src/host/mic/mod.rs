@@ -112,15 +112,8 @@ static WORKERS: Mutex<Workers> = Mutex::new(Workers {
 });
 
 pub(super) fn supported() -> bool {
-    #[cfg(windows)]
-    {
-        true
-    }
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    {
-        native::supported()
-    }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    // fusion-desk patch: virtual microphone out of MVP scope everywhere
+    // (third_party/NOTICE); native::supported() is patched the same way.
     false
 }
 

@@ -17,6 +17,29 @@ extern crate self as tauri;
 mod awdl;
 mod clipfiles;
 
+/// Stub for the Windows service agent module. fusion-desk does not run as a
+/// SYSTEM service; it runs in the logged-in user's session.
+#[cfg(windows)]
+pub(crate) mod winsvc {
+    pub fn is_agent() -> bool {
+        false
+    }
+    pub(crate) mod clip {
+        use std::path::PathBuf;
+        use std::sync::Arc;
+        pub async fn provider(
+            _paths: Vec<PathBuf>,
+        ) -> Option<Arc<dyn airhand_link::files::Provider>> {
+            None
+        }
+        /// No SYSTEM-agent tray process exists in fusion-desk, so there is
+        /// never a tray-side clipboard reader to ask.
+        pub fn copied_files() -> Option<Result<Option<Vec<PathBuf>>, arboard::Error>> {
+            None
+        }
+    }
+}
+
 #[path = "tauri.rs"]
 pub mod async_runtime;
 

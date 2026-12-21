@@ -32,15 +32,10 @@ unsafe extern "C" {
 }
 
 pub(super) fn supported() -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        // fusion-desk patch: the virtual microphone is out of MVP scope
-        // (third_party/NOTICE); report unsupported so no controller can
-        // open an audio input on the host.
-        false
-    }
-    #[cfg(target_os = "linux")]
-    true
+    // fusion-desk patch: the virtual microphone is out of MVP scope on
+    // every platform (third_party/NOTICE); report unsupported so no
+    // controller can open an audio input on the host.
+    false
 }
 
 pub(super) fn probe() -> Status {

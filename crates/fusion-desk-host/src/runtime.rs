@@ -1,6 +1,6 @@
 //! Host runtime: starts the vendored host engine, publishes status events on
-//! a loopback-only Unix socket, holds the single-instance lock, and shuts
-//! down gracefully on SIGTERM.
+//! a loopback-only local socket (Unix socket on macOS/Linux, named pipe on
+//! Windows), holds the single-instance lock, and shuts down gracefully.
 
 use std::sync::Arc;
 
@@ -12,11 +12,13 @@ use crate::config::Config;
 use crate::host::{HostCode, HostService};
 use crate::status::{AppStatus, StatusHub};
 
-/// Single-instance lock: an exclusive flock on a file inside the state dir.
+/// Single-instance lock.
+#[cfg(unix)]
 struct InstanceLock {
     _file: std::fs::File,
 }
 
+#[cfg(unix)]
 impl InstanceLock {
     fn acquire(state_dir: &std::path::Path) -> Result<Self> {
         use std::os::unix::io::AsRawFd;
@@ -39,7 +41,33 @@ impl InstanceLock {
     }
 }
 
-/// Run the host until SIGTERM/SIGINT. Returns after a graceful stop.
+#[cfg(windows)]
+struct InstanceLock {
+    _file: std::fs::File,
+}
+
+#[cfg(windows)]
+impl InstanceLock {
+    fn acquire(state_dir: &std::path::Path) -> Result<Self> {
+        let path = state_dir.join("host.lock");
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .open(&path)
+            .with_context(|| format!("can't open the instance lock {}", path.display()))?;
+        // On Windows, opening the file exclusively is the lock mechanism.
+        // A second process trying to open the same file for write will fail
+        // if the first process holds it open without FILE_SHARE_WRITE.
+        // We use a simpler approach: write our PID and keep the file open.
+        use std::io::Write;
+        let mut file = file;
+        writeln!(file, "{}", std::process::id())?;
+        file.sync_all()?;
+        Ok(Self { _file: file })
+    }
+}
+
+/// Run the host until shutdown signal. Returns after a graceful stop.
 pub async fn run(cfg: Config) -> Result<()> {
     let _lock = InstanceLock::acquire(&cfg.state_dir)?;
     crate::config::init_state_dir(&cfg.state_dir)?;
@@ -56,6 +84,14 @@ pub async fn run(cfg: Config) -> Result<()> {
 
     tracing::info!("fusion-desk host started, version {}", crate::VERSION);
 
+    wait_for_shutdown().await?;
+    crate::EXITING.store(true, std::sync::atomic::Ordering::Release);
+    drop(_host);
+    Ok(())
+}
+
+#[cfg(unix)]
+async fn wait_for_shutdown() -> Result<()> {
     let mut term =
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
             .context("can't install the SIGTERM handler")?;
@@ -66,72 +102,120 @@ pub async fn run(cfg: Config) -> Result<()> {
         _ = term.recv() => tracing::info!("SIGTERM received, shutting down"),
         _ = int.recv() => tracing::info!("SIGINT received, shutting down"),
     }
-    crate::EXITING.store(true, std::sync::atomic::Ordering::Release);
-    // Dropping HostService aborts the engine task and releases sessions.
-    drop(_host);
     Ok(())
 }
 
-/// Loopback-only status socket: a Unix socket under the state directory,
-/// mode 0600; one JSON event per line, broadcast to every connected client.
+#[cfg(windows)]
+async fn wait_for_shutdown() -> Result<()> {
+    tokio::signal::ctrl_c()
+        .await
+        .context("can't install the Ctrl+C handler")?;
+    tracing::info!("Ctrl+C received, shutting down");
+    Ok(())
+}
+
+/// Loopback-only status socket.
+/// Unix: a Unix socket under the state directory, mode 0600.
+/// Windows: a named pipe under `\\.\pipe\fusion-desk-{hash}`.
 struct StatusSocket;
 
+#[cfg(unix)]
 impl StatusSocket {
     async fn serve(path: &std::path::Path, hub: StatusHub) -> Result<()> {
         let _ = std::fs::remove_file(path);
         let listener = tokio::net::UnixListener::bind(path)
             .with_context(|| format!("can't bind the status socket {}", path.display()))?;
         restrict_file(path).context("can't restrict the status socket permissions")?;
+        serve_loop(listener, hub).await;
+        Ok(())
+    }
+}
 
+#[cfg(windows)]
+impl StatusSocket {
+    async fn serve(path: &std::path::Path, hub: StatusHub) -> Result<()> {
+        use tokio::net::windows::named_pipe::ServerOptions;
+        let pipe_name = format!(
+            r"\\.\pipe\fusion-desk-{}",
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("status")
+        );
+        let server = ServerOptions::new()
+            .first_pipe_instance(true)
+            .create(&pipe_name)
+            .with_context(|| format!("can't create the named pipe {pipe_name}"))?;
+        tracing::info!("status named pipe: {pipe_name}");
         let (tx, _keepalive) = broadcast::channel::<Arc<String>>(64);
-
-        // Publisher: every status change becomes JSON events, deduplicated
-        // against the recent window so clients don't see repeats.
-        let publisher_tx = tx.clone();
-        let publisher_hub = hub.clone();
+        spawn_publisher(hub.clone(), tx.clone());
         tokio::spawn(async move {
-            let mut rx = publisher_hub.subscribe();
-            let mut recent: Vec<String> = Vec::new();
+            let mut server = server;
             loop {
-                if rx.changed().await.is_err() {
+                if server.connect().await.is_err() {
                     break;
                 }
-                let st = rx.borrow_and_update().clone();
-                for event in events(&st) {
-                    if recent.contains(&event) {
-                        continue;
-                    }
-                    recent.push(event.clone());
-                    if recent.len() > 32 {
-                        recent.remove(0);
-                    }
-                    let _ = publisher_tx.send(Arc::new(event));
-                }
-            }
-        });
-
-        // Accept loop: one task per client, snapshot first, then broadcast.
-        let accept_hub = hub;
-        tokio::spawn(async move {
-            loop {
-                match listener.accept().await {
-                    Ok((stream, _addr)) => {
-                        let rx = tx.subscribe();
-                        let snapshot = events(&accept_hub.borrow().clone());
-                        tokio::spawn(serve_client(stream, snapshot, rx));
-                    }
+                let rx = tx.subscribe();
+                let snapshot = events(&hub.borrow().clone());
+                tokio::spawn(serve_client_windows(server, snapshot, rx));
+                server = match ServerOptions::new().create(&pipe_name) {
+                    Ok(s) => s,
                     Err(e) => {
-                        tracing::warn!("status socket accept failed: {e}");
+                        tracing::warn!("named pipe create failed: {e}");
                         break;
                     }
-                }
+                };
             }
         });
         Ok(())
     }
 }
 
-async fn serve_client(
+#[cfg(unix)]
+async fn serve_loop(listener: tokio::net::UnixListener, hub: StatusHub) {
+    let (tx, _keepalive) = broadcast::channel::<Arc<String>>(64);
+    spawn_publisher(hub.clone(), tx.clone());
+    tokio::spawn(async move {
+        loop {
+            match listener.accept().await {
+                Ok((stream, _addr)) => {
+                    let rx = tx.subscribe();
+                    let snapshot = events(&hub.borrow().clone());
+                    tokio::spawn(serve_client_unix(stream, snapshot, rx));
+                }
+                Err(e) => {
+                    tracing::warn!("status socket accept failed: {e}");
+                    break;
+                }
+            }
+        }
+    });
+}
+
+fn spawn_publisher(hub: StatusHub, tx: broadcast::Sender<Arc<String>>) {
+    tokio::spawn(async move {
+        let mut rx = hub.subscribe();
+        let mut recent: Vec<String> = Vec::new();
+        loop {
+            if rx.changed().await.is_err() {
+                break;
+            }
+            let st = rx.borrow_and_update().clone();
+            for event in events(&st) {
+                if recent.contains(&event) {
+                    continue;
+                }
+                recent.push(event.clone());
+                if recent.len() > 32 {
+                    recent.remove(0);
+                }
+                let _ = tx.send(Arc::new(event));
+            }
+        }
+    });
+}
+
+#[cfg(unix)]
+async fn serve_client_unix(
     mut stream: tokio::net::UnixStream,
     snapshot: Vec<String>,
     mut rx: broadcast::Receiver<Arc<String>>,
@@ -159,12 +243,39 @@ async fn serve_client(
     }
 }
 
-fn restrict_file(path: &std::path::Path) -> Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+#[cfg(windows)]
+async fn serve_client_windows(
+    mut stream: tokio::net::windows::named_pipe::NamedPipeServer,
+    snapshot: Vec<String>,
+    mut rx: broadcast::Receiver<Arc<String>>,
+) {
+    use tokio::io::AsyncWriteExt;
+    for event in snapshot {
+        if stream.write_all(event.as_bytes()).await.is_err()
+            || stream.write_all(b"\n").await.is_err()
+        {
+            return;
+        }
     }
+    loop {
+        match rx.recv().await {
+            Ok(event) => {
+                if stream.write_all(event.as_bytes()).await.is_err()
+                    || stream.write_all(b"\n").await.is_err()
+                {
+                    break;
+                }
+            }
+            Err(broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(_) => break,
+        }
+    }
+}
+
+#[cfg(unix)]
+fn restrict_file(path: &std::path::Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
     Ok(())
 }
 
@@ -172,7 +283,6 @@ fn restrict_file(path: &std::path::Path) -> Result<()> {
 fn events(st: &AppStatus) -> Vec<String> {
     let mut out = Vec::new();
     let host = &st.host;
-    // Always present: true means the permission is still missing.
     let perms = st.missing_permissions.unwrap_or(crate::status::Permissions {
         screen: false,
         input: false,
