@@ -16,7 +16,7 @@ use objc2_core_graphics::{
     CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
     CGEventType, CGMouseButton, CGScrollEventUnit,
 };
-use tracing::warn;
+use tracing::{debug, warn};
 
 use super::mackeys::{self, Modifier};
 use crate::host::macos::{self, Display};
@@ -377,6 +377,9 @@ impl MacInjector {
 
     fn key(&mut self, kc: u16, down: bool, repeat: bool) {
         let flags = self.flags() | mackeys::extra_flags(kc);
+        // fusion-desk: debug trace so remote key combos (e.g. Shift+Tab for
+        // terminal UIs) can be verified from host.log without packet captures.
+        debug!(kc = format_args!("{kc:#04x}"), down, flags = format_args!("{flags:#x}"), "posting key event");
         let src = self.source();
         let Some(ev) = CGEvent::new_keyboard_event(src.as_deref(), kc, down) else {
             return;

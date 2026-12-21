@@ -102,3 +102,15 @@ directly and delivers them via the onKey hook, with a dedup guard so the
 beforeinput twin of the same press is not sent twice. Design follows
 Tailremote's approach of keeping the sentinel field non-empty so IMEs
 keep emitting cancelable delete events.
+
+### vendor/airhand/client/src-tauri/src/host/{session.rs,input/thread.rs,input/macos.rs} — debug traces for input delivery
+fusion-desk: add `tracing::debug!` traces at the three host-side input
+hops so end-to-end Shift+Tab / Backspace delivery can be verified with
+`RUST_LOG=info,fusion_desk_host=debug`. `host/session.rs` logs the
+incoming `Request::Input` event/display counts and whether an injector
+is attached; `host/input/thread.rs` logs the dispatched batch;
+`host/input/macos.rs` logs each CGEvent post with the macOS virtual
+keycode, up/down state, and the combined modifier flags. No behavior
+changes; production code paths and wire formats are untouched.
+`third_party/airhand-files.sha256` is regenerated against the patched
+tree after each documented patch.

@@ -7,7 +7,10 @@
     @apply inline-block size-2 rounded-full;
 }
 
-/* Touch key bar (Tailremote-style): shown while the soft keyboard is open. */
+/* Touch key bar (Tailremote-style): shown while the soft keyboard is open.
+   Two fixed rows so every button stays on screen: a single flex row of 14
+   buttons overflows small viewports (hit-testing off-screen buttons returns
+   null, so taps land on the canvas and nothing is sent). */
 .keybar {
     position: fixed;
     left: 50%;
@@ -15,7 +18,8 @@
     bottom: max(12px, env(safe-area-inset-bottom));
     z-index: 30;
     display: flex;
-    align-items: center;
+    flex-direction: column;
+    align-items: stretch;
     gap: 4px;
     padding: 6px 8px;
     border-radius: 14px;
@@ -23,18 +27,25 @@
     background: var(--surface, #fff);
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
     max-width: calc(100vw - 16px);
-    overflow-x: auto;
+}
+.keybar-row {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 4px;
 }
 .keybar-btn {
-    min-width: 34px;
-    min-height: 34px;
-    padding: 0 8px;
+    min-width: 32px;
+    min-height: 36px;
+    padding: 0 6px;
     border-radius: 10px;
     border: none;
     background: transparent;
     color: var(--text, #18181b);
     font-size: 13px;
     white-space: nowrap;
+    flex-shrink: 0;
+    touch-action: manipulation;
 }
 .keybar-btn.mod.active {
     background: var(--accent, #6366f1);

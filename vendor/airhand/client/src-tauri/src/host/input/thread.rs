@@ -125,6 +125,8 @@ impl InjectorThread {
     /// 把一批输入排给注入线程，不等它注入。`displays`：现在每一路画面对应的显示器（第 `i` 项是第 `i` 路，
     /// 坐标换算用，见 [`display_for`]），不能是空的
     pub fn handle(&mut self, events: Vec<InputEvent>, displays: &[DisplayInfo]) {
+        // fusion-desk: debug trace for end-to-end input verification.
+        tracing::debug!(events = events.len(), displays = displays.len(), channel = self.tx.is_some(), "input batch");
         if self.tx.is_none() || displays.is_empty() {
             return;
         }
