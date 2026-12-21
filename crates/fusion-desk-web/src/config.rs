@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct Config {
     /// Relay address (UDP), loopback only: web and relay share the host.
     pub relay_addr: String,
@@ -17,8 +17,11 @@ pub struct Config {
     pub relay_fingerprint: String,
     /// Listener: a specific (non-wildcard) address, the mesh IP or loopback.
     pub web_listen: String,
-    /// Access password. Required.
+    // Older installations used only a password, with any Basic user.
+    pub username: Option<String>,
+    #[serde(default)]
     pub password: String,
+    pub password_hash: Option<String>,
     /// Deployment TLS certificate/private key. Required, never generated.
     pub cert: PathBuf,
     pub key: PathBuf,
@@ -37,14 +40,27 @@ impl Config {
     }
 
     pub fn from_str(raw: &str) -> Result<Config> {
-        let cfg: Config = toml::from_str(raw).context("invalid web config")?;
+        // TOML parser diagnostics can include a line containing a secret.
+        let cfg: Config = toml::from_str(raw).map_err(|_| anyhow::anyhow!("invalid web config"))?;
         cfg.validate()?;
         Ok(cfg)
     }
 
     fn validate(&self) -> Result<()> {
-        if self.password.is_empty() {
-            anyhow::bail!("web password is required: set `password` in the config (an open console is not accepted)");
+        if let Some(name) = &self.username
+            && (name.trim().is_empty()
+                || name.len() > 128
+                || name.contains(':')
+                || name.chars().any(char::is_control))
+        {
+            anyhow::bail!("invalid console username");
+        }
+        if let Some(hash) = &self.password_hash {
+            if !self.password.is_empty() || !crate::credentials::valid_hash(hash) {
+                anyhow::bail!("set only one web password or a valid Argon2id password_hash");
+            }
+        } else if self.password.is_empty() {
+            anyhow::bail!("web password is required: set password or password_hash");
         }
         if self.relay_fingerprint.len() != 64
             || !self

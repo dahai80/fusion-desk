@@ -21,21 +21,14 @@ pub async fn strict_headers(req: Request, next: Next) -> Response {
     res
 }
 
-/// Same-origin check for state-changing requests (logout): a cross-site
-/// form post cannot ride an existing session. Mirrors the vendored
-/// WebSocket check (Origin against Host / X-Forwarded-Host).
+/// State-changing account requests require an explicit HTTPS Origin.
+/// Proxies must preserve Host or set the original X-Forwarded-Host.
 pub fn same_origin(headers: &HeaderMap) -> bool {
-    let Some(origin) = headers.get(ORIGIN) else {
-        // Not a browser request (no CSRF risk without ambient credentials
-        // on SameSite=Strict cookies, but the WebSocket path already
-        // enforces this for browsers).
-        return true;
-    };
-    let Some(origin) = origin
-        .to_str()
-        .ok()
-        .and_then(|o| o.split_once("://"))
-        .map(|(_, host)| host)
+    let Some(origin) = headers
+        .get(ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("https://"))
+        .filter(|v| !v.is_empty())
     else {
         return false;
     };

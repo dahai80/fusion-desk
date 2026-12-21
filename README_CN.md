@@ -106,7 +106,13 @@ powershell -ExecutionPolicy Bypass -File packaging\windows\install.ps1 -Pkg fusi
 3. **信任 web 证书**。每台控制端设备都要做一次，见
    [docs/certificate-enrollment.md](docs/certificate-enrollment.md)。
 
-4. **连接**。在手机或另一台电脑的 Chrome 打开 `https://<host-mesh-IP>:<web-端口>`，用 web 密码登录，输入 host 的 6 位控制码，选择画质档位。
+4. **连接**。在手机或另一台电脑的 Chrome 打开 `https://<host-mesh-IP>:<web-端口>`，使用 `web.toml` 里的用户名（默认 `admin`）和网页密码登录，再输入被控端的 6 位控制码，选择画质档位。
+
+## 网页账户
+
+登录页默认勾选「在此设备上保持登录 7 天」，用户名会在本机预填 30 天。共用设备可取消勾选。浏览器的密码管理器可以保存和自动填充密码。退出登录会清除本站的会话和用户名记录，网页服务重启后需要重新登录。
+
+打开 **设置 → 通用 → 网页账户 → 修改密码**，输入当前密码，再输入两次新密码（15 至 128 个字符，须与当前密码不同）。保存后所有设备要重新登录，被控端配对码保持不变。忘记密码时参照[恢复步骤](docs/operations.md#web-account)。
 
 ## 日常使用
 
@@ -128,7 +134,7 @@ powershell -ExecutionPolicy Bypass -File packaging\windows\install.ps1 -Pkg fusi
 
 ## 安全设计
 
-- 强制密码认证；随机内存会话（30 分钟空闲 / 12 小时绝对过期），支持登出、防 CSRF、错误密码延迟、常数时间比较。
+- 网页账户通过 HTTPS 登录。取消保持登录后，会话在空闲 30 分钟或登录满 12 小时后失效。账户变更会校验请求来源。
 - 中继证书指纹必须显式固定，拒绝 TOFU；拒绝通配监听；拒绝缺失证书——全部快速失败。
 - 中继只监听回环；外部访问只能走私有 mesh。fusion-desk 不打开任何公网端口。
 - 无开发更新器、无特权辅助进程、无第三方中继或托管客户端。密钥只留在部署主机，绝不入库。

@@ -118,8 +118,22 @@ auto-restarts after a crash; `FusionDeskRelay`/`FusionDeskWeb` restart).
    [docs/certificate-enrollment.md](docs/certificate-enrollment.md).
 
 4. **Connect.** Open `https://<host-mesh-ip>:<web-port>` in Chrome on
-   your phone or another computer, log in with the web password, enter
+   your phone or another computer, sign in with the username from
+   `web.toml` (default `admin`) and the web password, enter
    the host's 6-digit control code, and pick a quality preset.
+
+## Web account
+
+The sign-in form works with the browser's password manager. Remembering
+this device is on by default. It keeps the session for up to seven days
+and prefills the username for 30 days. Clear the checkbox on a shared
+device. Signing out clears both cookies. The web service keeps sessions
+in memory, so restarting it requires another sign-in.
+
+In **Settings → General → Web account**, choose **Change password**,
+enter the current password and confirm a different one (15–128 characters).
+Saving signs out every browser immediately and leaves the host pairing
+code alone. See [recovery and upgrades](docs/operations.md#web-account).
 
 ## Daily use
 
@@ -153,9 +167,9 @@ the previous release under `~/.fusion-desk/versions/` for rollback.
 
 ## Security posture
 
-- Mandatory password auth; random in-memory sessions (30 min idle /
-  12 h absolute), logout, CSRF-guarded, delayed wrong-password
-  attempts, constant-time comparison.
+- Mandatory HTTPS sign-in and random, revocable sessions. Without
+  remembering the device, sessions expire after 30 minutes idle or
+  12 hours total. Account changes require a matching HTTPS Origin.
 - Relay fingerprint pinning enforced; TOFU refused. Wildcard listens
   refused. Missing certificates refused. Fail closed everywhere.
 - Loopback-only relay; external access only over the private mesh. No

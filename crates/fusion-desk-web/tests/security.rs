@@ -77,6 +77,7 @@ async fn logout_with_foreign_origin_is_rejected() {
     let req = Request::builder()
         .method("POST")
         .uri("/logout")
+        .extension(Conn { tls: true })
         .header(COOKIE, pair)
         .header(ORIGIN, "https://evil.example")
         .header("host", "mesh-node")
@@ -91,6 +92,7 @@ async fn logout_with_foreign_origin_is_rejected() {
     // And the session must survive: only a same-origin logout kills it.
     let req = Request::builder()
         .uri("/")
+        .extension(Conn { tls: true })
         .header(COOKIE, pair)
         .body(Body::empty())
         .unwrap();
@@ -106,6 +108,7 @@ async fn logout_from_same_origin_succeeds() {
     let req = Request::builder()
         .method("POST")
         .uri("/logout")
+        .extension(Conn { tls: true })
         .header(COOKIE, pair)
         .header(ORIGIN, "https://mesh-node")
         .header("host", "mesh-node")
@@ -122,6 +125,7 @@ async fn logout_from_same_origin_succeeds() {
     );
     let req = Request::builder()
         .uri("/")
+        .extension(Conn { tls: true })
         .header(COOKIE, pair)
         .body(Body::empty())
         .unwrap();
@@ -129,11 +133,7 @@ async fn logout_from_same_origin_succeeds() {
     assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 }
 
-// The vendored /ws handler rejects a foreign Origin with 403 before any
-// upgrade; that path needs a real hyper upgrade (OnUpgrade extension),
-// which tower::oneshot cannot supply. The same-origin rule is pinned
-// here at the function level instead: it is byte-for-byte the logic the
-// vendored WebSocket handler (and our logout guard) rely on.
+// Account actions require the original HTTPS Origin even from non-browser clients.
 #[test]
 fn same_origin_rejects_foreign_and_accepts_same() {
     use axum::http::HeaderMap;
@@ -156,7 +156,7 @@ fn same_origin_rejects_foreign_and_accepts_same() {
 
     let mut headers = HeaderMap::new();
     headers.insert("host", "mesh-node".parse().unwrap());
-    assert!(same_origin(&headers), "non-browser request (no Origin) passes");
+    assert!(!same_origin(&headers), "account actions require an Origin");
 
     let mut headers = HeaderMap::new();
     headers.insert(ORIGIN, "not-a-valid-origin".parse().unwrap());

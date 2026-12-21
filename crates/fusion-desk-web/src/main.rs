@@ -73,7 +73,7 @@ async fn run(config_path: PathBuf) -> Result<()> {
 
     let app = Arc::new(http::App {
         link: Arc::new(link),
-        auth: Some(auth::Auth::new(cfg.password.clone())),
+        auth: Some(auth::Auth::configured(&cfg, config_path.canonicalize()?)),
         identity,
     });
     let router = http::router(app.clone(), &cfg.web_root)
@@ -88,6 +88,8 @@ async fn run(config_path: PathBuf) -> Result<()> {
         app.link.server
     );
 
+    // Drop the bootstrap password before serving requests.
+    drop(cfg);
     let shutdown = shutdown_signal();
     http::serve(listener, router, tls.acceptor, shutdown).await;
     tracing::info!("shutting down");

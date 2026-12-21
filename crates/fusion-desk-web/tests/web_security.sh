@@ -2,19 +2,22 @@
 # Live security checks for fusion-desk-web: fail-closed configuration and
 # the full login / session / logout flow over HTTPS with curl.
 set -u
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../../.." || exit 1
 
 PASS=0
 FAIL=0
 KEEP=${KEEP:-0}
 RUN=$(mktemp -d /tmp/fdws.XXXXXX)
 BIN="target/debug/fusion-desk-web"
-PORT=18443
+PORT=${PORT:-18443}
 FP=3c403318b23a533860f3fae73c4d14c61551cb91217cf9b1bc0afcc6b76d32ef
 
 cleanup() {
+    if [ -n "${SRV:-}" ]; then
+        kill "$SRV" 2>/dev/null
+        wait "$SRV" 2>/dev/null
+    fi
     [ "$KEEP" = 1 ] && echo "keeping $RUN" && return
-    pkill -f "fusion-desk-web --config $RUN" 2>/dev/null
     rm -rf "$RUN"
 }
 trap cleanup EXIT
@@ -47,7 +50,7 @@ web_root = "$RUN/webroot"
 EOF
 }
 
-CARGO_TARGET_DIR="$PWD/target" cargo build -p fusion-desk-web 2>&1 | grep -E "^error" && { echo "build failed"; exit 1; }
+CARGO_TARGET_DIR="$PWD/target" cargo build --locked -p fusion-desk-web || exit 1
 [ -x "$BIN" ] || { echo "binary missing"; exit 1; }
 
 mkdir -p "$RUN/webroot"
@@ -60,10 +63,7 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
 write_cfg "$RUN/empty-pass.toml" "127.0.0.1:14433" "$FP" "127.0.0.1:$PORT" ""
 check_reject "empty password refused" "$RUN/empty-pass.toml" "password is required"
 
-sed 's/^relay_fingerprint.*/relay_fingerprint = "deadbeef"/' "$RUN/empty-pass.toml" \
-    > /dev/null # placeholder to keep diffing simple
 write_cfg "$RUN/badfp.toml" "127.0.0.1:14433" "deadbeef" "127.0.0.1:$PORT"
-sed -i '' 's/deadbeef/deadbeef/' "$RUN/badfp.toml" 2>/dev/null || true
 check_reject "short fingerprint refused" "$RUN/badfp.toml" "fingerprint"
 
 write_cfg "$RUN/wild.toml" "127.0.0.1:14433" "$FP" "0.0.0.0:$PORT"
@@ -122,9 +122,6 @@ CODE=$($CURL -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $COOKIE" \
 [ "$CODE" = 200 ] && ok "same-origin logout is 200" || no "same-origin logout: $CODE"
 CODE=$($CURL -o /dev/null -w '%{http_code}' -H "Cookie: $COOKIE" "$URL/")
 [ "$CODE" = 401 ] && ok "logged-out session is 401" || no "session still live: $CODE"
-
-kill $SRV 2>/dev/null
-wait $SRV 2>/dev/null
 
 echo
 echo "passed: $PASS, failed: $FAIL"

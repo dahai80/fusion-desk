@@ -6,6 +6,15 @@ fusion-desk uses one vendored Airhand source revision for the macOS host, privat
 
 Airhand uses separate root, desktop-client, and web Cargo workspaces. The host library also carries desktop application configuration/status dependencies. External path patches across those roots would be harder to reproduce and audit than one source snapshot with explicit Fusion changes. fusion-desk does not maintain a second submodule or path-dependency pattern.
 
+## Fusion web account
+
+The web HTTP wrapper restricts login-page resources and caching. The
+WebSocket upgrade observes the lifetime of the authenticated session.
+General settings accepts the product account panel, and the title bar
+uses the login form's inline monitor mark so packaged builds need no
+upstream `icon.svg`. The login page, account API and credential handling
+live in `crates/fusion-desk-web` and `web-ui`.
+
 ## Import rules
 
 - Import only with `scripts/import-airhand.sh` from the exact reviewed commit and a clean source checkout.

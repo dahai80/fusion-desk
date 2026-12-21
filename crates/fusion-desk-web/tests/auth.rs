@@ -113,6 +113,7 @@ async fn session_expires_after_absolute_timeout() {
     let pair = cookie.split(';').next().unwrap();
     let req = Request::builder()
         .uri("/")
+        .extension(Conn { tls: true })
         .header(COOKIE, pair)
         .body(Body::empty())
         .unwrap();
@@ -138,6 +139,7 @@ async fn logout_invalidates_the_session() {
     let req = Request::builder()
         .method("POST")
         .uri("/logout")
+        .extension(Conn { tls: true })
         .header(COOKIE, &pair)
         .header(ORIGIN, "https://mesh-node")
         .header("host", "mesh-node")
@@ -147,6 +149,7 @@ async fn logout_invalidates_the_session() {
     assert_eq!(res.status(), StatusCode::OK, "logout must succeed");
     let req = Request::builder()
         .uri("/")
+        .extension(Conn { tls: true })
         .header(COOKIE, &pair)
         .body(Body::empty())
         .unwrap();
@@ -164,6 +167,7 @@ async fn wrong_password_is_delayed() {
     let router = router_with(app, &dir);
     let req = Request::builder()
         .uri("/")
+        .extension(Conn { tls: true })
         .header(AUTHORIZATION, basic("wrong"))
         .body(Body::empty())
         .unwrap();

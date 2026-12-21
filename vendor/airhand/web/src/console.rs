@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use airhand_link::console::{self, MAX_MESSAGE, Setup, WsMessage};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{ConnectInfo, State};
+use axum::extract::{ConnectInfo, Extension, State};
 use axum::http::header::{HOST, ORIGIN};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -23,6 +23,7 @@ pub async fn upgrade(
     ws: WebSocketUpgrade,
     State(app): State<Arc<App>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ticket: Option<Extension<tokio::sync::watch::Receiver<std::time::Instant>>>,
     headers: HeaderMap,
 ) -> Response {
     if !same_origin(&headers) {
@@ -30,7 +31,21 @@ pub async fn upgrade(
         return StatusCode::FORBIDDEN.into_response();
     }
     ws.max_message_size(MAX_MESSAGE)
-        .on_upgrade(move |socket| run(socket, app, peer))
+        .on_upgrade(move |socket| async move {
+            // Fusion keeps one sender per session. Revocation also closes
+            // established connections, including those in other tabs.
+            if let Some(Extension(mut live)) = ticket {
+                let expires = *live.borrow();
+                tokio::select! {
+                    biased;
+                    _ = live.changed() => info!(%peer, "console session revoked"),
+                    _ = tokio::time::sleep_until(expires.into()) => info!(%peer, "console session expired"),
+                    _ = run(socket, app, peer) => {},
+                }
+            } else {
+                run(socket, app, peer).await;
+            }
+        })
 }
 
 /// 防止别的网站在用户的浏览器里偷偷连上来（浏览器总会带上 Origin）。
