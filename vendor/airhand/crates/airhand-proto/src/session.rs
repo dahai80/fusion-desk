@@ -358,14 +358,45 @@ pub enum HostMsg {
         #[n(0)]
         generation: u32,
     },
-    // Fusion: a one-shot hit-test reply. Never carry field contents or names.
+    // Fusion: a one-shot hit-test reply. A missing preview flag is private.
     #[n(28)]
     TextTarget {
         #[n(0)]
         id: u32,
         #[n(1)]
         editable: bool,
+        #[n(2)]
+        preview: Option<bool>,
     },
+    // Geometry only. No element names, values or application identifiers.
+    #[n(29)]
+    TextAreas {
+        #[n(0)]
+        id: u32,
+        #[n(1)]
+        areas: Vec<TextArea>,
+    },
+}
+
+#[derive(Encode, Decode, Serialize, Debug, Clone, Copy, PartialEq)]
+pub struct TextArea {
+    #[n(0)]
+    pub display: u8,
+    #[n(1)]
+    pub left: f32,
+    #[n(2)]
+    pub top: f32,
+    #[n(3)]
+    pub right: f32,
+    #[n(4)]
+    pub bottom: f32,
+}
+
+impl TextArea {
+    pub fn valid(&self) -> bool {
+        0.0 <= self.left && self.left < self.right && self.right <= 1.0
+            && 0.0 <= self.top && self.top < self.bottom && self.bottom <= 1.0
+    }
 }
 
 open_enum! {
@@ -669,6 +700,7 @@ impl HostMsg {
             | HostMsg::Camera { .. }
             | HostMsg::Annotation { .. }
             | HostMsg::TextTarget { .. }
+            | HostMsg::TextAreas { .. }
             | HostMsg::Privacy { .. }
             | HostMsg::HostMute { .. }
             | HostMsg::ViewOnly { .. }
@@ -1496,9 +1528,25 @@ pub enum InputEvent {
         #[serde(default)]
         stream: u8,
     },
+    // Touch clients request a short-lived snapshot only while controlling.
+    #[n(12)]
+    ProbeTextAreas {
+        #[n(0)]
+        id: u32,
+    },
+    // Re-evaluate privacy after a key (e.g. Tab) changes the active field.
+    #[n(13)]
+    ProbeTextFocus {
+        #[n(0)]
+        id: u32,
+    },
 }
 
 impl InputEvent {
+    pub fn is_text_probe(&self) -> bool {
+        matches!(self, Self::ProbeTextTarget { .. } | Self::ProbeTextAreas { .. } | Self::ProbeTextFocus { .. })
+    }
+
     /// 把一批输入里相邻的鼠标移动合并：绝对移动只留最后一个，相对移动相加；同一个手柄相邻的、按钮没变的状态
     /// 只留最后一个（见模块说明的"手柄"）。按键、点击、按钮的先后顺序不变（移动不会越过点击）
     pub fn coalesce(events: &mut Vec<InputEvent>) {

@@ -20,7 +20,7 @@ use airhand_proto::media::{self, VideoHeader};
 use airhand_proto::session::{
     AppWindow, ApplicationState, ByeReason, Codec, ControllerDatagram, ControllerMsg, DirectOffer,
     DisplayInfo, ExtensionState, GamepadSupport, HostMsg, MAX_GAMEPADS, MicState, Notice, Platform,
-    PrivacyState, REPORT_EVERY, SystemAction, VideoReport, VirtualDisplayStatus,
+    PrivacyState, REPORT_EVERY, SystemAction, TextArea, VideoReport, VirtualDisplayStatus,
 };
 use airhand_proto::terminal::{TermError, TermEvent};
 use airhand_proto::{MAX_STREAMS, datagram};
@@ -328,7 +328,13 @@ pub enum SessionEvent {
     /// 本会话请求静音被控端的状态；不支持时不发
     HostMute { on: bool, failed: bool },
     Annotation { generation: u32 },
-    TextTarget { id: u32, editable: bool },
+    TextTarget {
+        id: u32,
+        editable: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        preview: Option<bool>,
+    },
+    TextAreas { id: u32, areas: Vec<TextArea> },
     ViewOnly { on: bool, locked: bool },
     VirtualDisplay {
         status: Option<VirtualDisplayStatus>,
@@ -982,9 +988,14 @@ pub(super) async fn run(
                         let _ = out.event(SessionEvent::Annotation { generation });
                     }
                 }
-                HostMsg::TextTarget { id, editable } => {
+                HostMsg::TextTarget { id, editable, preview } => {
                     if !control_tx.view_only() {
-                        let _ = out.event(SessionEvent::TextTarget { id, editable });
+                        let _ = out.event(SessionEvent::TextTarget { id, editable, preview });
+                    }
+                }
+                HostMsg::TextAreas { id, areas } => {
+                    if !control_tx.view_only() && areas.len() <= 24 && areas.iter().all(TextArea::valid) {
+                        let _ = out.event(SessionEvent::TextAreas { id, areas });
                     }
                 }
                 HostMsg::VirtualDisplay(status) => {

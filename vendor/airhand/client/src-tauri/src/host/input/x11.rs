@@ -157,6 +157,8 @@ impl X11Injector {
                 InputEvent::Touch { .. }
                 | InputEvent::System { .. }
                 | InputEvent::ProbeTextTarget { .. }
+                | InputEvent::ProbeTextAreas { .. }
+                | InputEvent::ProbeTextFocus { .. }
                 | InputEvent::Gamepad { .. }
                 | InputEvent::GamepadRemoved { .. } => {}
             }

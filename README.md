@@ -144,12 +144,14 @@ code alone. See [recovery and upgrades](docs/operations.md#web-account).
 - **Touch** — Tap to click. Slide one finger to pan a zoomed view, or
   hold until the ring appears (400 ms) and move to drag with the left
   mouse button. Pinch to zoom. Double-tap a zoomed view to fit it again.
-- **Typing** — On a touch device, the toolbar keyboard opens the local
-  keyboard in one tap. The arrow beside it opens shortcuts. On a Mac with
-  Accessibility access, a match before release also requests the keyboard
-  automatically. When a field becomes editable only after the click, tap
-  the keyboard icon that appears near it. For custom editors or a missed
-  match, use the toolbar keyboard.
+- **Typing** — Tap an editable field on a Mac with Accessibility access.
+  The touch client requests the keyboard on release using a recent field
+  map or a live hit test. If the browser blocks a late request or an
+  app hides its controls, use the keyboard button in the toolbar.
+- **Input preview** — The line above the shortcut keys shows recent local
+  input. Underlined text is still being composed. It is sent only when
+  confirmed. Passwords and unconfirmed fields are masked. The line clears
+  when focus leaves the keyboard. It cannot show existing remote text.
 - **Quality**: *Balanced* (1080p·30fps·4 Mbps) suits supervision; *HD* or
   *Original* when you need to read small text; *Data saver* over weak
   links.

@@ -28,17 +28,29 @@ Run `bash scripts/check-source-boundary.sh` before builds and releases.
 
 ## Fusion touch input
 
-The client focus hooks and session view separate touch control from IME
-focus. The desktop host consumes the optional `ProbeTextTarget` input
-event (11) without injecting it. The Mac adapter uses the same coordinates
-as the mouse injector and replies with `TextTarget` (28) over the existing
-control lane. Older hosts skip the probe in the open input vector. The
-reply contains the request ID and a boolean only. The host, link queue,
-controller and TypeScript event types are tracked in the vendor manifest.
+The Mac adapter consumes three optional input events before injection.
+Older hosts skip unknown events in the open input vector. Stale probes
+alone cannot release a pressed key or interrupt a drag.
 
-The touch toolbar provides a direct keyboard action independent of host
-detection. The IME can regain focus in the same gesture if the OS hid
-the keyboard while leaving the field active. After an inconclusive tap,
-the web UI sends at most one additional read-only probe at the same
-point. Late replies only offer a button and never move focus or replay
-the click.
+- `ProbeTextTarget` (11) checks a point in the mouse injector's coordinate
+  system. `TextTarget` (28) returns a request ID, editability and an
+  optional permission for plaintext preview. An absent flag means masked.
+- `ProbeTextAreas` (12) requests up to 24 normalized field rectangles on
+  the shared displays. `TextAreas` (29) contains geometry and a request
+  ID only. Scans are limited to the front window, with a traversal budget,
+  a single worker slot, and a cooldown independent of point checks.
+- `ProbeTextFocus` (13) requests a fresh `TextTarget` for preview after
+  keyboard navigation or manual opening. It cannot open the keyboard.
+
+Only an active touch controller prefetches areas. The client consumes
+a snapshot once, within 1.2 seconds of its request. An exact miss on
+contact takes precedence. A quick tap can focus the IME on release before
+a round trip completes. Slow matches can request focus while activation
+lasts, then fall back to a hint or the toolbar. At most one post-click
+check is sent. No reply repeats a click. View-only, background and
+disconnected sessions cannot use the snapshot.
+
+The preview retains up to 96 committed graphemes and the current local
+composition in memory. It masks unknown and protected targets before
+updating React state, clears on blur and never reads remote values or
+uses the clipboard. Only the existing IME commit path sends text.

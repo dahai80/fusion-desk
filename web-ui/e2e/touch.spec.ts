@@ -1,16 +1,21 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { InputEvent } from "@vendor/lib/api.ts";
+import type { InputEvent, TextArea } from "@vendor/lib/api.ts";
 
 declare global {
     interface Window {
         fixture: {
             events: InputEvent[];
+            areaRequests: number[];
+            focusRequests: number[];
             immediateMatch?: boolean;
+            preview?: boolean;
             s: {
                 sid: number;
                 mode: string;
                 setScaleMode(mode: string, zoom?: number): void;
-                onEvent(event: { type: "textTarget"; id: number; editable: boolean }): void;
+                shown: number[];
+                onEvent(event: { type: "textTarget"; id: number; editable: boolean; preview?: boolean }
+                    | { type: "textAreas"; id: number; areas: TextArea[] }): void;
             };
         };
     }
@@ -21,6 +26,7 @@ const field = ".remote-ime";
 const keybar = ".keybar";
 const launcher = ".touch-ime-launch";
 const hint = ".touch-keyboard";
+const line = ".keybar-line";
 
 async function summonKeyboard(page: Page) {
     await page.getByRole("button", { name: "Send shortcut", exact: true }).tap();
@@ -34,12 +40,42 @@ async function pointer(page: Page, type: string, x = 160, y = 365, id = 1) {
     });
 }
 
-async function reply(page: Page, editable: boolean, index = -1) {
-    await page.evaluate(({ editable, index }) => {
+async function reply(page: Page, editable: boolean, index = -1, preview?: boolean) {
+    await page.evaluate(({ editable, index, preview }) => {
         const { s, events } = window.fixture;
         const probe = events.filter((e) => e.type === "probeTextTarget").at(index)!;
-        s.onEvent({ type: "textTarget", id: probe.id, editable });
-    }, { editable, index });
+        s.onEvent({ type: "textTarget", id: probe.id, editable, preview });
+    }, { editable, index, preview });
+}
+
+async function sendAreas(page: Page, area: Partial<TextArea> = {}, index = -1) {
+    await expect.poll(() => page.evaluate(() => window.fixture.areaRequests.length)).toBeGreaterThan(0);
+    await page.evaluate(({ area, index }) => {
+        const { s, areaRequests } = window.fixture;
+        s.onEvent({ type: "textAreas", id: areaRequests.at(index)!,
+            areas: [{ display: 0, left: .3, top: .35, right: .7, bottom: .65, ...area }] });
+    }, { area, index });
+}
+
+async function confirmedTap(page: Page, preview: boolean) {
+    await page.evaluate(plain => { Object.assign(window.fixture, { immediateMatch: true, preview: plain }); }, preview);
+    await page.locator(".remote-canvas").tap();
+    await expect(page.locator(field)).toBeFocused();
+}
+
+async function confirmFocus(page: Page, count: number, preview: boolean) {
+    await expect.poll(() => page.evaluate(() => window.fixture.focusRequests.length)).toBeGreaterThanOrEqual(count);
+    await page.evaluate(({ count, preview }) => {
+        const { s, focusRequests } = window.fixture;
+        s.onEvent({ type: "textTarget", id: focusRequests[count - 1], editable: true, preview });
+    }, { count, preview });
+}
+
+async function compose(page: Page, text: string) {
+    await page.locator(field).evaluate((el, text) => {
+        el.dispatchEvent(new CompositionEvent("compositionstart"));
+        el.dispatchEvent(new CompositionEvent("compositionupdate", { data: text }));
+    }, text);
 }
 
 const sent = (page: Page) => page.evaluate(() => window.fixture.events.filter(e => e.type !== "probeTextTarget"));
@@ -65,6 +101,7 @@ test("a desktop mouse keeps the existing shortcut menu", async ({ page, hasTouch
     test.skip(!!hasTouch);
     await expect(page.locator(launcher)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Send shortcut", exact: true })).toBeVisible();
+    expect(await page.evaluate(() => window.fixture.areaRequests)).toEqual([]);
 });
 
 test.describe("touch gestures", () => {
@@ -99,6 +136,168 @@ test.describe("touch gestures", () => {
         expect((await sent(page)).map(e => e.type)).toEqual(["mouseMove", "mouseButton", "mouseButton"]);
     });
 
+    test("a cached field focuses on native release even before any point response", async ({ page }) => {
+        await sendAreas(page);
+        await page.locator(".remote-canvas").tap();
+        await expect(page.locator(field)).toBeFocused();
+        await expect(page.locator(line)).toHaveText("Input hidden");
+        await reply(page, true, 0, true);
+        await expect(page.locator(line)).toHaveText("Your input");
+        await page.keyboard.insertText("Hello");
+        await expect(page.locator(line)).toHaveText("Hello");
+        expect((await sent(page)).map(e => e.type)).toEqual(["mouseMove", "mouseButton", "mouseButton", "text"]);
+        await expect(page.locator(hint)).toHaveCount(0);
+    });
+
+    test("a short native tap can still use a prompt response without a second tap", async ({ page }) => {
+        await page.locator(".remote-canvas").tap();
+        await reply(page, true, 0, true);
+        await expect(page.locator(field)).toBeFocused();
+        await expect(page.locator(line)).toHaveText("Your input");
+        expect((await sent(page)).filter(e => e.type === "mouseButton")).toHaveLength(2);
+    });
+
+    test("a confirmed miss overrides an earlier field rectangle", async ({ page }) => {
+        await sendAreas(page);
+        await page.evaluate(() => { window.fixture.immediateMatch = false; });
+        await page.locator(".remote-canvas").tap();
+        await expect(page.locator(field)).not.toBeFocused();
+        await expect(page.locator(keybar)).toHaveCount(0);
+    });
+
+    test("clear a wrong prediction on a post-click miss without interrupting typing", async ({ page }) => {
+        for (const typing of [false, true]) {
+            if (typing) await expect.poll(() => page.evaluate(() => window.fixture.areaRequests.length)).toBeGreaterThan(1);
+            await sendAreas(page);
+            await page.locator(".remote-canvas").tap();
+            await expect(page.locator(field)).toBeFocused();
+            if (typing) await page.keyboard.insertText("X");
+            await expect.poll(() => probes(page)).toHaveLength(typing ? 4 : 2);
+            await reply(page, false);
+            if (typing) {
+                await expect(page.locator(field)).toBeFocused();
+                await expect(page.locator(line)).toHaveText("•");
+            } else await expect(page.locator(field)).not.toBeFocused();
+        }
+    });
+
+    for (const reason of ["different display", "outside", "expired", "changed display", "changed session", "blur"]) {
+        test(`reject a field snapshot on ${reason}`, async ({ page }) => {
+            if (reason === "expired") {
+                // Install the clock before issuing the first snapshot request.
+                // Mixing old performance.now() values with a reset clock can
+                // turn a 1300 ms advance into a much shorter interval.
+                await page.clock.install();
+                await page.reload();
+                await expect(page.locator(screen)).toBeVisible();
+            }
+            await sendAreas(page, reason === "different display" ? { display: 2 } : reason === "outside" ? { right: .43 } : {});
+            if (reason === "expired") await page.clock.fastForward(1300);
+            if (reason === "changed display") await page.evaluate(() => { window.fixture.s.shown = [1]; });
+            if (reason === "changed session") await page.evaluate(() => { window.fixture.s.sid++; });
+            if (reason === "blur") await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+            await page.locator(".remote-canvas").tap();
+            await expect(page.locator(field)).not.toBeFocused();
+        });
+    }
+
+    test("Chinese preedit stays local, commits once and deletes whole emoji", async ({ page }) => {
+        await confirmedTap(page, true);
+        await page.keyboard.insertText("Hi");
+        await compose(page, "nihao");
+        await expect(page.locator(".keybar-marked")).toHaveText("nihao");
+        await page.locator(field).evaluate(el => {
+            el.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", isComposing: true, bubbles: true }));
+            el.dispatchEvent(new InputEvent("beforeinput", { inputType: "deleteContentBackward", isComposing: true, cancelable: true }));
+        });
+        expect((await sent(page)).filter(e => e.type === "text" || e.type === "key")).toEqual([{ type: "text", text: "Hi" }]);
+        await page.locator(field).evaluate(el => {
+            el.dispatchEvent(new CompositionEvent("compositionend", { data: "你好" }));
+            el.dispatchEvent(new InputEvent("input", { data: "你好" }));
+        });
+        await expect(page.locator(line)).toHaveText("Hi你好");
+        await page.keyboard.insertText("👩‍💻");
+        await page.keyboard.press("Backspace");
+        await expect(page.locator(line)).toHaveText("Hi你好");
+        await page.getByRole("button", { name: "Del", exact: true }).tap();
+        await expect(page.locator(line)).toHaveText("Hi你");
+        expect((await sent(page)).filter(e => e.type === "text").map(e => e.text)).toEqual(["Hi", "你好", "👩‍💻"]);
+        await page.getByRole("button", { name: "Tab", exact: true }).tap();
+        await page.keyboard.insertText("abc");
+        await expect(page.locator(line)).toHaveText("•••");
+    });
+
+    test("protected input masks composition and direct input, even on the old inline surface", async ({ page }) => {
+        await confirmedTap(page, false);
+        await compose(page, "abc");
+        await expect(page.locator(".keybar-marked")).toHaveText("•••");
+        await expect(page.locator(field)).toHaveCSS("opacity", "0");
+        await page.locator(field).evaluate(el => el.dispatchEvent(new CompositionEvent("compositionend", { data: "示例" })));
+        await page.keyboard.insertText("12");
+        await expect(page.locator(line)).toHaveText("••••");
+        await expect(page.locator(keybar)).not.toContainText("示例");
+        await page.getByRole("button", { name: "Hide keyboard" }).tap();
+        await expect(page.locator(line)).toHaveCount(0);
+        await page.locator(launcher).tap();
+        await expect(page.locator(line)).toHaveText("Input hidden");
+    });
+
+    test("Return allows another message, Tab and stale replies cannot expose a password", async ({ page }) => {
+        await confirmedTap(page, true);
+        await page.keyboard.insertText("First");
+        await page.keyboard.press("Enter");
+        await expect(page.locator(line)).toHaveText("Input hidden");
+        await confirmFocus(page, 1, true);
+        await page.keyboard.insertText("Second");
+        await expect(page.locator(line)).toHaveText("Second");
+        await page.getByRole("button", { name: "Tab", exact: true }).tap();
+        await confirmFocus(page, 2, false);
+        await confirmFocus(page, 1, true);
+        await page.keyboard.insertText("new");
+        await expect(page.locator(line)).toHaveText("•••");
+        expect((await sent(page)).filter(e => e.type === "mouseButton")).toHaveLength(2);
+    });
+
+    test("a manual keyboard starts protected and a late focus check cannot reopen it", async ({ page }) => {
+        await page.locator(launcher).tap();
+        await page.keyboard.insertText("abc");
+        await expect(page.locator(line)).toHaveText("•••");
+        await confirmFocus(page, 1, true);
+        await page.keyboard.insertText("d");
+        await expect(page.locator(line)).toHaveText("•••d");
+        await page.keyboard.press("Enter");
+        await expect.poll(() => page.evaluate(() => window.fixture.focusRequests.length)).toBe(2);
+        await page.getByRole("button", { name: "Hide keyboard" }).tap();
+        await confirmFocus(page, 2, true);
+        await expect(page.locator(field)).not.toBeFocused();
+        await expect(page.locator(line)).toHaveCount(0);
+    });
+
+    test("a drag across a prefetched field still belongs to the single-finger gesture", async ({ page }) => {
+        await sendAreas(page, { left: 0, top: 0, right: 1, bottom: 1 });
+        await pointer(page, "pointerdown");
+        await expect(page.locator(".touch-marker.hold")).toBeVisible();
+        await pointer(page, "pointermove", 230);
+        await pointer(page, "pointerup", 250);
+        await reply(page, true, 0, true);
+        await expect(page.locator(field)).not.toBeFocused();
+        expect((await sent(page)).filter(e => e.type === "mouseButton").map(e => e.down)).toEqual([true, false]);
+    });
+
+    test("preview follows the caret on a narrow phone and clears on blur", async ({ page }) => {
+        await page.setViewportSize({ width: 320, height: 640 });
+        await confirmedTap(page, true);
+        await page.keyboard.insertText("输入".repeat(80));
+        await expect(page.locator(".keybar-caret")).toBeInViewport();
+        await expect(page.locator(".keybar-preview")).toBeInViewport({ ratio: 1 });
+        await expect(page.locator(".keybar-line")).toHaveText("输入".repeat(48));
+        expect(await page.locator(line).evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+        await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+        await expect(page.locator(line)).toHaveCount(0);
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await expect(page.locator(line)).toHaveText("Input hidden");
+    });
+
     test("only a matching editable hit opens the keyboard, on release", async ({ page }) => {
         await pointer(page, "pointerdown");
         await reply(page, false);
@@ -120,7 +319,7 @@ test.describe("touch gestures", () => {
         await expect(page.locator(field)).toBeFocused();
     });
 
-    test("ignore stale replies, require a fresh gesture for a late answer", async ({ page }) => {
+    test("ignore stale replies and never auto-focus after synthetic input", async ({ page }) => {
         await pointer(page, "pointerdown");
         await pointer(page, "pointerup");
         await pointer(page, "pointerdown");
@@ -189,8 +388,7 @@ test.describe("touch gestures", () => {
 
     test("a slow match gives a hint without stealing focus, and expired results are dropped", async ({ page }) => {
         await page.clock.install();
-        await pointer(page, "pointerdown");
-        await pointer(page, "pointerup");
+        await page.locator(".remote-canvas").tap();
         await page.clock.fastForward(800);
         await reply(page, true, 0);
         await expect(page.locator(hint)).toBeVisible();

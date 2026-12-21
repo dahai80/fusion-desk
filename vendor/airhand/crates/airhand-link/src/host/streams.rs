@@ -250,6 +250,11 @@ impl Express {
 /// 拔掉手柄（`GamepadRemoved`）照样做：晚一点拔掉不会做错什么，丢掉的话那个虚拟手柄会一直插着——控制端只说一次。
 /// 按着的手柄不用管：控制端每隔一会儿会再说一次（`crate::controller` 的队列）。没什么可做的是 `None`
 fn late_input(events: Vec<InputEvent>, released: bool) -> Option<Vec<InputEvent>> {
+    // Read-only probes cannot leave keys down. A delayed accessibility
+    // lookup must never release a drag or a held keyboard modifier.
+    if events.iter().all(InputEvent::is_text_probe) {
+        return None;
+    }
     let removed = events
         .into_iter()
         .filter(|e| matches!(e, InputEvent::GamepadRemoved { .. }));
@@ -747,15 +752,16 @@ async fn read_all(r: Readers) -> Result<()> {
                 ControllerMsg::Input { t, events } => {
                     let stale = clock.lock().unwrap().stale(t, Instant::now());
                     if !stale {
-                        released = false;
+                        if !events.iter().all(InputEvent::is_text_probe) {
+                            released = false;
+                        }
                         ControllerMsg::Input { t, events }
                     } else {
+                        let Some(events) = late_input(events, released) else { continue };
                         if !released {
                             warn!(session_id, "dropping input that arrived too late");
                         }
-                        let late = late_input(events, released);
                         released = true;
-                        let Some(events) = late else { continue };
                         ControllerMsg::Input { t, events }
                     }
                 }
@@ -919,6 +925,17 @@ mod tests {
         assert_eq!(
             request(ControllerMsg::Settings(wild)),
             Some(Request::Settings(wild.sanitized()))
+        );
+    }
+
+    #[test]
+    fn a_delayed_probe_cannot_release_real_input() {
+        let probe = InputEvent::ProbeTextAreas { id: 7 };
+        let point = InputEvent::ProbeTextTarget { id: 8, stream: 0, x: 0.5, y: 0.5 };
+        assert_eq!(late_input(vec![point, probe.clone()], false), None);
+        assert_eq!(
+            late_input(vec![probe, InputEvent::Key { code: "KeyA".into(), down: true }], false),
+            Some(vec![InputEvent::ReleaseAll])
         );
     }
 
