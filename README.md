@@ -127,6 +127,13 @@ auto-restarts after a crash; `FusionDeskRelay`/`FusionDeskWeb` restart).
   run without touching the session.
 - **Intervene**: pick *Remote desktop* for full keyboard/mouse; the
   session rides the mesh, so it works from anywhere your tailnet reaches.
+- **Touch** — Tap to click. Slide one finger to pan a zoomed view, or
+  hold until the ring appears (400 ms) and move to drag with the left
+  mouse button. Pinch to zoom. Double-tap a zoomed view to fit it again.
+- **Typing** — A Mac with Accessibility access can identify an editable
+  control under the tap. A timely match opens the keyboard on release.
+  For a late match, tap the small keyboard beside the point. For terminals,
+  custom editors and other hosts, use *Shortcuts → Show keyboard*.
 - **Quality**: *Balanced* (1080p·30fps·4 Mbps) suits supervision; *HD* or
   *Original* when you need to read small text; *Data saver* over weak
   links.

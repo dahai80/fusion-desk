@@ -8,6 +8,8 @@ use std::sync::atomic::AtomicBool;
 pub mod config;
 pub mod runtime;
 pub mod status;
+#[cfg(target_os = "macos")]
+mod text_target;
 
 // The vendored host subtree refers to the Tauri app's async runtime with a
 // bare `use tauri::...` (an extern crate upstream). Expose this crate itself

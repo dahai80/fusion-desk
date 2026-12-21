@@ -382,8 +382,8 @@ export class RemoteSession implements GamepadTarget {
   private mainVideo: VideoMode = store.get().consoleHidden ? "paused" : "active";
   private videoMode = this.mainVideo;
   // fusion-desk: public so the touch key bar can install its latched-modifier
-// hooks on the input pipeline.
-input: RemoteInput;
+  // hooks on the input pipeline.
+  input: RemoteInput;
   /** 原始大小显示时画面跟着指针移动（只在主窗口：弹出窗口总是按窗口大小显示） */
   private readonly scroller = new ViewScroll(
     () => (this.nativeScale && this.zoom === 1 && !this.annotating && !this.input.relative && !this.input.gamePaused ? store.get().scrollStyle : "bar"),
@@ -879,6 +879,9 @@ input: RemoteInput;
         this.viewOnlyPending = false;
         this.applyViewOnly(ev.on || this.viewOnlyLocked);
         break;
+      case "textTarget":
+        if (this.canCaptureKeyboard) this.input.onTextTarget?.(ev.id, ev.editable);
+        return;
       case "annotation":
         if (this.mode !== "desktop") return;
         this.annotationGeneration = ev.generation;
@@ -1175,6 +1178,16 @@ input: RemoteInput;
 
   /** fusion-desk: open the system keyboard on touch devices via the local IME field. */
   openKeyboard() { this.input.showIme(); }
+
+  // Starting a pinch in fit mode must use the displayed scale, not 100%.
+  get renderedZoom() {
+    if (this.nativeScale) return this.zoom;
+    const main = this.mainStreams;
+    const width = main.length === 1 ? this.frameSize(main[0]).w
+      : layoutTiles(placeDisplays(main.map(i => this.displays[this.shown[i]])), null).w;
+    const rendered = this.screen.getBoundingClientRect().width * (devicePixelRatio || 1);
+    return width > 0 && rendered > 0 ? rendered / width : 1;
+  }
 
   setScaleMode(m: ScaleMode, zoom = 1) {
     const nextZoom = m === "native" && Number.isFinite(zoom) ? Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom)) : 1;

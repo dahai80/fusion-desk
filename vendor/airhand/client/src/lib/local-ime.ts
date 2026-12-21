@@ -41,8 +41,10 @@ export class LocalIme {
     screen.appendChild(field);
     // fusion-desk: the sentinel must be present before the first backspace.
     this.resetField();
-    // 弹窗激活、切换全屏和 Tab 导航都可能直接聚焦外层画面。
-    screen.addEventListener("focus", () => field.focus({ preventScroll: true }), { signal });
+    // On touch screens only an explicit keyboard request should focus the field.
+    screen.addEventListener("focus", () => {
+      if (!this.touchScreen) field.focus({ preventScroll: true });
+    }, { signal });
     const active = () => !field.readOnly && doc.activeElement === field && doc.hasFocus() && !doc.hidden;
     // Chromium 点到别处会在 blur 之前用未选好的拼音触发 compositionend；
     // 点画面内部又不会失焦。两种情况都不能把旧的组字带到新的输入位置。
@@ -83,7 +85,7 @@ export class LocalIme {
       }
     }, { signal });
     field.addEventListener("input", (e) => {
-      const { isComposing, inputType } = e as InputEvent;
+      const { isComposing } = e as InputEvent;
       if (this.composing || isComposing) return;
       // 直接输入的字符（包括标点、表情）没有 composition 事件。只读实际新增的值：
       // compositionend 已清空编辑框，不能再发送尾随 input 的 data。
@@ -94,6 +96,11 @@ export class LocalIme {
       if (active() && text) commit(text);
     }, { signal });
     field.addEventListener("paste", e => e.preventDefault(), { signal });
+  }
+
+  get touchScreen() {
+    return this.field.ownerDocument.defaultView?.matchMedia?.("(any-pointer: coarse)").matches
+      || (this.field.ownerDocument.defaultView?.navigator.maxTouchPoints ?? 0) > 0;
   }
 
   /** 不阻止浏览器处理组字、选词和普通字符；导航键和快捷键仍按物理键发送。 */

@@ -210,10 +210,14 @@ export class RemoteInput {
   // soft-keyboard character becomes a physical key combo instead of text.
   latchedMods: (() => string[]) | null = null;
   onComboChar: ((text: string) => boolean) | null = null;
+  onTextTarget: ((id: number, editable: boolean) => void) | null = null;
   set interactive(v: boolean) {
     this._interactive = v;
     if (this.ime) {
-      if (!v) this.ime.reset();
+      if (!v) {
+        this.ime.reset();
+        if (this.doc?.activeElement === this.ime.field && this.ime.touchScreen) this.ime.field.blur();
+      }
       this.ime.field.readOnly = !v;
     }
     if (!v) {
@@ -319,7 +323,34 @@ export class RemoteInput {
     this.settleRemoteCursor();
     this.onReleaseAll?.();
   }
-  focus() { (this.ime?.field ?? this.canvas).focus({ preventScroll: true }); }
+  focus() {
+    if (this.ime && this.doc?.activeElement === this.ime.field) return;
+    (this.ime && !this.ime.touchScreen ? this.ime.field : this.canvas).focus({ preventScroll: true });
+  }
+
+  // Called only by the gesture arbiter. A probe is not a pointer move.
+  probeTextTarget(at: Point, id: number) {
+    if (this._interactive && this.ime) this.enqueue([{ type: "probeTextTarget", ...this.pos(at), id }], true);
+  }
+
+  touchMouse(at: Point, action: "tap" | "down" | "move" | "up") {
+    if (!this._interactive || !this.connected() || this.gamePaused) return false;
+    const start = action === "tap" || action === "down";
+    // Don't take over a held mouse button or resume a drag after releaseAll.
+    if (start ? this.buttons !== 0 : this.buttons !== 1) return false;
+    this.waitForPress = false;
+    this.lastPointer = { clientX: at.clientX, clientY: at.clientY };
+    const pos = this.pos(at);
+    const events: InputEvent[] = [{ type: "mouseMove", ...pos }];
+    if (start) {
+      this.ime?.position(pos.x, pos.y);
+      events.push(...this.buttonEvents(1));
+    }
+    if (action === "tap" || action === "up") events.push(...this.buttonEvents(0));
+    this.enqueue(events, action !== "move");
+    if (!this.buttons) this.settleRemoteCursor();
+    return true;
+  }
 
   /** Focus the local IME field so the system keyboard opens (touch devices). */
   showIme() { if (this.ime && this._interactive) this.ime.field.focus({ preventScroll: true }); }
@@ -701,7 +732,7 @@ export class RemoteInput {
         return;
       }
       e.stopPropagation();
-      if (this.ime?.handles(e)) return;
+      if (this.ime && e.target === this.ime.field && this.ime.handles(e)) return;
       // 粘贴键：不拦住浏览器，它接着触发 paste 事件（见 onPaste）；这个键放到它后面发
       const paste = this.onPaste !== null && !e.repeat && isPasteKey(e);
       if (!paste) e.preventDefault();

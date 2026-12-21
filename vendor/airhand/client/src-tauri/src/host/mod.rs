@@ -19,6 +19,8 @@ pub(crate) mod gamepad;
 pub mod gate;
 mod input;
 #[cfg(target_os = "macos")]
+pub(crate) use input::to_points;
+#[cfg(target_os = "macos")]
 pub(crate) mod macos;
 pub(crate) mod mic;
 mod pace;

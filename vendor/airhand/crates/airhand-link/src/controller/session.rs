@@ -328,6 +328,7 @@ pub enum SessionEvent {
     /// 本会话请求静音被控端的状态；不支持时不发
     HostMute { on: bool, failed: bool },
     Annotation { generation: u32 },
+    TextTarget { id: u32, editable: bool },
     ViewOnly { on: bool, locked: bool },
     VirtualDisplay {
         status: Option<VirtualDisplayStatus>,
@@ -979,6 +980,11 @@ pub(super) async fn run(
                 HostMsg::Annotation { generation } => {
                     if !control_tx.view_only() {
                         let _ = out.event(SessionEvent::Annotation { generation });
+                    }
+                }
+                HostMsg::TextTarget { id, editable } => {
+                    if !control_tx.view_only() {
+                        let _ = out.event(SessionEvent::TextTarget { id, editable });
                     }
                 }
                 HostMsg::VirtualDisplay(status) => {

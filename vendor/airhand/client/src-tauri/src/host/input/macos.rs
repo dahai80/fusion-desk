@@ -16,7 +16,7 @@ use objc2_core_graphics::{
     CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
     CGEventType, CGMouseButton, CGScrollEventUnit,
 };
-use tracing::{debug, warn};
+use tracing::warn;
 
 use super::mackeys::{self, Modifier};
 use crate::host::macos::{self, Display};
@@ -152,6 +152,7 @@ impl MacInjector {
                 InputEvent::ReleaseAll => self.release_all(),
                 // 桌面被控端不声明触摸和系统操作（HostHello），控制端不会发；手柄由会话交给虚拟手柄（见 gamepad），不到这里
                 InputEvent::Touch { .. }
+                | InputEvent::ProbeTextTarget { .. }
                 | InputEvent::System { .. }
                 | InputEvent::Gamepad { .. }
                 | InputEvent::GamepadRemoved { .. } => {}
@@ -377,9 +378,6 @@ impl MacInjector {
 
     fn key(&mut self, kc: u16, down: bool, repeat: bool) {
         let flags = self.flags() | mackeys::extra_flags(kc);
-        // fusion-desk: debug trace so remote key combos (e.g. Shift+Tab for
-        // terminal UIs) can be verified from host.log without packet captures.
-        debug!(kc = format_args!("{kc:#04x}"), down, flags = format_args!("{flags:#x}"), "posting key event");
         let src = self.source();
         let Some(ev) = CGEvent::new_keyboard_event(src.as_deref(), kc, down) else {
             return;
@@ -461,7 +459,7 @@ fn cg_button(b: MouseButton) -> CGMouseButton {
 }
 
 /// 显示器内的归一化坐标 → 全局坐标（点）。
-fn to_points(m: &Display, x: f32, y: f32) -> CGPoint {
+pub(crate) fn to_points(m: &Display, x: f32, y: f32) -> CGPoint {
     // 最右 / 最下的一个像素，而不是显示器外面
     let px = 1.0 / m.scale().max(1.0);
     CGPoint::new(

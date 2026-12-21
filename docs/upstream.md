@@ -16,3 +16,13 @@ Airhand uses separate root, desktop-client, and web Cargo workspaces. The host l
 - Build host, web, and relay from the same revision. Updating one component alone is forbidden.
 
 Run `bash scripts/check-source-boundary.sh` before builds and releases.
+
+## Fusion touch input
+
+The client focus hooks and session view separate touch control from IME
+focus. The desktop host consumes the optional `ProbeTextTarget` input
+event (11) without injecting it. The Mac adapter uses the same coordinates
+as the mouse injector and replies with `TextTarget` (28) over the existing
+control lane. Older hosts skip the probe in the open input vector. The
+reply contains the request ID and a boolean only. The host, link queue,
+controller and TypeScript event types are tracked in the vendor manifest.

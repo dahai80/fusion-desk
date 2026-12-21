@@ -626,6 +626,7 @@ export type SessionEvent =
   | { type: "camera"; generation: number; state: CameraState }
   | { type: "hostMute"; on: boolean; failed: boolean }
   | { type: "annotation"; generation: number }
+  | { type: "textTarget"; id: number; editable: boolean }
   | { type: "viewOnly"; on: boolean; locked: boolean }
   | { type: "virtualDisplay"; status: VirtualDisplayStatus | null }
   /** 被控端的防窥模式：会话开始时一次，之后有变化再来；对方不支持（Linux、手机、版本旧）时没有。detail：没能打开的原因 */
@@ -662,6 +663,7 @@ export type TouchPhase = "down" | "move" | "up" | "cancel";
 export type InputEvent =
   /** 移到这个位置（0..1，相对第 stream 路画面；第 0 路不写） */
   | { type: "mouseMove"; x: number; y: number; stream?: number }
+  | { type: "probeTextTarget"; id: number; x: number; y: number; stream?: number }
   /** 相对移动（被控端光标隐藏时，例如游戏里转视角）：鼠标的原始计数，约等于被控端的像素 */
   | { type: "mouseDelta"; dx: number; dy: number }
   | { type: "mouseButton"; button: MouseButton; down: boolean }
