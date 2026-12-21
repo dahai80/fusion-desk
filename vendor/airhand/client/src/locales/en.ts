@@ -484,6 +484,7 @@ const en: Record<MsgKey, Msg> = {
   "annotation.exitHint": "Clear annotations and resume control (Esc)",
   "annotation.unavailable": "The host can't display annotations right now. Remote control resumed.",
   "session.shortcuts": "Send shortcut",
+  "session.showKeyboard": "Show keyboard",
   "shortcuts.title": "Send system shortcuts to remote",
   "shortcuts.local": "Never",
   "shortcuts.fullscreen": "Only in fullscreen",

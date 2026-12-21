@@ -214,7 +214,7 @@ ecd4e614caff59bf23454c718feaea5ac45e0b3cc75a402bad0f1b54ff18b280  ./client/src/c
 74567db1112df57bfc1ecff020612784d04c03074832912f880ac96bb52f9adc  ./client/src/components/Route.tsx
 161815c1d428a2277c1bac815791ca3f8a28d6f02cfd52ad24e8d35ef6ed15da  ./client/src/components/SessionOverlay.tsx
 12b7e378769f689ddb198059aac9bf910dc1b33f6350e20bc42fb2ef22ae0dc8  ./client/src/components/SessionToolbar.tsx
-083fc4ac6786ed53cdd6e1212602cddb054c312fda1990515c76a61c3d05ea72  ./client/src/components/SessionView.tsx
+ab85c220484c4d9f084c136dc2201c338f47ff1d9fb6b3c0b41abf52a158cd69  ./client/src/components/SessionView.tsx
 f528adcf0d05bb1c975c4151f85f10e6c5dfa28c61d25261bf7d7220186125f0  ./client/src/components/SettingsView.tsx
 f9ae1cef49b7e703db195d22d90a5bdd74e79c54b61a356d7cbb3b1e4c3987f9  ./client/src/components/SystemShortcuts.tsx
 6b206bc35d5f81b5ab5d0bac0397966b1c5abe245c2c3735ab2baedcd4994aed  ./client/src/components/TerminalView.tsx
@@ -251,7 +251,7 @@ c5f90b1e6549355048d45888b9b285ebe4b3b8625d9170047095b133d7afc625  ./client/src/l
 f3f5c30a48571f905fd84f6d7e963079cd4de992c0c62819260c85b655ea5b97  ./client/src/lib/fit.ts
 3c41708d9df01a50436149b52da3ece8685e4239dbc52fa68953419434fe8457  ./client/src/lib/gamepad.ts
 98942d12f5f15c3e5a943d55e24f5e9265ba24e471bf6dae952c735305abb510  ./client/src/lib/i18n.ts
-a4300d995527931f656bd5f0a5ed3d034f910ece20ab6279bd5fad4f7070889a  ./client/src/lib/input.ts
+e13cb48b373be76db30781531457f1cd962308cb7beb5b121e040edebff3bbf9  ./client/src/lib/input.ts
 d6ba3f8a5b8b64dd513f35527493eebfabe7529bf41dcd47b121de6718201c2f  ./client/src/lib/jitter.ts
 8f16db53d8468b12f6cded445b63ce4fdb6f2d1d64f15b0967dc699966a3eec6  ./client/src/lib/keyboard-lock.ts
 b0c77f674b3ff92978c60867a3afbcfd2fa3eed923f97b40b4637d2b29dab6b0  ./client/src/lib/local-image.ts
@@ -269,7 +269,7 @@ b17b41ed8c18fb2241e9175e8bffbdf29f4a8e90d147ba4268c44b5171000a30  ./client/src/l
 d9b45a222e488ba09dad14ab628bb23c94d2da09b548b4c8880bae724aa2fa5f  ./client/src/lib/screens.ts
 f93ff0f1b7a0b4892480a3eec2f6bfe1522ce9faf4bff6689eb582ae68832456  ./client/src/lib/scroll-style.ts
 60b8ca0978a702b161b3433be1cac843ac22d5fa3eb63995f99231575a9406a9  ./client/src/lib/server-config.ts
-c9d3d936bd9823e5cda633c96dea8f2f08d7f7961f3022bd8b0d42cf919b25b0  ./client/src/lib/session.ts
+57bf99d9c20d9d42acc2b09232303b7b590c83e5796af9dc491b410d27aab991  ./client/src/lib/session.ts
 405241ffa4cf3b1d574dd9b2b6b8dc51f75f0e2bb73d542da23986fb2679a3a4  ./client/src/lib/store.ts
 fa3395e08f949c6f13a0e876c402223fb4a6a57f451f96739ada704e6eddbfb9  ./client/src/lib/term-text.ts
 3e822f9e403472a9500a6107411efc433f485f63174b8f53ecd8d03bf5ba1ec0  ./client/src/lib/terminal.ts
@@ -279,8 +279,8 @@ a2cedd1ede513fc3d567b64d32c08f02e93f11bf42afdbf869f28fe807aebbbb  ./client/src/l
 95ce5468eb8dfd76bd092db5e070aa2a9f7fc132ab9cd4637018dfa76aa1af5b  ./client/src/lib/video.ts
 402140fec422e9650e30bde3c5895ba2cbd0f80e9119216f9dbe7b1fdd9816b5  ./client/src/lib/visibility.ts
 da61fe2e36f7a4a1a2cc4ef242697d3067db74f6c449af61243c32ba62630fbf  ./client/src/lib/wallpaper.ts
-1ebfadebd5374d6b736a95e9710aec870d574c37cf016fa74964e59dd6c6260c  ./client/src/locales/en.ts
-9d8560ab14593fae4bc594f8798e7d7dcdf5548a4ecb3026e3add2ac52abc33d  ./client/src/locales/zh.ts
+6aee8e194a128dc50cbe44fc5596301dfdcf354f733ce64f45301c58415b4916  ./client/src/locales/en.ts
+1995e4472ed623b709d83ebf633b4656eb5da2022cf35b9c8b58731a9b2ed582  ./client/src/locales/zh.ts
 682501e022623ac6da7a9d45b135f75430250796af985fc2253a2b006d796661  ./client/src/main.tsx
 9f5c5ccf84671e5695341abb67f97079319638626e9721644b69e944ccb51237  ./client/src/styles.css
 088b2feaa11b0bfa0e2a2ad40dbd6a9bf2d00c3d5e58c3261b4507cc5c5cdfbd  ./client/tests/ack.test.ts

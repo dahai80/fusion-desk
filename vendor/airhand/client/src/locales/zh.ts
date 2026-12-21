@@ -496,6 +496,7 @@ export default {
   "annotation.exitHint": "清空标注并恢复控制（Esc）",
   "annotation.unavailable": "对方暂时无法显示标注，已恢复远程控制。",
   "session.shortcuts": "发送快捷键",
+  "session.showKeyboard": "唤出键盘",
   "shortcuts.title": "系统快捷键发往远端",
   "shortcuts.local": "不接管",
   "shortcuts.fullscreen": "仅全屏时",

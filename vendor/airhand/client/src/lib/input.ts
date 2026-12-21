@@ -314,6 +314,9 @@ export class RemoteInput {
   }
   focus() { (this.ime?.field ?? this.canvas).focus({ preventScroll: true }); }
 
+  /** Focus the local IME field so the system keyboard opens (touch devices). */
+  showIme() { if (this.ime && this._interactive) this.ime.field.focus({ preventScroll: true }); }
+
   sendText(text: string) {
     // 统一换行，按 Unicode 码点分块，不能把 UTF-16 代理对切成两条无效的 JSON 字符串。
     const t = text.replace(/\r\n/g, "\n").replace(/\n/g, "\r");

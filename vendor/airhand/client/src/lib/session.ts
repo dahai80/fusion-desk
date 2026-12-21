@@ -493,7 +493,9 @@ export class RemoteSession implements GamepadTarget {
         if (this.sid !== null) this.command({ cmd: "input", sid: this.sid, events });
       },
       locate,
-      this.application ? t("apps.input") : undefined,
+      // fusion-desk: enable the local IME for desktop sessions too, so touch
+      // devices can summon the system keyboard (see openKeyboard below).
+      t("apps.input"),
     );
     input.allowGame = !this.application;
     // 鼠标切换了绝对 / 相对、锁定了 / 解除了：本机指针显示与否、工具栏的状态跟着变
@@ -1168,6 +1170,9 @@ export class RemoteSession implements GamepadTarget {
     if (this.hostEl && this.screen.parentElement === this.hostEl) this.hostEl.removeChild(this.screen);
     this.hostEl = null;
   }
+
+  /** fusion-desk: open the system keyboard on touch devices via the local IME field. */
+  openKeyboard() { this.input.showIme(); }
 
   setScaleMode(m: ScaleMode, zoom = 1) {
     const nextZoom = m === "native" && Number.isFinite(zoom) ? Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom)) : 1;
