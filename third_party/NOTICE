@@ -19,10 +19,22 @@ The Apache-2.0 license at the repository root applies to Fusion-owned original w
   unchanged. Protocol behavior, wire formats, and non-visible identifiers
   (`__AIRHAND_LANG__`, internal keys) are untouched.
 
-- Scope patch (2026-12-20, MVP exclusions): `host/mic/native.rs`
-  `supported()` returns `false` on macOS (virtual microphone out of
-  scope; no controller can open an audio input on the host), and
-  `host/virtual_display/mod.rs` `available()` returns `false` on macOS
-  (virtual display / privacy curtain out of scope). Wire formats and
-  all other paths are untouched. `third_party/airhand-files.sha256` is
-  regenerated against the patched tree after each documented patch.
+- Scope patch (2026-12-20, MVP exclusions, all platforms): `host/mic/native.rs`
+  `supported()` returns `false` and `host/mic/mod.rs` `supported()` returns
+  `false` (virtual microphone out of scope; no controller can open an audio
+  input on the host). `host/virtual_display/mod.rs` `available()` returns
+  `false` on every platform (virtual display / privacy curtain out of scope);
+  additionally the macOS `join()` path pins `privacy = false && curtain::usable()`
+  so the privacy curtain cannot activate independently of `available()`.
+  Wire formats and all other paths are untouched.
+  `third_party/airhand-files.sha256` is regenerated against the patched
+  tree after each documented patch.
+
+- Upstream backport (2026-12-21, sqlpxc/airhand PR #342, commit abb4a5d,
+  applied verbatim): `client/src-tauri/src/host/audio/sck.rs` macOS-only
+  test code — the 440 Hz test tone is now played from a short-lived
+  helper subprocess so ScreenCaptureKit's
+  `excludesCurrentProcessAudio(true)` no longer filters it out. Fixes
+  `loopback_captures_tone` and `e2e_roundtrip` (verified passing on real
+  hardware; reported upstream as sqlpxc/airhand#341). Production capture
+  configuration and audio assertions are unchanged.

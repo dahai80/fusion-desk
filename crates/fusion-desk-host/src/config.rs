@@ -22,6 +22,145 @@ use tracing::{error, info, warn};
 
 pub use airhand_link::host::{Paired, PairingState};
 
+/// Linux hardware encoder preference.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum HwEncoderPref {
+    #[default]
+    Auto,
+    Vaapi,
+    Nvenc,
+    Software,
+}
+
+#[cfg(target_os = "linux")]
+impl HwEncoderPref {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(Self::Auto),
+            "vaapi" => Some(Self::Vaapi),
+            "nvenc" => Some(Self::Nvenc),
+            "software" | "cpu" | "off" => Some(Self::Software),
+            _ => None,
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Vaapi => "vaapi",
+            Self::Nvenc => "nvenc",
+            Self::Software => "software",
+        }
+    }
+}
+
+/// Wayland sharing policy: portal (default), remember grants, or wlr direct.
+#[cfg(target_os = "linux")]
+pub mod wayland {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+
+    use airhand_link::secure::hex;
+    use anyhow::Result;
+    use serde::{Deserialize, Serialize};
+    use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
+
+    use super::edit;
+
+    type Slot = (String, &'static str);
+    const VIEW: &str = "wayland_view";
+    const DESKTOP: &str = "wayland_desktop";
+    const CAST: &str = "wayland_cast";
+    static ACTIVE: LazyLock<Mutex<HashMap<Slot, u64>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum Mode {
+        #[default]
+        Portal,
+        Remember,
+        Wlr,
+    }
+
+    pub struct Grant {
+        slot: Slot,
+        id: u64,
+        pub token: Option<String>,
+    }
+
+    impl Grant {
+        pub fn take(key: &[u8; 32], view_only: bool, desktop: bool) -> Result<Option<Self>> {
+            let mut result = None;
+            edit(|doc| {
+                result = Self::take_from(doc, key, view_only, desktop);
+                Ok(())
+            })?;
+            Ok(result)
+        }
+
+        fn take_from(
+            doc: &mut DocumentMut,
+            key: &[u8; 32],
+            view_only: bool,
+            desktop: bool,
+        ) -> Option<Self> {
+            let field = if view_only { VIEW } else if desktop { DESKTOP } else { CAST };
+            let key = hex(key);
+            let paired = entry(doc, &key)?;
+            let token = paired
+                .remove(field)
+                .and_then(|v| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned));
+            let slot = (key, field);
+            let id = rand::random();
+            ACTIVE.lock().unwrap().insert(slot.clone(), id);
+            Some(Self { slot, id, token })
+        }
+
+        pub fn replace(&self, token: Option<&str>) -> Result<()> {
+            edit(|doc| {
+                if ACTIVE.lock().unwrap().get(&self.slot) == Some(&self.id)
+                    && let Some(paired) = entry(doc, &self.slot.0)
+                {
+                    let field = self.slot.1;
+                    if let Some(token) = token.filter(|s| !s.is_empty()) {
+                        paired[field] = value(token);
+                    } else {
+                        paired.remove(field);
+                    }
+                }
+                Ok(())
+            })
+        }
+    }
+
+    impl Drop for Grant {
+        fn drop(&mut self) {
+            let mut active = ACTIVE.lock().unwrap();
+            if active.get(&self.slot) == Some(&self.id) {
+                active.remove(&self.slot);
+            }
+        }
+    }
+
+    fn entry<'a>(doc: &'a mut DocumentMut, key: &str) -> Option<&'a mut Table> {
+        if matches!(
+            doc.get("wayland_mode").and_then(Item::as_str),
+            None | Some("portal")
+        ) {
+            return None;
+        }
+        doc.get_mut("paired")?
+            .as_array_of_tables_mut()?
+            .iter_mut()
+            .find(|t| {
+                t.get("key")
+                    .and_then(Item::as_str)
+                    .is_some_and(|k| k == key)
+            })
+    }
+}
+
 // ───────────────────────────── product config (host.toml) ─────────────────────────────
 
 /// `host.toml` schema. All errors are English and operator-actionable.
@@ -204,6 +343,20 @@ pub struct Settings {
     pub terminal_shell: Option<String>,
     pub prevent_sleep: bool,
     pub pause_awdl: bool,
+    #[cfg(target_os = "linux")]
+    pub wayland_mode: wayland::Mode,
+    #[cfg(target_os = "linux")]
+    pub hw_encoder: HwEncoderPref,
+    #[cfg(target_os = "linux")]
+    pub vaapi_device: Option<String>,
+    #[cfg(windows)]
+    pub usb_keyboard_mouse: bool,
+    #[cfg(windows)]
+    pub privacy_saver: bool,
+    #[cfg(windows)]
+    pub privacy_saver_usb: bool,
+    #[cfg(windows)]
+    pub virtual_display_gpu: Option<String>,
     saved_code: Option<(i64, String)>,
 }
 
@@ -221,6 +374,20 @@ impl Default for Settings {
             terminal_shell: None,
             prevent_sleep: false,
             pause_awdl: false,
+            #[cfg(target_os = "linux")]
+            wayland_mode: wayland::Mode::default(),
+            #[cfg(target_os = "linux")]
+            hw_encoder: HwEncoderPref::default(),
+            #[cfg(target_os = "linux")]
+            vaapi_device: None,
+            #[cfg(windows)]
+            usb_keyboard_mouse: true,
+            #[cfg(windows)]
+            privacy_saver: true,
+            #[cfg(windows)]
+            privacy_saver_usb: false,
+            #[cfg(windows)]
+            virtual_display_gpu: None,
             saved_code: None,
         }
     }
@@ -634,6 +801,35 @@ pub fn save_privacy_policy(policy: PrivacyPolicy) -> Result<()> {
     edit(|doc| {
         doc["privacy_mode"] = toml_edit::value(!matches!(policy, PrivacyPolicy::Disabled));
         doc["privacy_on_start"] = toml_edit::value(matches!(policy, PrivacyPolicy::Automatic));
+        Ok(())
+    })
+}
+
+#[cfg(windows)]
+bool_setting!(
+    save_usb_keyboard_mouse,
+    "usb_keyboard_mouse",
+    "Allow virtual USB keyboard/mouse injection (Windows)."
+);
+
+#[cfg(windows)]
+bool_setting!(
+    save_privacy_saver,
+    "privacy_saver",
+    "Turn the screen dark on the host while a controller watches (Windows)."
+);
+
+#[cfg(windows)]
+bool_setting!(
+    save_privacy_saver_usb,
+    "privacy_saver_usb",
+    "Keep USB input devices active while the privacy saver is on (Windows)."
+);
+
+#[cfg(windows)]
+pub fn save_virtual_display_gpu(gpu: &str) -> Result<()> {
+    edit(|doc| {
+        doc["virtual_display_gpu"] = toml_edit::value(gpu);
         Ok(())
     })
 }

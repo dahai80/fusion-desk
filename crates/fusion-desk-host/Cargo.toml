@@ -29,6 +29,8 @@ fast_image_resize = "6"
 opus = "0.4"
 dirs = "7"
 libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 block2 = "0.6"
 dispatch2 = "0.3"
@@ -65,6 +67,84 @@ objc2-screen-capture-kit = { version = "0.3", default-features = false, features
 objc2-video-toolbox = { version = "0.3", default-features = false, features = [
   "std", "VTBase", "VTCompressionProperties", "VTCompressionSession", "VTErrors", "VTSession",
   "VTVideoEncoderList", "objc2-core-media", "objc2-core-video",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# X11 host: MIT-SHM capture + DAMAGE change detection + XFIXES cursor +
+# XTEST injection; pure-Rust X11 protocol, no libX11/libxcb linkage.
+x11rb = { version = "0.13", features = ["shm", "damage", "xfixes", "randr", "xtest", "xkb"] }
+xkbcommon = { version = "0.9", default-features = false }
+memmap2 = "0.9"
+rustix = { version = "1", features = ["fs", "event", "time"] }
+# Wayland portal path (GDBus) and native wlr path
+glib = "0.18"
+gio = "0.18"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+libpulse-binding = "2"
+gstreamer = { version = "0.23", features = ["v1_22"] }
+gstreamer-app = { version = "0.23", features = ["v1_22"] }
+gstreamer-video = { version = "0.23", features = ["v1_22"] }
+fuser = { version = "0.15", default-features = false }
+# USB dock for gamepad/camera passthrough (vendored upstream uses the same crate)
+airhand-dock = { git = "https://github.com/sqlpxc/airhand-dock", tag = "v0.5.0" }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+windows-core = "0.62"
+airhand-dock = { git = "https://github.com/sqlpxc/airhand-dock", tag = "v0.5.0" }
+windows = { version = "0.62", features = [
+  "Graphics_Capture",
+  "Graphics_DirectX_Direct3D11",
+  "Win32_Graphics_Dwm",
+  "Win32_System_WinRT_Direct3D11",
+  "Win32_System_WinRT_Graphics_Capture",
+  "Win32_Foundation",
+  "Win32_Devices_DeviceAndDriverInstallation",
+  "Win32_Devices_Display",
+  "Win32_System_SystemInformation",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D_Fxc",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_Graphics_Gdi",
+  "Win32_Globalization",
+  "Win32_System_Threading",
+  "Win32_System_Console",
+  "Win32_System_Environment",
+  "Win32_System_Services",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_Pipes",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_Security_Authorization",
+  "Win32_Security_Cryptography",
+  "Win32_System_Performance",
+  "Win32_System_Power",
+  "Win32_System_Shutdown",
+  "Win32_System_Registry",
+  "Win32_System_DataExchange",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Ole",
+  "Win32_System_Variant",
+  "Win32_Media_MediaFoundation",
+  "Win32_Media_Audio",
+  "Win32_Media_Audio_Endpoints",
+  "Win32_System_StationsAndDesktops",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Shell_PropertiesSystem",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_Security",
 ] }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dev-dependencies]

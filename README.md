@@ -1,33 +1,148 @@
 # fusion-desk
 
-Private observation and control of an existing logged-in macOS desktop from Android, macOS, and Windows browsers.
+Private observation and control of an existing logged-in desktop, from a browser on your phone or another computer.
 
-fusion-desk watches and intervenes in the Aqua console a training Mac is already logged into — no second display, no extra user session, no public exposure. Access rides the existing Headscale/WireGuard mesh only. Built on the MIT-licensed Airhand 0.5.3 source base, hardened and rebranded; see `third_party/NOTICE`.
+fusion-desk watches and intervenes in the desktop console a machine is already logged into — no second display, no extra user session, no public exposure. Access rides an existing Headscale/WireGuard mesh only. Built on the MIT-licensed Airhand source base, hardened and rebranded; see `third_party/NOTICE`.
+
+> 中文说明见 [README_CN.md](README_CN.md)。
+
+## What it looks like
+
+The browser console (desktop):
+
+![fusion-desk console home](docs/screenshots/console-home.png)
+
+The same console on a phone (Android Chrome layout):
+
+![fusion-desk console on mobile](docs/screenshots/console-mobile.png)
+
+*Screenshots show the console UI. Live-session captures on Android/iOS/Windows devices are added as the real-device acceptance matrix progresses.*
 
 ## Components
 
 | Crate / app | Role |
 |---|---|
-| `fusion-desk-host` | Headless macOS console service (screen capture, input injection, pairing) |
+| `fusion-desk-host` | Headless desktop console service (screen capture, input injection, pairing) |
 | `fusion-desk-relay` | Loopback-only wrapper around the pinned vendored relay server |
 | `fusion-desk-web` | Hardened HTTPS browser controller (auth, sessions, security headers) |
 | `web-ui` | Focused fusion-desk browser console (React/Tailwind, dark mode) |
 
-## Quick start
+## Installation
+
+### Option A — macOS installer (recommended)
+
+Download `fusion-desk-<version>.pkg` from
+[GitHub Releases](https://github.com/dahai80/fusion-desk/releases), then:
 
 ```bash
-bash scripts/build.sh
-bash scripts/package-macos.sh      # tarball
-bash scripts/package-installer.sh  # double-click .pkg (or use the release asset)
-bash scripts/install-local.sh build/fusion-desk-*.tar.gz
-# copy share/config/*.example.toml to etc/, fill in, then:
-bash start.sh start relay web
+# The pkg is unsigned (no Apple Developer ID yet), so Gatekeeper blocks
+# a plain double-click. Clear the quarantine flag first:
+xattr -d com.apple.quarantine ~/Downloads/fusion-desk-*.pkg
+# then double-click, or install directly (skips the Gatekeeper prompt):
+sudo installer -pkg fusion-desk-*.pkg -target /
 ```
 
-See [docs/deployment.md](docs/deployment.md) for the full runbook,
-[docs/certificate-enrollment.md](docs/certificate-enrollment.md) for
-controller trust, and [docs/operations.md](docs/operations.md) for
-recovery, upgrades, and rollback. 中文文档见 [README_CN.md](README_CN.md).
+Alternative without the terminal: System Settings → Privacy & Security →
+"Open Anyway" after the blocked-download dialog appears.
+
+The installer puts binaries in `/opt/fusion-desk`, copies the runtime
+home to `~/.fusion-desk`, and registers user LaunchAgents
+(`com.fusion.desk.{host,relay,web}`). Nothing auto-starts except at your
+next login; see *First run* below.
+
+### Option B — macOS from source
+
+Requires Rust (stable, aarch64) and Node/Bun for the web UI:
+
+```bash
+git clone https://github.com/dahai80/fusion-desk.git
+cd fusion-desk
+bash scripts/build.sh              # binaries + web UI
+bash scripts/package-macos.sh      # versioned tarball
+bash scripts/install-local.sh build/fusion-desk-*.tar.gz
+```
+
+### Option C — Linux (Ubuntu, x86_64) — in progress
+
+Linux host support compiles but is **not yet validated on a real
+machine**; treat as experimental until the acceptance run lands.
+
+```bash
+bash scripts/build-linux.sh        # musl static binaries (needs musl toolchain)
+bash scripts/package-linux.sh      # tarball with systemd user units
+bash scripts/install-linux-local.sh build/fusion-desk-*-linux-x86_64.tar.gz
+# one-time root step (X11 session env import), then:
+sudo cp ~/.fusion-desk/share/systemd/95fusion-desk-import /etc/X11/Xsession.d/
+systemctl --user enable --now fusion-desk-relay.service fusion-desk-web.service
+systemctl --user start fusion-desk-host.service   # inside the X11 session
+```
+
+### Option D — Windows — in progress
+
+Windows host support compiles (mingw cross-check) but is **not yet
+validated on a real machine**.
+
+```powershell
+# build on macOS/Linux cross or natively:
+bash scripts/build-windows.sh
+# on the Windows machine, from a plain PowerShell:
+powershell -ExecutionPolicy Bypass -File packaging\windows\install.ps1 -Pkg fusion-desk-*.tar.gz
+```
+
+`install.ps1` registers logon Scheduled Tasks (`FusionDeskHost` never
+auto-restarts after a crash; `FusionDeskRelay`/`FusionDeskWeb` restart).
+
+## First run
+
+1. **Pair the host.** Copy the config examples and fill them in:
+
+   ```bash
+   mkdir -p ~/.fusion-desk/etc
+   cp ~/.fusion-desk/share/config/*.example.toml ~/.fusion-desk/etc/
+   # edit etc/host.toml, etc/relay.toml, etc/web.toml
+   ```
+
+   The host generates a 6-digit control code and pairing secret on first
+   start; secrets stay in `~/.fusion-desk` and are never synced anywhere.
+
+2. **Start the services** (macOS):
+
+   ```bash
+   bash ~/.fusion-desk/bin/start.sh start relay web
+   # the host runs in your GUI session:
+   launchctl load ~/Library/LaunchAgents/com.fusion.desk.host.plist
+   launchctl start com.fusion.desk.host
+   ```
+
+3. **Trust the web certificate** on each controller device — see
+   [docs/certificate-enrollment.md](docs/certificate-enrollment.md).
+
+4. **Connect.** Open `https://<host-mesh-ip>:<web-port>` in Chrome on
+   your phone or another computer, log in with the web password, enter
+   the host's 6-digit control code, and pick a quality preset.
+
+## Daily use
+
+- **Observe**: open the console, pick *View only* to watch the training
+  run without touching the session.
+- **Intervene**: pick *Remote desktop* for full keyboard/mouse; the
+  session rides the mesh, so it works from anywhere your tailnet reaches.
+- **Quality**: *Balanced* (1080p·30fps·4 Mbps) suits supervision; *HD* or
+  *Original* when you need to read small text; *Data saver* over weak
+  links.
+- **Terminal**: direct shell into the host without a full desktop
+  session (disabled by default; enable in host config).
+- **End**: closing the tab ends the session; the host can lock the
+  screen on disconnect (`lock_on_end`).
+
+## Operations
+
+- Full runbook: [docs/deployment.md](docs/deployment.md)
+- Recovery, upgrades, rollback: [docs/operations.md](docs/operations.md)
+- Certificate trust: [docs/certificate-enrollment.md](docs/certificate-enrollment.md)
+
+Upgrades: install the new tarball over the old one — the installer keeps
+the previous release under `~/.fusion-desk/versions/` for rollback.
 
 ## Security posture
 
@@ -36,13 +151,15 @@ recovery, upgrades, and rollback. 中文文档见 [README_CN.md](README_CN.md).
   attempts, constant-time comparison.
 - Relay fingerprint pinning enforced; TOFU refused. Wildcard listens
   refused. Missing certificates refused. Fail closed everywhere.
-- Loopback-only relay; external access only over the private mesh.
-- No dev updater, no privileged helper, no third-party relay or
-  hosted client. Secrets stay on the deployment host, never in git.
+- Loopback-only relay; external access only over the private mesh. No
+  public ports are opened by fusion-desk.
+- No dev updater, no privileged helper, no third-party relay or hosted
+  client. Secrets stay on the deployment host, never in git.
 
 ## Status
 
-0.1.0: macOS (Apple Silicon) host with hardened browser controllers.
+0.1.x: macOS (Apple Silicon) host with hardened browser controllers;
+Linux/Windows hosts compile but are pending real-machine acceptance.
 Controller browsers expected to work: Chrome/Edge on macOS and Windows,
 Chrome on Android, Safari on iOS, and the HarmonyOS browser — validated
 so far only on macOS Chrome; the real-device matrix and a 72-hour

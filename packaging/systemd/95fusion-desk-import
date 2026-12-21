@@ -1,0 +1,6 @@
+# Installed as /etc/X11/Xsession.d/95fusion-desk-import. Xsession runs it
+# inside the logged-in X11 session so the systemd user manager (which
+# starts fusion-desk-host) can see DISPLAY and XAUTHORITY.
+if command -v systemctl >/dev/null 2>&1 && [ -n "$DISPLAY" ]; then
+    systemctl --user import-environment DISPLAY XAUTHORITY WAYLAND_DISPLAY || true
+fi

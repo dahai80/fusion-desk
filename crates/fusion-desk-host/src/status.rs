@@ -53,7 +53,7 @@ pub struct HostStatus {
     pub usb_keyboard_mouse: Option<bool>,
     /// Windows only: GPU preference for the virtual display
     #[serde(default)]
-    pub virtual_display_gpu: Option<bool>,
+    pub virtual_display_gpu: Option<String>,
     /// Local terminals still running
     #[serde(default)]
     pub terminals: Vec<LocalTerm>,

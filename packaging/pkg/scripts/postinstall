@@ -22,13 +22,13 @@ done
 /bin/cp "$DEST/bin/"* "$FUSION_DESK_HOME/bin/"
 /bin/cp -R "$DEST/share/"* "$FUSION_DESK_HOME/share/"
 /usr/bin/sudo -u "$HOME_DIR" /bin/chmod +x "$FUSION_DESK_HOME/bin/"*.sh
-/bin/chown -R "$HOME_DIR" "$FUSION_DESK_HOME"
+/usr/sbin/chown -R "$HOME_DIR" "$FUSION_DESK_HOME"
 
 for tpl in "$FUSION_DESK_HOME/share/launchd/"*.plist; do
     name=$(/usr/bin/basename "$tpl" .plist)
     /usr/bin/sed -e "s|@FUSION_DESK_HOME@|$FUSION_DESK_HOME|g" "$tpl" \
         > "$USER_HOME/Library/LaunchAgents/$name.plist"
-    /bin/chown "$HOME_DIR" "$USER_HOME/Library/LaunchAgents/$name.plist"
+    /usr/sbin/chown "$HOME_DIR" "$USER_HOME/Library/LaunchAgents/$name.plist"
 done
 
 echo ""

@@ -1,6 +1,7 @@
 fn main() {
-    // Compile the vendored host's Objective-C/C sources. Paths are relative to this
-    // crate; the sources stay byte-pinned in the vendor tree (no copies).
+    // Compile the vendored host's platform-specific C/ObjC sources.
+    // Paths are relative to this crate; the sources stay byte-pinned
+    // in the vendor tree (no copies).
     let vendor = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/airhand/client/src-tauri");
     let vendor = vendor.canonicalize().expect("vendored airhand source tree must exist");
     let host = vendor.join("src/host");
@@ -53,6 +54,14 @@ fn main() {
                 println!("cargo:rustc-link-lib=framework={framework}");
             }
         }
-        _ => panic!("fusion-desk-host only supports the macOS host"),
+        Ok("linux") => {
+            // audio/output.c is macOS CoreAudio-only; Linux audio uses
+            // pure-Rust crates (libpulse-binding, GStreamer).
+        }
+        Ok("windows") => {
+            // audio/output.c is macOS CoreAudio-only; Windows audio uses
+            // pure-Rust crates via the `windows` crate.
+        }
+        other => panic!("fusion-desk-host: unsupported target OS {other:?}"),
     }
 }

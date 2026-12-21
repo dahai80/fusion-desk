@@ -595,12 +595,16 @@ pub struct Lease {
 }
 
 pub fn available() -> bool {
-    #[cfg(windows)]
-    return device::usable();
-    #[cfg(target_os = "macos")]
     // fusion-desk patch: virtual display / privacy curtain is out of MVP
-    // scope (third_party/NOTICE); report unavailable.
+    // scope on every platform (third_party/NOTICE); report unavailable.
     return false;
+    #[allow(unreachable_code)]
+    {
+        #[cfg(windows)]
+        return device::usable();
+        #[cfg(target_os = "macos")]
+        return mac::usable();
+    }
     #[cfg(not(any(windows, target_os = "macos")))]
     false
 }
@@ -609,7 +613,8 @@ pub fn available() -> bool {
 pub fn join(session_id: u64) -> Lease {
     let usable = available();
     #[cfg(target_os = "macos")]
-    let privacy = curtain::usable();
+    // fusion-desk patch: privacy curtain out of MVP scope (third_party/NOTICE)
+    let privacy = false && curtain::usable();
     let mut w = HUB.wants.lock().unwrap();
     w.sessions.insert(session_id);
     w.idle_since = None;
