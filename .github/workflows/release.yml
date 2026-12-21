@@ -36,13 +36,29 @@ jobs:
         if: matrix.name == 'linux'
         run: sudo apt-get update && sudo apt-get install -y musl-tools
 
+      - name: Install web UI deps
+        shell: bash
+        run: (cd web-ui && npm ci --no-audit --no-fund)
+
+      # Vendored client TS resolves its types by walking up from its own
+      # directory; expose the UI workspace node_modules at the repo root
+      # before tsc runs.
+      - name: Root node_modules link (posix)
+        if: matrix.name != 'windows'
+        shell: bash
+        run: "[ -e node_modules ] || ln -s web-ui/node_modules node_modules"
+
+      - name: Root node_modules link (Windows)
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path node_modules)) {
+              New-Item -ItemType Junction -Path node_modules -Target web-ui/node_modules | Out-Null
+          }
+
       - name: Build web UI
         shell: bash
-        run: |
-          (cd web-ui && npm ci --no-audit --no-fund && npm run build)
-          # Vendored client TS resolves its types by walking up from its own
-          # directory; expose the UI workspace node_modules at the repo root.
-          [ -e node_modules ] || ln -s web-ui/node_modules node_modules
+        run: (cd web-ui && npm run build)
 
       - name: Root node_modules link (Windows)
         if: matrix.name == 'windows'
