@@ -6,3 +6,43 @@
 .fusion-status-dot {
     @apply inline-block size-2 rounded-full;
 }
+
+/* Touch key bar (Tailremote-style): shown while the soft keyboard is open. */
+.keybar {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: max(12px, env(safe-area-inset-bottom));
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 8px;
+    border-radius: 14px;
+    border: 1px solid var(--border, #d4d4d8);
+    background: var(--surface, #fff);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+    max-width: calc(100vw - 16px);
+    overflow-x: auto;
+}
+.keybar-btn {
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0 8px;
+    border-radius: 10px;
+    border: none;
+    background: transparent;
+    color: var(--text, #18181b);
+    font-size: 13px;
+    white-space: nowrap;
+}
+.keybar-btn.mod.active {
+    background: var(--accent, #6366f1);
+    color: #fff;
+}
+.keybar-sep {
+    width: 1px;
+    height: 20px;
+    background: var(--border, #d4d4d8);
+    flex-shrink: 0;
+}

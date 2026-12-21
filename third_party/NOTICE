@@ -77,3 +77,19 @@ The Apache-2.0 license at the repository root applies to Fusion-owned original w
   delete* input-event forwarding stays as the second path.
   `third_party/airhand-files.sha256` is regenerated against the patched
   tree after each documented patch.
+
+- Soft-keyboard sentinel + key-bar hooks (2026-12-21, third follow-up,
+  following the Tailremote design): `client/src/lib/local-ime.ts` now
+  seeds the IME textarea with a zero-width-space sentinel and handles
+  `beforeinput` (deleteContentBackward/Delete/insertLineBreak/
+  insertParagraph mapped to Backspace/Delete/Enter with
+  preventDefault), so Android IMEs reliably emit delete events even on
+  an "empty" field; the input handler strips and restores the sentinel.
+  `client/src/lib/input.ts` gains public `latchedMods`/`onComboChar`
+  hooks consulted by `sendText`: with modifiers latched by the fusion
+  touch key bar, a single soft-keyboard character is sent as a physical
+  key combo (latched Ctrl + "a" -> Ctrl+A) instead of text.
+  `client/src/lib/session.ts` makes the `input` field public so the key
+  bar can install those hooks.
+  `third_party/airhand-files.sha256` is regenerated against the patched
+  tree after each documented patch.

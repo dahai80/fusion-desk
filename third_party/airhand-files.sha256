@@ -251,11 +251,11 @@ c5f90b1e6549355048d45888b9b285ebe4b3b8625d9170047095b133d7afc625  ./client/src/l
 f3f5c30a48571f905fd84f6d7e963079cd4de992c0c62819260c85b655ea5b97  ./client/src/lib/fit.ts
 3c41708d9df01a50436149b52da3ece8685e4239dbc52fa68953419434fe8457  ./client/src/lib/gamepad.ts
 98942d12f5f15c3e5a943d55e24f5e9265ba24e471bf6dae952c735305abb510  ./client/src/lib/i18n.ts
-04b5c60b44e6da05064b3f337399af60c965b5cb16245d8d2726bc693b08d244  ./client/src/lib/input.ts
+b6434c14b0d55a14dfe3166f2c5f69a2960bd818636137ef1a5c6c3da5fe4b3e  ./client/src/lib/input.ts
 d6ba3f8a5b8b64dd513f35527493eebfabe7529bf41dcd47b121de6718201c2f  ./client/src/lib/jitter.ts
 8f16db53d8468b12f6cded445b63ce4fdb6f2d1d64f15b0967dc699966a3eec6  ./client/src/lib/keyboard-lock.ts
 b0c77f674b3ff92978c60867a3afbcfd2fa3eed923f97b40b4637d2b29dab6b0  ./client/src/lib/local-image.ts
-c33f6e57052bddcb869984e0def1b6a4ab33dfb362d124f7abbbe96ac827effc  ./client/src/lib/local-ime.ts
+6b5b95cb1b37cf011c6cd3a8ecd5766aaf975e19935aec36a7c96c4a7aa5250d  ./client/src/lib/local-ime.ts
 d56935fff9520f6bc2504a38024597bfd961b0b69318ecc163f901031571b699  ./client/src/lib/local-screen.ts
 b17b41ed8c18fb2241e9175e8bffbdf29f4a8e90d147ba4268c44b5171000a30  ./client/src/lib/media.ts
 9fea871047dc1c286f86c80dba4eddc1f7bf8a61b7c97da2e51859845e193962  ./client/src/lib/messages.ts
@@ -269,7 +269,7 @@ b17b41ed8c18fb2241e9175e8bffbdf29f4a8e90d147ba4268c44b5171000a30  ./client/src/l
 d9b45a222e488ba09dad14ab628bb23c94d2da09b548b4c8880bae724aa2fa5f  ./client/src/lib/screens.ts
 f93ff0f1b7a0b4892480a3eec2f6bfe1522ce9faf4bff6689eb582ae68832456  ./client/src/lib/scroll-style.ts
 60b8ca0978a702b161b3433be1cac843ac22d5fa3eb63995f99231575a9406a9  ./client/src/lib/server-config.ts
-57bf99d9c20d9d42acc2b09232303b7b590c83e5796af9dc491b410d27aab991  ./client/src/lib/session.ts
+6dc13c887285ad5bd206cae74766255a412c63ba28d6f1df3842bcdac6242dd2  ./client/src/lib/session.ts
 405241ffa4cf3b1d574dd9b2b6b8dc51f75f0e2bb73d542da23986fb2679a3a4  ./client/src/lib/store.ts
 fa3395e08f949c6f13a0e876c402223fb4a6a57f451f96739ada704e6eddbfb9  ./client/src/lib/term-text.ts
 3e822f9e403472a9500a6107411efc433f485f63174b8f53ecd8d03bf5ba1ec0  ./client/src/lib/terminal.ts

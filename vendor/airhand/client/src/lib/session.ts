@@ -381,7 +381,9 @@ export class RemoteSession implements GamepadTarget {
   /** 新会话握手时还没加入标签列表，默认它会被选中。 */
   private mainVideo: VideoMode = store.get().consoleHidden ? "paused" : "active";
   private videoMode = this.mainVideo;
-  private readonly input: RemoteInput;
+  // fusion-desk: public so the touch key bar can install its latched-modifier
+// hooks on the input pipeline.
+input: RemoteInput;
   /** 原始大小显示时画面跟着指针移动（只在主窗口：弹出窗口总是按窗口大小显示） */
   private readonly scroller = new ViewScroll(
     () => (this.nativeScale && this.zoom === 1 && !this.annotating && !this.input.relative && !this.input.gamePaused ? store.get().scrollStyle : "bar"),
