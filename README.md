@@ -35,9 +35,15 @@ Download `fusion-desk-<version>.pkg` from
 [GitHub Releases](https://github.com/dahai80/fusion-desk/releases), then:
 
 ```bash
-# The pkg is not signed yet: right-click → Open on first run, or:
+# The pkg is unsigned (no Apple Developer ID yet), so Gatekeeper blocks
+# a plain double-click. Clear the quarantine flag first:
+xattr -d com.apple.quarantine ~/Downloads/fusion-desk-*.pkg
+# then double-click, or install directly (skips the Gatekeeper prompt):
 sudo installer -pkg fusion-desk-*.pkg -target /
 ```
+
+Alternative without the terminal: System Settings → Privacy & Security →
+"Open Anyway" after the blocked-download dialog appears.
 
 The installer puts binaries in `/opt/fusion-desk`, copies the runtime
 home to `~/.fusion-desk`, and registers user LaunchAgents

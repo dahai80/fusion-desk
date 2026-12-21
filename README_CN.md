@@ -32,9 +32,14 @@
 从 [GitHub Releases](https://github.com/dahai80/fusion-desk/releases) 下载 `fusion-desk-<版本>.pkg`：
 
 ```bash
-# 安装包暂未签名：首次使用请右键 → 打开，或：
+# 安装包未签名（暂无 Apple Developer ID），直接双击会被 Gatekeeper 拦截。
+# 先清除隔离属性：
+xattr -d com.apple.quarantine ~/Downloads/fusion-desk-*.pkg
+# 然后双击安装，或直接命令行安装（绕过 Gatekeeper 弹窗）：
 sudo installer -pkg fusion-desk-*.pkg -target /
 ```
+
+不想用终端：被拦后到 系统设置 → 隐私与安全性 → 点"仍要打开"。
 
 安装器将二进制放入 `/opt/fusion-desk`，运行目录复制到 `~/.fusion-desk`，并注册用户级 LaunchAgent（`com.fusion.desk.{host,relay,web}`）。除下次登录外不会自动启动，见下方「首次使用」。
 
