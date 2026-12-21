@@ -5,6 +5,7 @@ declare global {
     interface Window {
         fixture: {
             events: InputEvent[];
+            immediateMatch?: boolean;
             s: {
                 sid: number;
                 mode: string;
@@ -18,10 +19,12 @@ declare global {
 const screen = ".remote-screen";
 const field = ".remote-ime";
 const keybar = ".keybar";
+const launcher = ".touch-ime-launch";
+const hint = ".touch-keyboard";
 
 async function summonKeyboard(page: Page) {
     await page.getByRole("button", { name: "Send shortcut", exact: true }).tap();
-    await page.getByRole("button", { name: "Show keyboard", exact: true }).tap();
+    await page.locator(".dd-item").filter({ hasText: "Show keyboard" }).tap();
 }
 
 async function pointer(page: Page, type: string, x = 160, y = 365, id = 1) {
@@ -40,6 +43,7 @@ async function reply(page: Page, editable: boolean, index = -1) {
 }
 
 const sent = (page: Page) => page.evaluate(() => window.fixture.events.filter(e => e.type !== "probeTextTarget"));
+const probes = (page: Page) => page.evaluate(() => window.fixture.events.filter(e => e.type === "probeTextTarget"));
 const zoomIn = (page: Page) => page.evaluate(() => window.fixture.s.setScaleMode("native", 2));
 
 test.beforeEach(async ({ page }) => {
@@ -55,6 +59,12 @@ test("hardware keys still work without a touch keyboard", async ({ page }) => {
         { type: "key", code: "ArrowRight", down: true },
         { type: "key", code: "ArrowRight", down: false },
     ]);
+});
+
+test("a desktop mouse keeps the existing shortcut menu", async ({ page, hasTouch }) => {
+    test.skip(!!hasTouch);
+    await expect(page.locator(launcher)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Send shortcut", exact: true })).toBeVisible();
 });
 
 test.describe("touch gestures", () => {
@@ -76,6 +86,16 @@ test.describe("touch gestures", () => {
         await page.locator(".remote-canvas").tap();
         await expect(page.locator(field)).not.toBeFocused();
         await expect(page.locator(keybar)).toHaveCount(0);
+        expect((await sent(page)).map(e => e.type)).toEqual(["mouseMove", "mouseButton", "mouseButton"]);
+    });
+
+    test("an immediate match keeps focus through the complete native tap", async ({ page }) => {
+        await page.evaluate(() => { window.fixture.immediateMatch = true; });
+        await page.locator(".remote-canvas").tap();
+        await expect(page.locator(field)).toBeFocused();
+        await expect(page.locator(keybar)).toBeVisible();
+        await expect(page.locator(hint)).toHaveCount(0);
+        expect(await probes(page)).toHaveLength(1);
         expect((await sent(page)).map(e => e.type)).toEqual(["mouseMove", "mouseButton", "mouseButton"]);
     });
 
@@ -108,12 +128,106 @@ test.describe("touch gestures", () => {
         await pointer(page, "pointerup");
         await expect(page.locator(field)).not.toBeFocused();
         await reply(page, true);
-        const button = page.getByRole("button", { name: "Show keyboard", exact: true });
+        const button = page.locator(hint);
         await expect(button.locator("svg")).toBeVisible();
         expect((await button.boundingBox())!.width).toBeGreaterThanOrEqual(44);
         await button.tap();
         await expect(page.locator(field)).toBeFocused();
         expect((await sent(page)).filter(e => e.type === "mouseButton")).toHaveLength(4);
+    });
+
+    test("an editor that becomes writable on click is checked once more without another click", async ({ page }) => {
+        await pointer(page, "pointerdown");
+        await reply(page, false);
+        await pointer(page, "pointerup");
+        await expect.poll(() => probes(page)).toHaveLength(2);
+        const [before, after] = await probes(page);
+        expect(after).toEqual({ ...before, id: expect.any(Number) });
+        expect(after.id).not.toBe(before.id);
+        await reply(page, true);
+        await expect(page.locator(hint)).toBeVisible();
+        await expect(page.locator(field)).not.toBeFocused();
+        await page.locator(hint).tap();
+        await expect(page.locator(field)).toBeFocused();
+        expect((await sent(page)).map(e => e.type)).toEqual(["mouseMove", "mouseButton", "mouseButton"]);
+    });
+
+    test("a missing response still leaves a one-tap keyboard on the toolbar", async ({ page }) => {
+        await page.setViewportSize({ width: 320, height: 640 });
+        await page.locator(".remote-canvas").tap();
+        await expect.poll(() => probes(page)).toHaveLength(2);
+        await expect(page.locator(field)).not.toBeFocused();
+        await expect(page.locator(hint)).toHaveCount(0);
+        const button = page.locator(launcher);
+        await expect(button).toBeInViewport({ ratio: 1 });
+        await expect(button).toHaveAccessibleName("Show keyboard");
+        const box = (await button.boundingBox())!;
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+        const disconnect = (await page.locator(".toolbar .danger").boundingBox())!;
+        expect(Math.abs(disconnect.y + disconnect.height / 2 - box.y - box.height / 2)).toBeLessThan(2);
+        await button.tap();
+        await expect(page.locator(field)).toBeFocused();
+        await reply(page, true);
+        await expect(page.locator(hint)).toHaveCount(0);
+        await page.keyboard.insertText("hello");
+        expect((await sent(page)).filter(e => e.type === "text")).toEqual([{ type: "text", text: "hello" }]);
+        expect((await sent(page)).filter(e => e.type === "mouseButton")).toHaveLength(2);
+    });
+
+    test("an explicit request can refocus an IME left focused with the keyboard dismissed", async ({ page }) => {
+        await page.locator(launcher).tap();
+        await expect(page.locator(field)).toBeFocused();
+        const refocused = await page.evaluate(() => {
+            const input = document.querySelector(".remote-ime")!;
+            let focused = false;
+            input.addEventListener("focus", () => { focused = true; }, { once: true });
+            document.querySelector<HTMLButtonElement>(".touch-ime-launch")!.click();
+            return focused && document.activeElement === input;
+        });
+        expect(refocused).toBe(true);
+    });
+
+    test("a slow match gives a hint without stealing focus, and expired results are dropped", async ({ page }) => {
+        await page.clock.install();
+        await pointer(page, "pointerdown");
+        await pointer(page, "pointerup");
+        await page.clock.fastForward(800);
+        await reply(page, true, 0);
+        await expect(page.locator(hint)).toBeVisible();
+        await expect(page.locator(field)).not.toBeFocused();
+        await pointer(page, "pointerdown");
+        await pointer(page, "pointerup");
+        await page.clock.fastForward(2300);
+        await reply(page, true);
+        await expect(page.locator(hint)).toHaveCount(0);
+        await expect(page.locator(field)).not.toBeFocused();
+    });
+
+    test("a post-click miss supersedes an old match and never replays a tap", async ({ page }) => {
+        await page.locator(".remote-canvas").tap();
+        await expect.poll(() => probes(page)).toHaveLength(2);
+        await reply(page, false);
+        await reply(page, true, 0);
+        await expect(page.locator(hint)).toHaveCount(0);
+        await expect(page.locator(field)).not.toBeFocused();
+        expect((await sent(page)).filter(e => e.type === "mouseButton")).toHaveLength(2);
+    });
+
+    test("a mode change or a shifted canvas invalidates the delayed check", async ({ page }) => {
+        await page.clock.install();
+        await pointer(page, "pointerdown");
+        await pointer(page, "pointerup");
+        await zoomIn(page);
+        await page.clock.fastForward(300);
+        await reply(page, true);
+        await expect(page.locator(hint)).toHaveCount(0);
+        expect(await probes(page)).toHaveLength(1);
+        await pointer(page, "pointerdown", 200);
+        await pointer(page, "pointerup", 200);
+        await page.evaluate(() => { window.fixture.s.mode = "viewOnly"; });
+        await page.clock.fastForward(300);
+        expect(await probes(page)).toHaveLength(2);
+        await expect(page.locator(field)).not.toBeFocused();
     });
 
     test("one-finger pan stays local even when the hit was editable", async ({ page }) => {

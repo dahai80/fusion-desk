@@ -214,7 +214,7 @@ ecd4e614caff59bf23454c718feaea5ac45e0b3cc75a402bad0f1b54ff18b280  ./client/src/c
 74567db1112df57bfc1ecff020612784d04c03074832912f880ac96bb52f9adc  ./client/src/components/Route.tsx
 161815c1d428a2277c1bac815791ca3f8a28d6f02cfd52ad24e8d35ef6ed15da  ./client/src/components/SessionOverlay.tsx
 12b7e378769f689ddb198059aac9bf910dc1b33f6350e20bc42fb2ef22ae0dc8  ./client/src/components/SessionToolbar.tsx
-ab85c220484c4d9f084c136dc2201c338f47ff1d9fb6b3c0b41abf52a158cd69  ./client/src/components/SessionView.tsx
+7741df94a7599bff089a91e71f8da28ae1202e4e0bd349b43cf1bee3246966e6  ./client/src/components/SessionView.tsx
 f6414a633dce8cfa0392bfe3df744ded1880fdd60db48c521c3b1d9ad3339a8e  ./client/src/components/SettingsView.tsx
 f9ae1cef49b7e703db195d22d90a5bdd74e79c54b61a356d7cbb3b1e4c3987f9  ./client/src/components/SystemShortcuts.tsx
 6b206bc35d5f81b5ab5d0bac0397966b1c5abe245c2c3735ab2baedcd4994aed  ./client/src/components/TerminalView.tsx
@@ -251,7 +251,7 @@ c5f90b1e6549355048d45888b9b285ebe4b3b8625d9170047095b133d7afc625  ./client/src/l
 f3f5c30a48571f905fd84f6d7e963079cd4de992c0c62819260c85b655ea5b97  ./client/src/lib/fit.ts
 3c41708d9df01a50436149b52da3ece8685e4239dbc52fa68953419434fe8457  ./client/src/lib/gamepad.ts
 98942d12f5f15c3e5a943d55e24f5e9265ba24e471bf6dae952c735305abb510  ./client/src/lib/i18n.ts
-628ccc664b338078e13614e94348c1e3439927b1b53ce8c5bc7c8413e3904791  ./client/src/lib/input.ts
+65681c1fca04f05bc8b0c086925264df36b70e9a1723babe5ba3c1bb34c927a1  ./client/src/lib/input.ts
 d6ba3f8a5b8b64dd513f35527493eebfabe7529bf41dcd47b121de6718201c2f  ./client/src/lib/jitter.ts
 8f16db53d8468b12f6cded445b63ce4fdb6f2d1d64f15b0967dc699966a3eec6  ./client/src/lib/keyboard-lock.ts
 b0c77f674b3ff92978c60867a3afbcfd2fa3eed923f97b40b4637d2b29dab6b0  ./client/src/lib/local-image.ts

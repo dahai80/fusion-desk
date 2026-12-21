@@ -62,6 +62,31 @@
     touch-action: none;
     -webkit-touch-callout: none;
 }
+.touch-key-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    border-radius: var(--r);
+    background: var(--sunken);
+}
+.side-bar .touch-key-actions { flex-direction: column; }
+.touch-key-actions .tb-btn.icon {
+    touch-action: manipulation;
+    height: 44px;
+}
+.touch-key-actions .tb-btn.touch-ime-launch {
+    min-width: 44px;
+    color: var(--primary);
+}
+@media (max-width: 420px) {
+    .toolbar:not(.side-bar) .tb-right:has(.touch-key-actions) {
+        width: 100%;
+        justify-content: space-between;
+        column-gap: 1px;
+    }
+    .toolbar:not(.side-bar) .tb-right:has(.touch-key-actions) .tb-label { display: none; }
+    .toolbar:not(.side-bar) .tb-right:has(.touch-key-actions) .tb-sep { margin-inline: 1px; }
+}
 .touch-marker, .touch-keyboard {
     position: fixed;
     z-index: 25;
