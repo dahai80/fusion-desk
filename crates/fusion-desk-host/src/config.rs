@@ -83,6 +83,14 @@ pub mod wayland {
         Wlr,
     }
 
+    // Mirrors upstream config/wayland.rs: the process-wide sharing policy,
+    // read by the Wayland host when a controller confirms the handshake.
+    static MODE: LazyLock<Mutex<Mode>> = LazyLock::new(|| Mutex::new(Mode::default()));
+
+    pub fn current() -> Mode {
+        *MODE.lock().unwrap()
+    }
+
     pub struct Grant {
         slot: Slot,
         id: u64,
