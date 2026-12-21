@@ -3,6 +3,7 @@ import { ConfirmDialog } from "@vendor/components/ConfirmDialog.tsx";
 import { HomeView } from "@vendor/components/HomeView.tsx";
 import { SessionView } from "@vendor/components/SessionView.tsx";
 import { TouchGestures } from "./components/TouchGestures.tsx";
+import { KeyBar } from "./components/KeyBar.tsx";
 import { SettingsView } from "@vendor/components/SettingsView.tsx";
 import { TitleBar } from "@vendor/components/TitleBar.tsx";
 import { WallpaperProvider } from "@vendor/components/Wallpaper.tsx";
@@ -76,9 +77,12 @@ function Main() {
                     {view === "settings" ? (
                         <SettingsView />
                     ) : active ? (
-                        <TouchGestures key={active.id} s={active}>
-                            <SessionView key={active.id} s={active} />
-                        </TouchGestures>
+                        <>
+                            <TouchGestures key={active.id} s={active}>
+                                <SessionView key={active.id} s={active} />
+                            </TouchGestures>
+                            <KeyBar key={`kb-${active.id}`} s={active} />
+                        </>
                     ) : (
                         <HomeView />
                     )}

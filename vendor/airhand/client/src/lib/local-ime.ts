@@ -4,6 +4,18 @@
 // though Android IMEs stamp them with keyCode 229.
 const NAMED_EDIT_KEYS = new Set(["Backspace", "Delete", "Enter", "Tab"]);
 
+// fusion-desk: Tailremote-style zero-width-space sentinel. Android IMEs
+// often emit no delete event at all for an empty field; with content
+// present, backspace reliably produces a cancelable beforeinput we can
+// turn into a physical key press for the remote host.
+const SPACER = "\u200b";
+const SPECIAL_INPUT_TYPES: Record<string, string> = {
+    deleteContentBackward: "Backspace",
+    deleteContentForward: "Delete",
+    insertLineBreak: "Enter",
+    insertParagraph: "Enter",
+};
+
 export class LocalIme {
   readonly field: HTMLTextAreaElement;
   private composing = false;
@@ -24,6 +36,8 @@ export class LocalIme {
     field.setAttribute("aria-label", label);
     field.readOnly = true;
     screen.appendChild(field);
+    // fusion-desk: the sentinel must be present before the first backspace.
+    this.resetField();
     // 弹窗激活、切换全屏和 Tab 导航都可能直接聚焦外层画面。
     screen.addEventListener("focus", () => field.focus({ preventScroll: true }), { signal });
     const active = () => !field.readOnly && doc.activeElement === field && doc.hasFocus() && !doc.hidden;
@@ -42,25 +56,26 @@ export class LocalIme {
       this.reset();
       if (send && e.data) commit(e.data);
     }, { signal });
+    // fusion-desk: turn Android's delete/line-break beforeinput events into
+    // physical key presses. preventDefault keeps the sentinel in the field
+    // so the IME keeps sending delete events for consecutive backspaces.
+    field.addEventListener("beforeinput", (e) => {
+      const special = SPECIAL_INPUT_TYPES[(e as InputEvent).inputType];
+      if (special && e.cancelable && this.onKey) {
+        e.preventDefault();
+        if (active()) this.onKey(special);
+      }
+    }, { signal });
     field.addEventListener("input", (e) => {
       const { isComposing, inputType } = e as InputEvent;
       if (this.composing || isComposing) return;
-      // fusion-desk: Android soft keyboards deliver Backspace/Delete as
-      // delete* input events with no keydown at all; forward them as
-      // physical key presses so deletion reaches the remote host.
-      if (inputType === "deleteContentBackward" || inputType === "deleteWordBackward") {
-        if (active() && this.onKey) this.onKey("Backspace");
-        return;
-      }
-      if (inputType === "deleteContentForward") {
-        if (active() && this.onKey) this.onKey("Delete");
-        return;
-      }
       // 直接输入的字符（包括标点、表情）没有 composition 事件。只读实际新增的值：
       // compositionend 已清空编辑框，不能再发送尾随 input 的 data。
-      const text = field.value;
-      field.value = "";
-      if (active() && inputType === "insertText" && text) commit(text);
+      // fusion-desk: the value carries the zero-width sentinel; strip it and
+      // restore it so the field never looks empty to the IME.
+      const text = field.value.split(SPACER).join("");
+      this.resetField();
+      if (active() && text) commit(text);
     }, { signal });
     field.addEventListener("paste", e => e.preventDefault(), { signal });
   }
@@ -86,6 +101,13 @@ export class LocalIme {
   reset() {
     this.composing = false;
     this.field.classList.remove("composing");
-    this.field.value = "";
+    this.resetField();
+  }
+
+  /** fusion-desk: restore the empty-looking sentinel field. */
+  private resetField() {
+    this.field.value = SPACER;
+    const len = SPACER.length;
+    this.field.setSelectionRange(len, len);
   }
 }

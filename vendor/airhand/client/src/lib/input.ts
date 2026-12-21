@@ -206,6 +206,10 @@ export class RemoteInput {
   }
 
   get interactive() { return this._interactive; }
+  // fusion-desk: touch key-bar hooks. When modifiers are latched, a single
+  // soft-keyboard character becomes a physical key combo instead of text.
+  latchedMods: (() => string[]) | null = null;
+  onComboChar: ((text: string) => boolean) | null = null;
   set interactive(v: boolean) {
     this._interactive = v;
     if (this.ime) {
@@ -321,6 +325,9 @@ export class RemoteInput {
   showIme() { if (this.ime && this._interactive) this.ime.field.focus({ preventScroll: true }); }
 
   sendText(text: string) {
+    // fusion-desk: with latched key-bar modifiers, a single soft-keyboard
+    // character becomes a physical key combo (latched Ctrl + "a" -> Ctrl+A).
+    if (this.latchedMods?.().length && this.onComboChar?.(text)) return;
     // 统一换行，按 Unicode 码点分块，不能把 UTF-16 代理对切成两条无效的 JSON 字符串。
     const t = text.replace(/\r\n/g, "\n").replace(/\n/g, "\r");
     let piece = "", count = 0;
