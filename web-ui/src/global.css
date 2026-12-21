@@ -15,7 +15,7 @@
     position: fixed;
     left: 50%;
     transform: translateX(-50%);
-    bottom: max(12px, env(safe-area-inset-bottom));
+    bottom: max(calc(var(--keyboard-inset, 0px) + 8px), env(safe-area-inset-bottom));
     z-index: 30;
     display: flex;
     flex-direction: column;
@@ -58,17 +58,45 @@
     flex-shrink: 0;
 }
 
-/* fusion-desk: diagnostic strip showing raw IME field events
-   (keydown/beforeinput/input with key name, keyCode, cancelable). */
-.keybar-debug {
-    width: 100%;
-    margin-bottom: 4px;
-    font-family: ui-monospace, monospace;
-    font-size: 9px;
-    line-height: 12px;
-    color: #a1a1aa;
-    text-align: center;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+.canvas-host {
+    touch-action: none;
+    -webkit-touch-callout: none;
+}
+.touch-marker, .touch-keyboard {
+    position: fixed;
+    z-index: 25;
+    translate: -50% -50%;
+    border-radius: 50%;
+    width: 44px;
+    height: 44px;
+    border: 2px solid white;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 45%), 0 2px 8px rgb(0 0 0 / 25%);
+    background: rgb(30 118 255 / 15%);
+}
+.touch-marker { pointer-events: none; }
+.touch-marker.hold {
+    width: 58px;
+    height: 58px;
+    background: rgb(30 118 255 / 35%);
+}
+.touch-keyboard {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    background: var(--surface, #fff);
+    color: var(--text, #18181b);
+    touch-action: manipulation;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .touch-marker.tap { animation: touch-tap 300ms ease-out both; }
+}
+@keyframes touch-tap {
+    from { scale: .7; }
+    to { scale: 1.1; opacity: 0; }
+}
+@media (max-width: 420px) {
+    .keybar { width: calc(100vw - 12px); padding-inline: 4px; }
+    .keybar-row { gap: 1px; }
+    .keybar-sep { display: none; }
+    .keybar-btn { padding-inline: 2px; min-width: 0; flex: 1 1 auto; font-size: 12px; }
 }

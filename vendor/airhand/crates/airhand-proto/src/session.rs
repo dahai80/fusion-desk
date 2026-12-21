@@ -358,6 +358,14 @@ pub enum HostMsg {
         #[n(0)]
         generation: u32,
     },
+    // Fusion: a one-shot hit-test reply. Never carry field contents or names.
+    #[n(28)]
+    TextTarget {
+        #[n(0)]
+        id: u32,
+        #[n(1)]
+        editable: bool,
+    },
 }
 
 open_enum! {
@@ -660,6 +668,7 @@ impl HostMsg {
             | HostMsg::Mic { .. }
             | HostMsg::Camera { .. }
             | HostMsg::Annotation { .. }
+            | HostMsg::TextTarget { .. }
             | HostMsg::Privacy { .. }
             | HostMsg::HostMute { .. }
             | HostMsg::ViewOnly { .. }
@@ -1473,6 +1482,20 @@ pub enum InputEvent {
         #[n(0)]
         pad: u8,
     },
+    // Fusion: ask about a point without moving the pointer or clicking.
+    // The open input vector lets older hosts ignore this event.
+    #[n(11)]
+    ProbeTextTarget {
+        #[n(0)]
+        id: u32,
+        #[n(1)]
+        x: f32,
+        #[n(2)]
+        y: f32,
+        #[n(3)]
+        #[serde(default)]
+        stream: u8,
+    },
 }
 
 impl InputEvent {
@@ -1513,6 +1536,9 @@ impl InputEvent {
             InputEvent::MouseButton { button, .. } => button.is_known(),
             InputEvent::Touch { phase, .. } => phase.is_known(),
             InputEvent::System { action } => action.is_known(),
+            InputEvent::ProbeTextTarget { x, y, .. } => {
+                (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y)
+            }
             InputEvent::Gamepad { pad, .. } | InputEvent::GamepadRemoved { pad } => {
                 *pad < MAX_GAMEPADS
             }

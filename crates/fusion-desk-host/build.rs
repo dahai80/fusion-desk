@@ -8,6 +8,9 @@ fn main() {
 
     match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
         Ok("macos") => {
+            println!("cargo:rerun-if-changed=src/text_target.c");
+            cc::Build::new().file("src/text_target.c").compile("text_target");
+            println!("cargo:rustc-link-lib=framework=ApplicationServices");
             let output = host.join("audio/output.c");
             println!("cargo:rerun-if-changed={}", output.display());
             cc::Build::new().file(&output).compile("airhand_output");

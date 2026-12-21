@@ -112,6 +112,8 @@ powershell -ExecutionPolicy Bypass -File packaging\windows\install.ps1 -Pkg fusi
 
 - **旁观**：控制台选 *View only*，只看不动，适合盯训练进度。
 - **介入**：选 *Remote desktop* 获得完整键鼠控制；会话走 mesh，tailnet 能到的地方都能用。
+- **触控**　轻点执行单击，放大后单指滑动画面。按住约 0.4 秒，等圆环出现再拖动，就能移动远端窗口或选择文字。双指缩放，放大后双击恢复适应窗口。
+- **打字**　Mac 已有辅助功能权限时，点中可编辑控件并及时收到识别结果，抬手就能唤出键盘。结果稍晚时，点落点旁的键盘按钮。终端、自绘编辑器和其他系统可选择「发送快捷键 → 唤出键盘」。
 - **画质**：*Balanced*（1080p·30fps·4 Mbps）适合日常监督；需要看清小字选 *HD* 或 *Original*；弱网选 *Data saver*。
 - **终端**：不开完整桌面会话，直接进 host shell（默认关闭，在 host 配置里开启）。
 - **结束**：关掉标签页即结束会话；可在 host 配置开 `lock_on_end`，断开时自动锁屏。
