@@ -54,7 +54,6 @@ The Apache-2.0 license at the repository root applies to Fusion-owned original w
   and does not modify vendored files.
   `third_party/airhand-files.sha256` is regenerated against the patched
   tree after each documented patch.
-<<<<<<< HEAD
 
 - Soft-keyboard delete patch (2026-12-21, follow-up to the touch
   input/view patch): Android soft keyboards deliver Backspace/Delete as
@@ -65,5 +64,16 @@ The Apache-2.0 license at the repository root applies to Fusion-owned original w
   `client/src/lib/input.ts` supplies one that enqueues a physical key
   press/release pair (`Backspace` / `Delete`) via the normal input
   queue. Text insertion paths are unchanged.
+  `third_party/airhand-files.sha256` is regenerated against the patched
+  tree after each documented patch.
+
+- Soft-keyboard keyCode 229 patch (2026-12-21, second follow-up): many
+  Android soft keyboards stamp synthetic edit keys with keyCode 229
+  while still naming them, and the IME bridge treated every 229 event
+  as composition noise, swallowing Backspace/Enter/Tab/Delete and arrow
+  keys. `client/src/lib/local-ime.ts` now only treats unnamed 229
+  events (or Process/Dead/Compose keys) as composition; named edit and
+  navigation keys fall through and are sent as physical keys. The
+  delete* input-event forwarding stays as the second path.
   `third_party/airhand-files.sha256` is regenerated against the patched
   tree after each documented patch.

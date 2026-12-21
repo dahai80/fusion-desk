@@ -1,5 +1,9 @@
 // 远程应用的画面不是编辑框。让画面所在窗口的输入法在最近一次点击处组字，
 // 只把已确认的文字交给该画面的输入队列，不借用剪贴板。
+// fusion-desk: synthetic soft-keyboard keys that must reach the remote even
+// though Android IMEs stamp them with keyCode 229.
+const NAMED_EDIT_KEYS = new Set(["Backspace", "Delete", "Enter", "Tab"]);
+
 export class LocalIme {
   readonly field: HTMLTextAreaElement;
   private composing = false;
@@ -63,8 +67,13 @@ export class LocalIme {
 
   /** 不阻止浏览器处理组字、选词和普通字符；导航键和快捷键仍按物理键发送。 */
   handles(e: KeyboardEvent) {
-    if (this.composing || e.isComposing || e.keyCode === 229 || e.key === "Process") return true;
+    if (this.composing || e.isComposing || e.key === "Process") return true;
     if (e.key === "Dead" || e.key === "Compose") return true;
+    // fusion-desk: Android soft keyboards mark synthetic edit keys with
+    // keyCode 229 while still naming them ("Backspace", "Enter", arrows).
+    // Only unnamed 229 events are actual composition noise; named edit and
+    // navigation keys must fall through so they are sent as physical keys.
+    if (e.keyCode === 229 && !NAMED_EDIT_KEYS.has(e.key)) return true;
     if (e.metaKey || ((e.ctrlKey || e.altKey) && !e.getModifierState("AltGraph"))) return false;
     return !!e.key && Array.from(e.key).length === 1;
   }
