@@ -18,7 +18,7 @@ The native authentication client uses pinned `http` `1.6.0` and `web_socket_chan
 
 `SecureStore` is the protected-storage boundary. iOS uses the Keychain through the `fusion.desk/secure_store` channel; Android uses Keystore-backed `EncryptedSharedPreferences` on the same channel. HarmonyOS secure storage requires its corresponding platform task. An in-memory test store is not a production credential store.
 
-Android builds run through `scripts/build-mobile-android.sh` (analyze, shared tests, Android unit tests, APK/AAB). Unsigned debug output is development evidence only; release signing inputs are supplied externally through `FUSION_DESK_ANDROID_*` environment variables and are never downloaded or stored in the repository.
+Android builds run through `scripts/build-mobile-android.sh` (analyze, shared tests, Android unit tests, APK/AAB). iOS builds run through `scripts/build-mobile-ios.sh` (analyze, shared tests, then either a signed `flutter build ipa` with externally supplied `FUSION_DESK_IOS_TEAM_ID`/`FUSION_DESK_IOS_EXPORT_METHOD`/optional `FUSION_DESK_IOS_PROFILE_SPECIFIER`, or an unsigned device build labeled as development output). Unsigned output is development evidence only; signing inputs are supplied externally through environment variables and are never downloaded or stored in the repository.
 
 ## Protocol
 

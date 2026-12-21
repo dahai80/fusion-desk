@@ -72,6 +72,36 @@ product).
 - Android release availability remains off. Task 17 owns thresholds, signed
   releases, the 72-hour real-training soak, and owner cutover.
 
+## iOS status at this revision
+
+- `scripts/build-mobile-ios.sh` verified end to end: dependency resolution,
+  `flutter analyze` (no issues), shared Dart tests (190/190), and a release
+  device build without codesigning. The script prints
+  `UNSIGNED DEVELOPMENT BUILD (not release evidence)` for unsigned output;
+  a signed IPA export requires externally supplied `FUSION_DESK_IOS_TEAM_ID`
+  and `FUSION_DESK_IOS_EXPORT_METHOD` inputs and stays an authorized,
+  separate operation.
+- Simulator unit tests (`xcodebuild test -scheme Runner`, iPhone 17
+  destination): Annex-B parser 11/11 and VideoToolbox format/sample
+  conversion 4/4, all green. These cover parsing and format-description
+  logic only; they are not decoder acceptance.
+- Physical-device acceptance has NOT run: no iPhone/iPad was attached to
+  the development machine. `app/integration_test/ios_device_test.dart`
+  (Keychain round-trip, app-switcher mask toggle, VideoToolbox texture and
+  decoder identity, device gateway slice) is written and must pass on the
+  selected physical models before any iOS release flag is enabled.
+- Scenarios that iOS automation cannot drive (committed Chinese composition
+  with the physical keyboard, clipboard Receive, lock/sleep, process
+  termination, network transition, host/web restart, pairing revocation,
+  certificate rejection, direct WireGuard vs private DERP, loss/delay and
+  decoder-stall injection, token expiry, CA replacement, reconnect loops)
+  are recorded as manual steps for the physical run; they were not
+  executed. iOS offers no system API to reserve global shortcuts or to
+  intercept system paste/screenshot behavior; these limits are documented
+  as platform constraints, not gaps.
+- iOS release availability remains off. Task 17 owns thresholds, signed
+  releases, the 72-hour real-training soak, and owner cutover.
+
 ## Known behavior notes
 
 - The host pins its clipboard sequence at session start and does not report
