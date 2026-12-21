@@ -73,7 +73,7 @@ d295f4b2c4744416325e06c7b4601ef3f27ec17f46acaf42715fc5af8cc0bcce  ./client/src-t
 a64e8a1482d8884a8a334b41a3b01b13c1fe2c59ef7da29ba50045ccc8409405  ./client/src-tauri/src/host/audio/mute.rs
 fed1b6884945327876b848f113e15752226f23fb2fe654838dfed291ad180c0c  ./client/src-tauri/src/host/audio/output.c
 6156b2d2542dbeb03289f779ac4ce7ed3332a2b9144ad145d220bfdf09a9bd9b  ./client/src-tauri/src/host/audio/pulse.rs
-637373e59367fb6bebc5934404741906b706987d748651861e29429ea1f3f773  ./client/src-tauri/src/host/audio/sck.rs
+9c711311dfdcd834ca1e71b4188d96beb0b9ea065160b12f5be4fa70c5c6f6ce  ./client/src-tauri/src/host/audio/sck.rs
 47a2edadaa48be72a4fdfebe717e1c17380e7d11734866da394a6b2ecdf9f619  ./client/src-tauri/src/host/audio/wasapi.rs
 f48448e4c229e2b31b2bf5c6f70c05e851f5eef28f32441927f906971e3418d7  ./client/src-tauri/src/host/camera.rs
 ed924990fd97165740d40a57de580a596cef3e1c64bc8d13721fc8ceb9c6740c  ./client/src-tauri/src/host/capture/dxgi.rs
