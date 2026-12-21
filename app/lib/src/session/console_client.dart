@@ -16,6 +16,8 @@ final class ConsoleClient {
         StreamController<Map<String, dynamic>>.broadcast(sync: true);
     final StreamController<Uint8List> _binary = StreamController<Uint8List>.broadcast(sync: true);
     final StreamController<String> _diagnostics = StreamController<String>.broadcast(sync: true);
+    final StreamController<TransportClosed> _closes =
+        StreamController<TransportClosed>.broadcast(sync: true);
     WssTransport? _transport;
     StreamSubscription<TransportEvent>? _subscription;
     bool _closed = false;
@@ -23,6 +25,7 @@ final class ConsoleClient {
     Stream<Map<String, dynamic>> get events => _events.stream;
     Stream<Uint8List> get binary => _binary.stream;
     Stream<String> get diagnostics => _diagnostics.stream;
+    Stream<TransportClosed> get closed => _closes.stream;
     bool get isClosed => _closed;
 
     Future<void> connect(Uri endpoint, String bearerToken) async {
@@ -64,6 +67,7 @@ final class ConsoleClient {
             case TransportClosed():
                 _closed = true;
                 _pending.failAll(event);
+                _closes.add(event);
         }
     }
 
@@ -112,6 +116,7 @@ final class ConsoleClient {
         _subscription = null;
         await _transport?.dispose();
         _transport = null;
+        await _closes.close();
     }
 }
 

@@ -143,4 +143,15 @@ void main() {
         await expectLater(pending, throwsA(isA<TransportClosed>()));
         expect(sockets.single.closed, isTrue);
     });
+
+    test('link close is surfaced on the closed stream', () async {
+        await client.connect(Uri.parse('wss://controller.example/ws'), 'token');
+        final closed = <TransportClosed>[];
+        final subscription = client.closed.listen(closed.add);
+        await sockets.single.close(1001);
+        await Future<void>.delayed(Duration.zero);
+        expect(closed, hasLength(1));
+        expect(closed.single.reason, TransportCloseReason.remote);
+        await subscription.cancel();
+    });
 }
