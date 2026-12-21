@@ -52,6 +52,28 @@ fn ensure_state_dir(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Resolves when a stop signal arrives: SIGTERM/SIGINT on Unix, Ctrl+C
+/// on Windows.
+#[cfg(unix)]
+async fn stop_signal() {
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .expect("can't install the SIGTERM handler");
+    let mut int = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())
+        .expect("can't install the SIGINT handler");
+    tokio::select! {
+        _ = term.recv() => eprintln!("fusion-desk relay: SIGTERM received, stopping"),
+        _ = int.recv() => eprintln!("fusion-desk relay: SIGINT received, stopping"),
+    }
+}
+
+#[cfg(windows)]
+async fn stop_signal() {
+    tokio::signal::ctrl_c()
+        .await
+        .expect("can't install the Ctrl+C handler");
+    eprintln!("fusion-desk relay: Ctrl+C received, stopping");
+}
+
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let mut config_path: Option<PathBuf> = None;
@@ -172,18 +194,9 @@ fn run(cfg: Config, listen: SocketAddr) -> Result<()> {
         .build()?;
     let signal_child = Arc::clone(&child);
     let final_status = runtime.block_on(async move {
-        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("can't install the SIGTERM handler");
-        let mut int = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())
-            .expect("can't install the SIGINT handler");
         let mut final_status: Option<Result<std::process::ExitStatus, std::io::Error>> = None;
         tokio::select! {
-            _ = term.recv() => {
-                eprintln!("fusion-desk relay: SIGTERM received, stopping");
-                let _ = signal_child.lock().unwrap().kill();
-            }
-            _ = int.recv() => {
-                eprintln!("fusion-desk relay: SIGINT received, stopping");
+            _ = stop_signal() => {
                 let _ = signal_child.lock().unwrap().kill();
             }
             _ = async {
