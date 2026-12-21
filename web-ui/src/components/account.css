@@ -1,0 +1,24 @@
+.web-account .row-title {
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.web-account .field {
+    gap: 4px;
+}
+
+.web-account .text-input {
+    min-width: 0;
+    max-width: 440px;
+    font-size: 16px;
+}
+
+@media (pointer: coarse) {
+    .web-account button {
+        min-height: 44px;
+    }
+}
+
+.settings .web-account .row:not(.stack) .row-text {
+    flex: 1 1 80px;
+}

@@ -53,7 +53,7 @@ const SECTIONS: { id: SettingsSection; label: MsgKey; icon: typeof IconSettings 
   { id: "about", label: "settings.about", icon: IconInfo },
 ];
 
-export function SettingsView() {
+export function SettingsView({ account }: { account?: ReactNode } = {}) {
   const t = useT();
   const current = useStore((s) => s.settingsSection);
   const host = useStore((s) => s.host);
@@ -108,7 +108,7 @@ export function SettingsView() {
       </nav>
       <div className="settings-body" key={section}>
         <div className="settings-page">
-          {section === "general" && <GeneralPage />}
+          {section === "general" && <GeneralPage account={account} />}
           {section === "host" && host && <HostPage host={host} />}
           {section === "server" && <ServerPage />}
           {section === "updates" && update && <UpdatesPage u={update} />}
@@ -230,7 +230,7 @@ function CopyButton({ text }: { text: string }) {
 
 // ───────────────────────── 通用 ─────────────────────────
 
-function GeneralPage() {
+function GeneralPage({ account }: { account?: ReactNode }) {
   const t = useT();
   const app = useStore((s) => s.app);
   const playRemoteSound = useStore((s) => s.playRemoteSound);
@@ -239,6 +239,7 @@ function GeneralPage() {
   return (
     <>
       <h1 className="page-title">{t("settings.general")}</h1>
+      {account}
       <Group title={t("settings.appearance")}>
         <div className="row stack">
           <ThemePicker />

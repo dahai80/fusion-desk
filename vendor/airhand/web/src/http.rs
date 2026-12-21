@@ -64,18 +64,25 @@ pub fn router(app: Arc<App>, root: &Path) -> Router {
 async fn headers(req: Request, next: Next) -> Response {
     // Vite 输出的 assets/ 文件名里带内容哈希，可以一直缓存；其它（index.html）每次都检查
     let immutable = req.uri().path().contains("/assets/");
+    let login = req.uri().path() == "/login";
     let mut res = next.run(req).await;
+    let cache_asset = immutable && res.status().is_success() && !res.headers().contains_key("set-cookie");
     let h = res.headers_mut();
-    h.insert(CONTENT_SECURITY_POLICY, HeaderValue::from_static(CSP));
+    h.insert(CONTENT_SECURITY_POLICY, HeaderValue::from_static(if login {
+        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    } else {
+        CSP
+    }));
     h.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    h.insert(REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    // Native form POSTs need a non-null Origin for the same-origin check.
+    h.insert(REFERRER_POLICY, HeaderValue::from_static("same-origin"));
     h.insert(X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     h.insert(
         CACHE_CONTROL,
-        HeaderValue::from_static(if immutable {
-            "public, max-age=31536000, immutable"
+        HeaderValue::from_static(if cache_asset {
+            "private, max-age=31536000, immutable"
         } else {
-            "no-cache"
+            "no-store"
         }),
     );
     res

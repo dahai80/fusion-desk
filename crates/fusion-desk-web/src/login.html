@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
+    <title>{{title}}</title>
+    <style>
+        * { box-sizing: border-box }
+        :root {
+            --bg: #e7f1fc; --surface: #f5faff; --field: #fff; --text: #0a2038;
+            --label: #264868; --border: #b5cce1; --primary: #005b9b; --on-primary: #fff;
+            --bad: #b12132; --good: #11713d;
+            font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", system-ui, sans-serif;
+            color: var(--text); background: var(--bg); accent-color: var(--primary);
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #050f1d; --surface: #132639; --field: #0b1a2a; --text: #edf6ff;
+                --label: #c8dbec; --border: #3e5870; --primary: #83c8ff; --on-primary: #052542;
+                --bad: #ff9ba7; --good: #85dfac;
+            }
+        }
+        body {
+            display: grid; place-items: center; min-height: 100vh; min-height: 100dvh;
+            margin: 0; padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+        }
+        main {
+            width: min(100%, 396px); background: var(--surface); padding: clamp(22px, 6vw, 36px);
+            border-radius: 24px; box-shadow: 0 12px 36px rgb(25 64 96 / 10%);
+            border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+        }
+        h1 { display: flex; align-items: center; gap: 12px; font-size: 23px; letter-spacing: -.025em; margin: 0 0 24px }
+        svg { color: var(--primary); flex: none }
+        form { display: grid; gap: 18px }
+        label { display: grid; gap: 6px; font-size: 14px; color: var(--label); font-weight: 550 }
+        input, button { min-width: 0; font: inherit; font-size: 16px; color: var(--text) }
+        input:not([type=checkbox]) {
+            width: 100%; padding: 11px 13px; background: var(--field); border: 1px solid var(--border);
+            border-radius: 11px; font-weight: 400;
+        }
+        :focus-visible { outline: 2px solid var(--primary); outline-offset: 3px }
+        label.remember { display: flex; align-items: center; min-height: 36px; gap: 10px; cursor: pointer; font-weight: 400 }
+        input[type=checkbox] { margin: 0; width: 18px; height: 18px; cursor: inherit }
+        button {
+            border: 0; border-radius: 12px; min-height: 48px; background: var(--primary);
+            color: var(--on-primary); font-weight: 600; cursor: pointer;
+        }
+        button:active { opacity: .85 }
+        p { color: var(--good); font-size: 14px; margin: 0 0 18px }
+        p[role=alert] { color: var(--bad) }
+        p:empty { display: none }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="3" width="20" height="14" rx="3"/><path d="M12 17v4M8 21h8M7 10h10m-3-3 3 3-3 3"/>
+            </svg>
+            {{title}}
+        </h1>
+        <p role="{{status}}">{{message}}</p>
+        <form method="post" action="/login" autocomplete="on">
+            <label>{{username}}
+                <input name="username" id="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="128" value="{{name}}" required>
+            </label>
+            <label>{{password}}
+                <input type="password" name="password" id="current-password" autocomplete="current-password" required>
+            </label>
+            <label class="remember"><input type="checkbox" name="remember" {{checked}}>{{remember}}</label>
+            <button type="submit">{{submit}}</button>
+        </form>
+    </main>
+</body>
+</html>

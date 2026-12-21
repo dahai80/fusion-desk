@@ -206,7 +206,7 @@ b43843aac833e71fc2b138ec5c4944861058ce291f54997a2de4239b51bc6c23  ./client/src/c
 9193e77b3ddcd69863a91bc6b4c326b8977e747a9dec910c43ece949c011b6c7  ./client/src/components/Icons.tsx
 876de17eb7a7f182589f89eada17484b53a9108844305e957d7a1eb19b80c6ff  ./client/src/components/LiquidGlass.tsx
 319274928e806cd439ebfc6005a6b143c864a8f988de4f1aeb68213f12f88f8a  ./client/src/components/LocalTerminals.tsx
-a66d6eddfd0de983d4e8a72b913d8c27f6f282ac501501817c6bd46128edb056  ./client/src/components/Logo.tsx
+54b59bb2387a7ea630d84e23033893a6fd3d4f6de73e45b71f091780153a1c94  ./client/src/components/Logo.tsx
 dacac399d4ea3602510f8a5c8f28edae023ead55f7bd12905f287fc5d07836f9  ./client/src/components/PairingCode.tsx
 aa6751dc8a519c082c82cc25cfe5d8da366e56fbd6d174caf9bf47a19f4ba513  ./client/src/components/PopoutView.tsx
 d74a42ba7edc42cc85902dff15e8f7e3170b93949fbf2507997e7b112c175da8  ./client/src/components/Popover.tsx
@@ -215,7 +215,7 @@ ecd4e614caff59bf23454c718feaea5ac45e0b3cc75a402bad0f1b54ff18b280  ./client/src/c
 161815c1d428a2277c1bac815791ca3f8a28d6f02cfd52ad24e8d35ef6ed15da  ./client/src/components/SessionOverlay.tsx
 12b7e378769f689ddb198059aac9bf910dc1b33f6350e20bc42fb2ef22ae0dc8  ./client/src/components/SessionToolbar.tsx
 ab85c220484c4d9f084c136dc2201c338f47ff1d9fb6b3c0b41abf52a158cd69  ./client/src/components/SessionView.tsx
-f528adcf0d05bb1c975c4151f85f10e6c5dfa28c61d25261bf7d7220186125f0  ./client/src/components/SettingsView.tsx
+f6414a633dce8cfa0392bfe3df744ded1880fdd60db48c521c3b1d9ad3339a8e  ./client/src/components/SettingsView.tsx
 f9ae1cef49b7e703db195d22d90a5bdd74e79c54b61a356d7cbb3b1e4c3987f9  ./client/src/components/SystemShortcuts.tsx
 6b206bc35d5f81b5ab5d0bac0397966b1c5abe245c2c3735ab2baedcd4994aed  ./client/src/components/TerminalView.tsx
 8993f260cc55f94abd01880cbbb00563dae8df51d21fbc428efc9ca3e456f6af  ./client/src/components/TitleBar.tsx
@@ -433,8 +433,8 @@ a5bebd08acd1fb7027bc99a78194f3bdc905a56a1535c3a5fc41bea18764e7a6  ./web/Cargo.lo
 9fb439ee86dfb088d0a2321f874e8775b58342eb58ac03c88adf6fa5eebf71cc  ./web/Dockerfile
 76a393ba40d0908531e72b5320da0e271ef29bba7e50e5ae87a17ba61ff82db8  ./web/docker-compose.yml
 b9466eac8871101f481bbd09db099eb0f23df44316f04930203dec22a10e53bd  ./web/src/auth.rs
-72a2f8f2fe3c9de151a84a8a26f8b93cd4493924b83776b558dde664a9d35917  ./web/src/console.rs
-cac38df0a530e382a7417546751d598df03b6a483425e068481d1894691b9c7d  ./web/src/http.rs
+346a63939aaa83cc4fc41cf972a37c7b09f10adf681f942537b8c259e54075d3  ./web/src/console.rs
+6d0fcd2090fe3f5671c432f361598455a14e61ffcae59cf2dc94b5c2604f3c1f  ./web/src/http.rs
 baa9642d5304cdf06259a416302c4f637df78438975c3e75cef4457c3e82cbf6  ./web/src/identity.rs
 82cd2cd6459f886705a81a05a88e7cc9f5f5ba194753884d5093cf6b8c4f11f7  ./web/src/main.rs
 8f594fc2c43cd0773ad50be9f23e8fc697c96e2d6934a3814d5bf158937d536d  ./web/src/tls.rs

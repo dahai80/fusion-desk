@@ -1,11 +1,13 @@
 //! fusion-desk web: the hardened browser controller service. The vendored
-//! console modules (http/console/identity/tls/trust) are mounted verbatim;
+//! console modules are mounted with a session revocation hook and headers;
 //! the product layer replaces the authentication module with expiring
 //! random server-side sessions and enforces the private-deployment policy
 //! (pinned relay fingerprint, deployment TLS certs, non-wildcard listener).
 
 pub mod auth;
 pub mod config;
+mod credentials;
+mod login;
 pub mod security;
 
 #[path = "../../../vendor/airhand/web/src/console.rs"]
