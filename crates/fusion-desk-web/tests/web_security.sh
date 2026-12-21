@@ -8,7 +8,7 @@ PASS=0
 FAIL=0
 KEEP=${KEEP:-0}
 RUN=$(mktemp -d /tmp/fdws.XXXXXX)
-BIN="target/debug/fusion-desk-web"
+BIN="$(git rev-parse --show-toplevel)/target/debug/fusion-desk-web"
 PORT=18443
 FP=3c403318b23a533860f3fae73c4d14c61551cb91217cf9b1bc0afcc6b76d32ef
 
@@ -47,7 +47,7 @@ web_root = "$RUN/webroot"
 EOF
 }
 
-CARGO_TARGET_DIR="$PWD/target" cargo build -p fusion-desk-web 2>&1 | grep -E "^error" && { echo "build failed"; exit 1; }
+CARGO_TARGET_DIR="$(git rev-parse --show-toplevel)/target" cargo build -p fusion-desk-web 2>&1 | grep -E "^error" && { echo "build failed"; exit 1; }
 [ -x "$BIN" ] || { echo "binary missing"; exit 1; }
 
 mkdir -p "$RUN/webroot"

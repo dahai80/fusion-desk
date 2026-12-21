@@ -31,17 +31,19 @@ fn router() -> axum::Router {
         auth: Some(fusion_desk_web::auth::Auth::new("s3cret".into())),
         identity: fusion_desk_web::identity::load(None),
     };
-    http::router(Arc::new(app), dir.path())
-        .layer(axum::middleware::from_fn(
-            fusion_desk_web::security::strict_headers,
-        ))
+    http::router(Arc::new(app), dir.path()).layer(axum::middleware::from_fn(
+        fusion_desk_web::security::strict_headers,
+    ))
 }
 
 async fn login(router: &axum::Router) -> String {
     let credentials = base64::engine::general_purpose::STANDARD.encode("any:s3cret");
     let mut req = Request::builder()
         .uri("/")
-        .header(axum::http::header::AUTHORIZATION, format!("Basic {credentials}"))
+        .header(
+            axum::http::header::AUTHORIZATION,
+            format!("Basic {credentials}"),
+        )
         .body(Body::empty())
         .unwrap();
     req.extensions_mut().insert(Conn { tls: true });
@@ -95,7 +97,11 @@ async fn logout_with_foreign_origin_is_rejected() {
         .body(Body::empty())
         .unwrap();
     let res = router.oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK, "session must survive a rejected logout");
+    assert_eq!(
+        res.status(),
+        StatusCode::OK,
+        "session must survive a rejected logout"
+    );
 }
 
 #[tokio::test]
@@ -134,6 +140,88 @@ async fn logout_from_same_origin_succeeds() {
 // which tower::oneshot cannot supply. The same-origin rule is pinned
 // here at the function level instead: it is byte-for-byte the logic the
 // vendored WebSocket handler (and our logout guard) rely on.
+#[tokio::test]
+async fn native_bearer_and_browser_cookie_share_hsts_but_not_sessions() {
+    let router = router();
+    let mut request = Request::builder()
+        .uri("/api/native/v1/login")
+        .method("POST")
+        .body(Body::from(r#"{"password":"s3cret"}"#))
+        .unwrap();
+    request.extensions_mut().insert(Conn { tls: true });
+    let response = router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(response.headers().get(SET_COOKIE).is_none());
+    assert!(response.headers().contains_key("strict-transport-security"));
+    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    let login: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let token = login["token"].as_str().unwrap();
+
+    for path in ["/", "/ws"] {
+        let mut request = Request::builder()
+            .uri(path)
+            .header(axum::http::header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        request.extensions_mut().insert(Conn { tls: true });
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_ne!(
+            response.status(),
+            StatusCode::UNAUTHORIZED,
+            "native bearer must authenticate {path}"
+        );
+    }
+
+    let mut request = Request::builder()
+        .uri("/ws")
+        .header(axum::http::header::AUTHORIZATION, "Bearer malformed")
+        .body(Body::empty())
+        .unwrap();
+    request.extensions_mut().insert(Conn { tls: true });
+    let response = router.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn native_logout_rejects_foreign_origin_and_leaves_session_valid() {
+    let router = router();
+    let mut request = Request::builder()
+        .uri("/api/native/v1/login")
+        .method("POST")
+        .body(Body::from(r#"{"password":"s3cret"}"#))
+        .unwrap();
+    request.extensions_mut().insert(Conn { tls: true });
+    let response = router.clone().oneshot(request).await.unwrap();
+    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    let login: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let token = login["token"].as_str().unwrap();
+
+    let mut request = Request::builder()
+        .uri("/api/native/v1/logout")
+        .method("POST")
+        .header(axum::http::header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(ORIGIN, "https://evil.example")
+        .header("host", "mesh-node")
+        .body(Body::empty())
+        .unwrap();
+    request.extensions_mut().insert(Conn { tls: true });
+    let response = router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    let mut request = Request::builder()
+        .uri("/")
+        .header(axum::http::header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    request.extensions_mut().insert(Conn { tls: true });
+    let response = router.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
 #[test]
 fn same_origin_rejects_foreign_and_accepts_same() {
     use axum::http::HeaderMap;
@@ -147,16 +235,25 @@ fn same_origin_rejects_foreign_and_accepts_same() {
     let mut headers = HeaderMap::new();
     headers.insert(ORIGIN, "https://MESH-NODE".parse().unwrap());
     headers.insert("host", "mesh-node".parse().unwrap());
-    assert!(same_origin(&headers), "same origin (case-insensitive) must pass");
+    assert!(
+        same_origin(&headers),
+        "same origin (case-insensitive) must pass"
+    );
 
     let mut headers = HeaderMap::new();
     headers.insert(ORIGIN, "https://mesh-node".parse().unwrap());
     headers.insert("x-forwarded-host", "mesh-node, proxy2".parse().unwrap());
-    assert!(same_origin(&headers), "proxied host (first value) must pass");
+    assert!(
+        same_origin(&headers),
+        "proxied host (first value) must pass"
+    );
 
     let mut headers = HeaderMap::new();
     headers.insert("host", "mesh-node".parse().unwrap());
-    assert!(same_origin(&headers), "non-browser request (no Origin) passes");
+    assert!(
+        same_origin(&headers),
+        "non-browser request (no Origin) passes"
+    );
 
     let mut headers = HeaderMap::new();
     headers.insert(ORIGIN, "not-a-valid-origin".parse().unwrap());

@@ -7,7 +7,71 @@ use axum::body::Body;
 use axum::http::header::{AUTHORIZATION, COOKIE, ORIGIN, SET_COOKIE};
 use axum::http::{Request, StatusCode};
 use base64::Engine;
+use sha2::{Digest, Sha256};
 use tower::ServiceExt;
+
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct NativeLogin {
+    token: String,
+    idle_expires_at: String,
+    absolute_expires_at: String,
+    protocol_version: u32,
+}
+
+async fn native_request(
+    router: &axum::Router,
+    method: &str,
+    path: &str,
+    body: Body,
+    bearer: Option<&str>,
+    tls: bool,
+) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    let mut builder = Request::builder().method(method).uri(path);
+    if let Some(token) = bearer {
+        builder = builder.header(AUTHORIZATION, format!("Bearer {token}"));
+    }
+    let mut request = builder.body(body).unwrap();
+    if tls {
+        request.extensions_mut().insert(Conn { tls: true });
+    }
+    let response = router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let body = axum::body::to_bytes(response.into_body(), 8192)
+        .await
+        .unwrap()
+        .to_vec();
+    (status, headers, body)
+}
+
+async fn native_login(router: &axum::Router, password: &str) -> NativeLogin {
+    let (status, headers, bytes) = native_request(
+        router,
+        "POST",
+        "/api/native/v1/login",
+        Body::from(serde_json::to_vec(&serde_json::json!({"password": password})).unwrap()),
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&bytes)
+    );
+    assert!(
+        headers.get(SET_COOKIE).is_none(),
+        "native tokens must not set cookies"
+    );
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(
+        value.get("ticket").is_none(),
+        "password login is not a WSS ticket"
+    );
+    serde_json::from_value(value).unwrap()
+}
 
 use fusion_desk_web::http::{self, App, Conn};
 
@@ -233,4 +297,322 @@ async fn correct_password_over_plain_http_is_delayed_too() {
         start.elapsed() >= Duration::from_millis(450),
         "correct password over plain HTTP must take the same constant time as a wrong one"
     );
+}
+
+#[tokio::test]
+async fn native_login_issues_distinct_hashed_bearer_sessions() {
+    let (app, dir) = app();
+    let router = router_with(Arc::clone(&app), &dir);
+    let first = native_login(&router, "s3cret").await;
+    let second = native_login(&router, "s3cret").await;
+    for session in [&first, &second] {
+        assert_eq!(session.token.len(), 64);
+        assert!(session
+            .token
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+        assert_eq!(session.protocol_version, 1);
+        assert!(session.idle_expires_at.ends_with('Z'));
+        assert!(session.absolute_expires_at.ends_with('Z'));
+        let (status, headers, _) = native_request(
+            &router,
+            "GET",
+            "/",
+            Body::empty(),
+            Some(&session.token),
+            true,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(headers.get(SET_COOKIE).is_none());
+    }
+    assert_ne!(first.token, second.token);
+    let digest = Sha256::digest(first.token.as_bytes());
+    let hashed_token = digest
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    let (status, _, _) = native_request(
+        &router,
+        "GET",
+        "/",
+        Body::empty(),
+        Some(&hashed_token),
+        true,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "a stored digest must never act as a bearer credential"
+    );
+}
+
+#[tokio::test]
+async fn native_login_is_tls_only_and_bounded() {
+    let (app, dir) = app();
+    let router = router_with(app, &dir);
+    let body = serde_json::to_vec(&serde_json::json!({"password": "s3cret"})).unwrap();
+    let (status, _, _) = native_request(
+        &router,
+        "POST",
+        "/api/native/v1/login",
+        Body::from(body.clone()),
+        None,
+        false,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, _) = native_request(
+        &router,
+        "POST",
+        "/api/native/v1/login",
+        Body::from(vec![b' '; 4097]),
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    let (status, _, _) = native_request(
+        &router,
+        "POST",
+        "/api/native/v1/login",
+        Body::from("{not-json"),
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _, _) = native_request(
+        &router,
+        "POST",
+        "/api/native/v1/login",
+        Body::from(body),
+        Some("0000000000000000000000000000000000000000000000000000000000000000"),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let session = native_login(&router, "s3cret").await;
+    let (status, _, _) = native_request(
+        &router,
+        "POST",
+        "/api/native/v1/login",
+        Body::from(serde_json::to_vec(&serde_json::json!({"password": "s3cret"})).unwrap()),
+        Some(&session.token),
+        true,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "password login must not accept bearer authorization"
+    );
+}
+
+#[tokio::test]
+async fn native_password_is_utf8_and_wrong_password_is_delayed() {
+    let (app, dir) = app();
+    let auth = fusion_desk_web::auth::Auth::new("päss密碼".into());
+    let app2 = Arc::new(App {
+        link: Arc::clone(&app.link),
+        auth: Some(auth),
+        identity: fusion_desk_web::identity::load(None),
+    });
+    let router = router_with(app2, &dir);
+    let session = native_login(&router, "päss密碼").await;
+    assert_eq!(session.token.len(), 64);
+    let start = Instant::now();
+    let (status, _, _) = native_request(
+        &router,
+        "POST",
+        "/api/native/v1/login",
+        Body::from(serde_json::to_vec(&serde_json::json!({"password": "wrong"})).unwrap()),
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(start.elapsed() >= Duration::from_millis(450));
+}
+
+#[tokio::test]
+async fn native_bearer_expires_and_logout_revokes_it() {
+    let (base_app, dir) = app();
+    let auth = fusion_desk_web::auth::Auth::with_timeouts(
+        "s3cret".into(),
+        Duration::from_millis(100),
+        Duration::from_secs(60),
+    );
+    let app2 = Arc::new(App {
+        link: Arc::clone(&base_app.link),
+        auth: Some(auth),
+        identity: fusion_desk_web::identity::load(None),
+    });
+    let router = router_with(app2, &dir);
+    let session = native_login(&router, "s3cret").await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    for path in ["/", "/ws"] {
+        let (status, _, _) = native_request(
+            &router,
+            "GET",
+            path,
+            Body::empty(),
+            Some(&session.token),
+            true,
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "expired native bearer must reject {path}"
+        );
+    }
+
+    let absolute_auth = fusion_desk_web::auth::Auth::with_timeouts(
+        "s3cret".into(),
+        Duration::from_secs(60),
+        Duration::from_millis(100),
+    );
+    let (base, dir2) = app();
+    let absolute_router = router_with(
+        Arc::new(App {
+            link: Arc::clone(&base.link),
+            auth: Some(absolute_auth),
+            identity: fusion_desk_web::identity::load(None),
+        }),
+        &dir2,
+    );
+    let absolute = native_login(&absolute_router, "s3cret").await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let (status, _, _) = native_request(
+        &absolute_router,
+        "GET",
+        "/",
+        Body::empty(),
+        Some(&absolute.token),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let logout = native_login(&router, "s3cret").await;
+    let (status, _, _) = native_request(
+        &router,
+        "POST",
+        "/api/native/v1/logout",
+        Body::empty(),
+        Some(&logout.token),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _, _) = native_request(
+        &router,
+        "GET",
+        "/",
+        Body::empty(),
+        Some(&logout.token),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, _) = native_request(
+        &router,
+        "POST",
+        "/api/native/v1/logout",
+        Body::empty(),
+        Some(&logout.token),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn native_tokens_do_not_survive_restart_or_authenticate_browser_cookies() {
+    let (base_app, dir) = app();
+    let router = router_with(base_app, &dir);
+    let session = native_login(&router, "s3cret").await;
+    let (fresh, dir2) = app();
+    let fresh_router = router_with(fresh, &dir2);
+    let (status, _, _) = native_request(
+        &fresh_router,
+        "GET",
+        "/",
+        Body::empty(),
+        Some(&session.token),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let mut request = Request::builder()
+        .uri("/")
+        .header(COOKIE, format!("fusion_desk_auth={}", session.token))
+        .body(Body::empty())
+        .unwrap();
+    request.extensions_mut().insert(Conn { tls: true });
+    let response = router.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn native_bearer_rejects_malformed_and_query_credentials() {
+    let (app, dir) = app();
+    let router = router_with(app, &dir);
+    let session = native_login(&router, "s3cret").await;
+    for (method, path) in [
+        ("GET", "/"),
+        ("GET", "/ws"),
+        ("POST", "/api/native/v1/logout"),
+    ] {
+        let (status, _, _) = native_request(
+            &router,
+            method,
+            path,
+            Body::empty(),
+            Some(&session.token),
+            false,
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "native bearer must not authenticate plaintext {method} {path}"
+        );
+    }
+    let (status, _, _) = native_request(
+        &router,
+        "GET",
+        "/",
+        Body::empty(),
+        Some(&session.token),
+        true,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "plaintext rejection must not consume the native session"
+    );
+    for authorization in ["Bearer", "Bearer short", "bearerx nope"] {
+        let mut request = Request::builder()
+            .uri("/")
+            .header(AUTHORIZATION, authorization)
+            .body(Body::empty())
+            .unwrap();
+        request.extensions_mut().insert(Conn { tls: true });
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+    let mut request = Request::builder()
+        .uri(format!("/?access_token={}", session.token))
+        .body(Body::empty())
+        .unwrap();
+    request.extensions_mut().insert(Conn { tls: true });
+    let response = router.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert!(!session.absolute_expires_at.is_empty());
+    assert!(!session.idle_expires_at.is_empty());
 }
