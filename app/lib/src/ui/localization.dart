@@ -95,6 +95,8 @@ final class UiStrings {
         'This clears the saved server, certificate, and codes from this device.',
         '将清除本设备保存的服务器、证书和会话码。',
     );
+    String get importGroup => _pick('Import', '导入');
+    String get importConfirm => _pick('Import', '导入');
     String get scanQr => _pick('Scan QR', '扫码导入');
     String get pasteImport => _pick('Paste import link', '粘贴导入链接');
     String get importedToast => _pick(

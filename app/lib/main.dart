@@ -280,6 +280,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController> {
                     strings: UiStrings(_locale),
                     coordinator: _coordinator,
                     endpoint: _settings.endpoint ?? widget.endpoint,
+                    settings: _settings,
                     onLogin: _onLogin,
                     onHostKeyRecovery: () {
                         unawaited(_coordinator.logout());

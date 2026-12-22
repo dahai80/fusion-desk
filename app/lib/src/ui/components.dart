@@ -102,11 +102,13 @@ final class SettingsRow extends StatelessWidget {
                             child: Text(label, style: theme.textTheme.bodyLarge),
                         ),
                         if (trailing != null)
-                            DefaultTextStyle(
-                                style: theme.textTheme.bodyMedium!.copyWith(
-                                    color: FusionColors.secondaryLabel(theme.brightness),
+                            Flexible(
+                                child: DefaultTextStyle(
+                                    style: theme.textTheme.bodyMedium!.copyWith(
+                                        color: FusionColors.secondaryLabel(theme.brightness),
+                                    ),
+                                    child: trailing!,
                                 ),
-                                child: trailing!,
                             ),
                         if (onTap != null)
                             Padding(

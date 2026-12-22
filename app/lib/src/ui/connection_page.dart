@@ -3,14 +3,16 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/native_auth_models.dart';
+import '../session/connection_settings.dart';
 import '../session/session_coordinator.dart';
 import '../session/session_models.dart';
 import 'components.dart';
 import 'localization.dart';
+import 'theme.dart';
 
-/// Login and connect flow: password sign-in against the web gateway, then
-/// session-code connect with pairing, host-key-change recovery, and
-/// actionable terminal errors. The page observes the shared
+/// Login and connect flow in an iOS grouped-list layout: SERVER card with
+/// gateway and trust, SESSION card with password/code, IMPORT card with the
+/// one-tap QR and paste entry points. The page observes the shared
 /// [SessionCoordinator] and never talks to the transport itself.
 final class ConnectionPage extends StatefulWidget {
     // Not const: the injectable clock initializer is not potentially constant.
@@ -21,9 +23,12 @@ final class ConnectionPage extends StatefulWidget {
         required this.endpoint,
         required this.onLogin,
         this.session,
+        this.settings,
         this.onHostKeyRecovery,
         this.onConnected,
         this.onOpenSettings,
+        this.onScanQr,
+        this.onImportText,
         DateTime Function()? now,
         super.key,
     }) : _now = now ?? DateTime.now;
@@ -32,10 +37,13 @@ final class ConnectionPage extends StatefulWidget {
     final SessionCoordinator coordinator;
     final Uri endpoint;
     final AuthSession? session;
+    final ConnectionSettings? settings;
     final Future<AuthSession> Function(String password) onLogin;
     final void Function()? onHostKeyRecovery;
     final void Function(SessionConnected state)? onConnected;
     final void Function()? onOpenSettings;
+    final void Function()? onScanQr;
+    final Future<void> Function(String text)? onImportText;
     final DateTime Function() _now;
 
     @override
@@ -46,9 +54,13 @@ final class _ConnectionPageState extends State<ConnectionPage> {
     final _password = TextEditingController();
     final _code = TextEditingController();
     final _pairing = TextEditingController();
+    final _import = TextEditingController();
     AuthSession? _session;
     String? _loginError;
     String? _connectCode;
+    bool _pasting = false;
+    String? _importError;
+    bool _connecting = false;
 
     bool get _needsLogin {
         final session = _session ?? widget.session;
@@ -56,10 +68,25 @@ final class _ConnectionPageState extends State<ConnectionPage> {
     }
 
     @override
+    void initState() {
+        super.initState();
+        _code.text = widget.settings?.defaultCode ?? '';
+        _password.addListener(_refresh);
+        _code.addListener(_refresh);
+    }
+
+    void _refresh() {
+        if (mounted) {
+            setState(() {});
+        }
+    }
+
+    @override
     void dispose() {
         _password.dispose();
         _code.dispose();
         _pairing.dispose();
+        _import.dispose();
         super.dispose();
     }
 
@@ -85,6 +112,7 @@ final class _ConnectionPageState extends State<ConnectionPage> {
 
     void _connect() {
         _connectCode = _code.text;
+        setState(() => _connecting = true);
         unawaited(widget.coordinator.connect(_connectCode!));
     }
 
@@ -100,10 +128,40 @@ final class _ConnectionPageState extends State<ConnectionPage> {
         }
     }
 
+    Future<void> _submitImport() async {
+        final handler = widget.onImportText;
+        if (handler == null) {
+            return;
+        }
+        final text = _import.text;
+        try {
+            await handler(text);
+            if (!mounted) {
+                return;
+            }
+            setState(() {
+                _pasting = false;
+                _import.clear();
+                _importError = null;
+            });
+        } on FormatException {
+            if (!mounted) {
+                return;
+            }
+            setState(() {
+                _importError = widget.strings.importInvalid;
+            });
+        }
+    }
+
     @override
     Widget build(BuildContext context) {
         final strings = widget.strings;
+        final brightness = Theme.of(context).brightness;
+        final endpoint = widget.settings?.endpoint ?? widget.endpoint;
+        final configured = widget.settings?.endpoint != null;
         return Scaffold(
+            backgroundColor: FusionColors.background(brightness),
             appBar: AppBar(
                 title: Text(strings.appTitle),
                 actions: [
@@ -119,12 +177,16 @@ final class _ConnectionPageState extends State<ConnectionPage> {
                     child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 480),
                         child: SingleChildScrollView(
-                            padding: const EdgeInsets.all(16),
+                            padding: const EdgeInsets.symmetric(vertical: 16),
                             child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
+                                    _serverCard(endpoint, configured),
+                                    const SizedBox(height: 24),
                                     if (_needsLogin) ..._loginSection(),
                                     if (!_needsLogin) ..._connectSection(),
+                                    const SizedBox(height: 24),
+                                    _importCard(),
                                 ],
                             ),
                         ),
@@ -134,46 +196,88 @@ final class _ConnectionPageState extends State<ConnectionPage> {
         );
     }
 
+    Widget _serverCard(Uri endpoint, bool configured) {
+        final strings = widget.strings;
+        final brightness = Theme.of(context).brightness;
+        final pinned = widget.settings?.certSha256.isNotEmpty ?? false;
+        return GroupedCard(
+            title: strings.settingsServerGroup,
+            cardKey: const Key('connect.endpoint'),
+            children: [
+                SettingsRow(
+                    label: strings.endpointLabel,
+                    trailing: Text(
+                        configured ? endpoint.host : strings.notConfigured,
+                    ),
+                ),
+                SettingsRow(
+                    rowKey: const Key('connect.trust'),
+                    label: strings.settingsCert,
+                    trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                            if (pinned)
+                                Icon(
+                                    Icons.check_circle,
+                                    size: 16,
+                                    color: FusionColors.success(brightness),
+                                ),
+                            if (pinned) const SizedBox(width: 4),
+                            Flexible(
+                                child: Text(
+                                    strings.trustLabel,
+                                    overflow: TextOverflow.ellipsis,
+                                ),
+                            ),
+                        ],
+                    ),
+                ),
+            ],
+        );
+    }
+
     List<Widget> _loginSection() {
         final strings = widget.strings;
         final provided = widget.session;
         final expired = provided != null && provided.isExpired(widget._now());
         return [
             if (expired)
-                StatusBanner(
-                    key: const Key('login.expiredBanner'),
-                    text: '${strings.expiredTitle}: ${strings.expiredBody}',
-                    semanticsLabel: strings.expiredTitle,
+                Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: StatusBanner(
+                        key: const Key('login.expiredBanner'),
+                        text: '${strings.expiredTitle}: ${strings.expiredBody}',
+                        semanticsLabel: strings.expiredTitle,
+                    ),
                 ),
-            InfoCard(
-                title: strings.loginTitle,
+            GroupedCard(
+                title: strings.settingsSessionGroup,
                 children: [
-                    LabeledField(
-                        key: const Key('login.password'),
+                    FieldRow(
+                        fieldKey: const Key('login.password'),
                         controller: _password,
                         label: strings.passwordLabel,
                         semanticsLabel: strings.passwordLabel,
                         obscure: true,
                         onSubmitted: (_) => _login(),
                     ),
-                    const SizedBox(height: 12),
-                    if (_loginError != null)
-                        Padding(
-                            key: const Key('login.error'),
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Text(
-                                _loginError!,
-                                style: TextStyle(
-                                    color: Theme.of(context).colorScheme.error,
-                                ),
-                            ),
-                        ),
-                    FilledButton(
-                        key: const Key('login.submit'),
-                        onPressed: _login,
-                        child: Text(strings.loginButton),
-                    ),
                 ],
+            ),
+            if (_loginError != null)
+                Padding(
+                    key: const Key('login.error'),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Text(
+                        _loginError!,
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                        ),
+                    ),
+                ),
+            PrimaryButton(
+                buttonKey: const Key('login.submit'),
+                label: strings.loginButton,
+                onPressed: _login,
             ),
         ];
     }
@@ -181,43 +285,90 @@ final class _ConnectionPageState extends State<ConnectionPage> {
     List<Widget> _connectSection() {
         final strings = widget.strings;
         return [
-            InfoCard(
-                title: strings.connectTitle,
-                cardKey: const Key('connect.endpoint'),
+            GroupedCard(
+                title: strings.settingsSessionGroup,
                 children: [
-                    Text(widget.endpoint.host),
-                    const SizedBox(height: 4),
-                    Text(
-                        strings.trustLabel,
-                        key: const Key('connect.trust'),
-                        style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: 12),
-                    LabeledField(
-                        key: const Key('connect.code'),
+                    FieldRow(
+                        fieldKey: const Key('connect.code'),
                         controller: _code,
                         label: strings.codeLabel,
                         semanticsLabel: strings.codeLabel,
+                        keyboardType: TextInputType.number,
                         onSubmitted: (_) => _connect(),
-                    ),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                        key: const Key('connect.submit'),
-                        onPressed: _connect,
-                        child: Text(strings.connectButton),
                     ),
                 ],
             ),
-            const SizedBox(height: 12),
+            PrimaryButton(
+                buttonKey: const Key('connect.submit'),
+                label: _connecting ? strings.connecting : strings.connectButton,
+                onPressed: _code.text.isEmpty ? null : _connect,
+            ),
             StreamBuilder<SessionViewState>(
                 stream: widget.coordinator.states,
                 initialData:
                     widget.coordinator.currentState ?? const SessionIdle(),
                 builder: (context, snapshot) {
-                    return _stateView(snapshot.data ?? const SessionIdle());
+                    return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: _stateView(snapshot.data ?? const SessionIdle()),
+                    );
                 },
             ),
         ];
+    }
+
+    Widget _importCard() {
+        final strings = widget.strings;
+        return GroupedCard(
+            title: strings.importGroup,
+            children: [
+                SettingsRow(
+                    rowKey: const Key('import.scan'),
+                    label: strings.scanQr,
+                    leading: const Icon(Icons.qr_code_scanner, size: 22),
+                    onTap: widget.onScanQr,
+                ),
+                SettingsRow(
+                    rowKey: const Key('import.paste'),
+                    label: strings.pasteImport,
+                    leading: const Icon(Icons.content_paste, size: 22),
+                    onTap: () => setState(() => _pasting = !_pasting),
+                ),
+                if (_pasting)
+                    Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                                TextField(
+                                    key: const Key('import.field'),
+                                    controller: _import,
+                                    decoration: InputDecoration(
+                                        hintText: 'fusiondesk://connect?v=1…',
+                                        border: const OutlineInputBorder(),
+                                    ),
+                                ),
+                                if (_importError != null)
+                                    Padding(
+                                        padding: const EdgeInsets.only(top: 8),
+                                        child: Text(
+                                            _importError!,
+                                            style: TextStyle(
+                                                color: Theme.of(context).colorScheme.error,
+                                            ),
+                                        ),
+                                    ),
+                                const SizedBox(height: 12),
+                                FilledButton(
+                                    key: const Key('import.confirm'),
+                                    onPressed: _submitImport,
+                                    child: Text(strings.importConfirm),
+                                ),
+                            ],
+                        ),
+                    ),
+            ],
+        );
     }
 
     Widget _stateView(SessionViewState state) {
@@ -245,37 +396,37 @@ final class _ConnectionPageState extends State<ConnectionPage> {
             );
         }
         if (state is SessionPairingRequired) {
-            return InfoCard(
+            return GroupedCard(
                 title: strings.pairingTitle,
                 children: [
-                    Text(strings.pairingPrompt),
-                    const SizedBox(height: 12),
-                    LabeledField(
-                        key: const Key('pairing.code'),
+                    FieldRow(
+                        fieldKey: const Key('pairing.code'),
                         controller: _pairing,
                         label: strings.pairingTitle,
-                        semanticsLabel: strings.pairingTitle,
+                        semanticsLabel: strings.pairingPrompt,
+                        keyboardType: TextInputType.number,
                         onSubmitted: (_) => _pair(),
                     ),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                        key: const Key('pairing.submit'),
+                    PrimaryButton(
+                        buttonKey: const Key('pairing.submit'),
+                        label: strings.pairingSubmit,
                         onPressed: _pair,
-                        child: Text(strings.pairingSubmit),
                     ),
                 ],
             );
         }
         if (state is SessionHostKeyChanged) {
-            return InfoCard(
+            return GroupedCard(
                 title: strings.hostKeyChangedTitle,
                 children: [
-                    Text(strings.hostKeyChangedBody),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                        key: const Key('hostkey.recover'),
+                    Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(strings.hostKeyChangedBody),
+                    ),
+                    PrimaryButton(
+                        buttonKey: const Key('hostkey.recover'),
+                        label: strings.hostKeyRecoverButton,
                         onPressed: () => widget.onHostKeyRecovery?.call(),
-                        child: Text(strings.hostKeyRecoverButton),
                     ),
                 ],
             );
@@ -289,11 +440,10 @@ final class _ConnectionPageState extends State<ConnectionPage> {
                         semanticsLabel: strings.failedTitle,
                         error: true,
                     ),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                        key: const Key('failed.retry'),
+                    PrimaryButton(
+                        buttonKey: const Key('failed.retry'),
+                        label: strings.retry,
                         onPressed: _retry,
-                        child: Text(strings.retry),
                     ),
                 ],
             );

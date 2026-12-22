@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fusion_desk/src/auth/native_auth_models.dart';
+import 'package:fusion_desk/src/session/connection_settings.dart';
 import 'package:fusion_desk/src/session/host_identity_store.dart';
 import 'package:fusion_desk/src/session/session_coordinator.dart';
 import 'package:fusion_desk/src/session/session_models.dart';
@@ -11,6 +12,13 @@ import 'package:fusion_desk/src/ui/theme.dart';
 import '../support/session_fakes.dart';
 
 final endpoint = Uri.parse('https://desk.example');
+
+const emptySettings = ConnectionSettings(
+    endpoint: null,
+    certSha256: '',
+    defaultCode: '',
+    defaultPairing: '',
+);
 
 AuthSession freshSession() {
     final now = DateTime(2026, 12, 21, 12);
@@ -40,31 +48,56 @@ Future<void> loginAs(WidgetTester tester, ConnectionPage page) async {
     await tester.pump();
 }
 
+Future<void> connectAs(WidgetTester tester) async {
+    await tester.enterText(find.byKey(const Key('connect.code')), '123456');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('connect.submit')));
+    await tester.pump();
+    await tester.pump();
+}
+
 void main() {
     late FakeLink link;
-    late SessionCoordinator coordinator;
+    SessionCoordinator? coordinator;
     late DateTime now;
 
     ConnectionPage page({
         AuthSession? session,
+        ConnectionSettings? settings,
         void Function()? onHostKeyRecovery,
         void Function(SessionConnected)? onConnected,
+        void Function()? onScanQr,
+        Future<void> Function(String text)? onImportText,
     }) {
         return ConnectionPage(
             strings: UiStrings(UiLocale.en),
-            coordinator: coordinator,
+            coordinator: coordinator!,
             endpoint: endpoint,
             session: session,
+            settings: settings ??
+                ConnectionSettings(
+                    endpoint: endpoint,
+                    certSha256: '',
+                    defaultCode: '',
+                    defaultPairing: '',
+                ),
             now: () => now,
             onLogin: (password) async => freshSession(),
             onHostKeyRecovery: onHostKeyRecovery,
             onConnected: onConnected,
+            onScanQr: onScanQr,
+            onImportText: onImportText,
         );
     }
 
     setUp(() {
         link = FakeLink();
         now = DateTime(2026, 12, 21, 12);
+    });
+
+    tearDown(() async {
+        await coordinator?.dispose();
+        coordinator = null;
     });
 
     testWidgets('password login succeeds and shows the connect form', (tester) async {
@@ -78,7 +111,7 @@ void main() {
         coordinator = await buildCoordinator(link);
         final failing = ConnectionPage(
             strings: UiStrings(UiLocale.en),
-            coordinator: coordinator,
+            coordinator: coordinator!,
             endpoint: endpoint,
             now: () => now,
             onLogin: (password) async => throw const AuthFailure(AuthFailureCategory.credentials),
@@ -117,10 +150,7 @@ void main() {
     testWidgets('pairing challenge collects a pairing code and retries', (tester) async {
         coordinator = await buildCoordinator(link);
         await loginAs(tester, page());
-        await tester.enterText(find.byKey(const Key('connect.code')), '123456');
-        await tester.tap(find.byKey(const Key('connect.submit')));
-        await tester.pump();
-        await tester.pump();
+        await connectAs(tester);
         link.fail('pairingRequired');
         await tester.pump();
         await tester.pump();
@@ -138,14 +168,13 @@ void main() {
         coordinator = await buildCoordinator(link);
         var recovered = 0;
         await loginAs(tester, page(onHostKeyRecovery: () => recovered++));
-        await tester.enterText(find.byKey(const Key('connect.code')), '123456');
-        await tester.tap(find.byKey(const Key('connect.submit')));
-        await tester.pump();
-        await tester.pump();
+        await connectAs(tester);
         link.fail('hostKeyChanged');
         await tester.pump();
         await tester.pump();
         expect(find.byKey(const Key('hostkey.recover')), findsOneWidget);
+        await tester.ensureVisible(find.byKey(const Key('hostkey.recover')));
+        await tester.pump();
         await tester.tap(find.byKey(const Key('hostkey.recover')));
         await tester.pump();
         expect(recovered, 1);
@@ -154,10 +183,7 @@ void main() {
     testWidgets('terminal errors are actionable and retryable', (tester) async {
         coordinator = await buildCoordinator(link);
         await loginAs(tester, page());
-        await tester.enterText(find.byKey(const Key('connect.code')), '123456');
-        await tester.tap(find.byKey(const Key('connect.submit')));
-        await tester.pump();
-        await tester.pump();
+        await connectAs(tester);
         link.fail('invalidCode');
         await tester.pump();
         await tester.pump();
@@ -172,15 +198,74 @@ void main() {
         coordinator = await buildCoordinator(link);
         SessionConnected? connected;
         await loginAs(tester, page(onConnected: (state) => connected = state));
-        await tester.enterText(find.byKey(const Key('connect.code')), '123456');
-        await tester.tap(find.byKey(const Key('connect.submit')));
-        await tester.pump();
-        await tester.pump();
+        await connectAs(tester);
         link.succeed();
         await tester.pump();
         await tester.pump();
         expect(connected, isNotNull);
         expect(connected!.info.safety, '482');
+    });
+
+    testWidgets('empty settings shows Not configured and disables connect', (tester) async {
+        coordinator = await buildCoordinator(link);
+        await loginAs(tester, page(settings: emptySettings));
+        expect(find.text('Not configured'), findsOneWidget);
+        final button = tester.widget<FilledButton>(
+            find.byKey(const Key('connect.submit')),
+        );
+        expect(button.onPressed, isNull);
+        await tester.enterText(find.byKey(const Key('connect.code')), '123456');
+        await tester.pump();
+        final enabled = tester.widget<FilledButton>(
+            find.byKey(const Key('connect.submit')),
+        );
+        expect(enabled.onPressed, isNotNull);
+    });
+
+    testWidgets('server card shows the configured endpoint host', (tester) async {
+        coordinator = await buildCoordinator(link);
+        final configured = ConnectionSettings(
+            endpoint: endpoint,
+            certSha256: 'aabb',
+            defaultCode: '654321',
+            defaultPairing: '',
+        );
+        await loginAs(tester, page(settings: configured));
+        expect(find.byKey(const Key('connect.endpoint')), findsOneWidget);
+        expect(find.text('desk.example'), findsWidgets);
+        expect(find.text('Not configured'), findsNothing);
+        final code = tester.widget<TextField>(find.byKey(const Key('connect.code')));
+        expect(code.controller?.text, '654321');
+    });
+
+    testWidgets('paste import row forwards the pasted text', (tester) async {
+        coordinator = await buildCoordinator(link);
+        final imported = <String>[];
+        await loginAs(tester, page(onImportText: (text) async => imported.add(text)));
+        await tester.ensureVisible(find.byKey(const Key('import.paste')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('import.paste')));
+        await tester.pump();
+        await tester.ensureVisible(find.byKey(const Key('import.field')));
+        await tester.pump();
+        await tester.enterText(find.byKey(const Key('import.field')), 'fusiondesk://connect?v=1');
+        await tester.ensureVisible(find.byKey(const Key('import.confirm')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('import.confirm')));
+        await tester.pump();
+        await tester.pump();
+        expect(imported, ['fusiondesk://connect?v=1']);
+    });
+
+    testWidgets('scan row invokes the scanner callback', (tester) async {
+        coordinator = await buildCoordinator(link);
+        var scans = 0;
+        await loginAs(tester, page(onScanQr: () => scans++));
+        await tester.ensureVisible(find.byKey(const Key('import.scan')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('import.scan')));
+        await tester.pump();
+        expect(scans, 1);
     });
 
     testWidgets('Simplified Chinese strings render on the connect flow', (tester) async {
@@ -190,7 +275,7 @@ void main() {
                 theme: fusionTheme(Brightness.light),
                 home: ConnectionPage(
                     strings: UiStrings(UiLocale.zh),
-                    coordinator: coordinator,
+                    coordinator: coordinator!,
                     endpoint: endpoint,
                     now: () => now,
                     onLogin: (password) async => freshSession(),
