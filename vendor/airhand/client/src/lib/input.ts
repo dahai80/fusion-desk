@@ -43,7 +43,7 @@
 //
 // 画面可能在主窗口打开的弹出窗口里（一个显示器单独一个窗口，见 popout.ts）：那里的画面另有一个 RemoteInput。
 // 指针锁定、设备像素比例都按画面所在的窗口算（element.ownerDocument），不是主窗口的。
-import type { InputEvent, MouseButton, MouseMode } from "./api";
+import type { InputEvent, MouseButton, MouseMode, TextArea } from "./api";
 import { LocalCursor } from "./cursor.ts";
 import { isPasteKey } from "./files.ts";
 import { pageFullscreen } from "./keyboard-lock.ts";
@@ -51,6 +51,11 @@ import { LocalIme } from "./local-ime.ts";
 
 /** 指针在网页里的位置 */
 type Point = Pick<MouseEvent, "clientX" | "clientY">;
+
+export type ImeUpdate =
+  | { type: "privacy"; plain: boolean; manual?: boolean }
+  | { type: "text" | "compose"; text: string }
+  | { type: "key"; code: string };
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform || navigator.userAgent);
 const CTRL_COMMAND_SWAP = new Map([
@@ -197,23 +202,33 @@ export class RemoteInput {
     this.locate = locate ?? null;
     this.doc = canvas.ownerDocument ?? (typeof document !== "undefined" ? document : null);
     if (imeLabel && canvas.ownerDocument) {
-      this.ime = new LocalIme(canvas, imeLabel, this.abort.signal, text => this.sendText(text), code => {
+      this.ime = new LocalIme(canvas, imeLabel, this.abort.signal, text => this.sendText(text, true), code => {
+        this.onIme?.({ type: "key", code });
         const physical = this.outgoingCode(code);
         this.enqueue([{ type: "key", code: physical, down: true }, { type: "key", code: physical, down: false }], true);
-      });
+      }, text => this.onIme?.({ type: "compose", text }));
     }
     this.bind();
   }
 
   get interactive() { return this._interactive; }
+  get touchKeyboard() { return this.ime?.touchScreen ?? false; }
+  get imeFocused() { return !!this.ime && this.doc?.activeElement === this.ime.field; }
   // fusion-desk: touch key-bar hooks. When modifiers are latched, a single
   // soft-keyboard character becomes a physical key combo instead of text.
   latchedMods: (() => string[]) | null = null;
   onComboChar: ((text: string) => boolean) | null = null;
+  onIme: ((change: ImeUpdate) => void) | null = null;
+  onTextTarget: ((id: number, editable: boolean, preview: boolean) => void) | null = null;
+  onTextAreas: ((id: number, areas: TextArea[]) => void) | null = null;
+  onTextFocus: ((id: number, preview: boolean) => void) | null = null;
   set interactive(v: boolean) {
     this._interactive = v;
     if (this.ime) {
-      if (!v) this.ime.reset();
+      if (!v) {
+        this.ime.reset();
+        if (this.doc?.activeElement === this.ime.field && this.ime.touchScreen) this.ime.field.blur();
+      }
       this.ime.field.readOnly = !v;
     }
     if (!v) {
@@ -319,15 +334,61 @@ export class RemoteInput {
     this.settleRemoteCursor();
     this.onReleaseAll?.();
   }
-  focus() { (this.ime?.field ?? this.canvas).focus({ preventScroll: true }); }
+  focus() {
+    if (this.ime && this.doc?.activeElement === this.ime.field) return;
+    (this.ime && !this.ime.touchScreen ? this.ime.field : this.canvas).focus({ preventScroll: true });
+  }
+
+  // Called only by the gesture arbiter. A probe is not a pointer move.
+  probeTextTarget(at: Point, id: number) {
+    if (this._interactive && this.ime) this.enqueue([{ type: "probeTextTarget", ...this.pos(at), id }], true);
+  }
+
+  probeTextAreas(id: number) {
+    if (this._interactive && this.touchKeyboard && this.connected()) this.enqueue([{ type: "probeTextAreas", id }], true);
+  }
+
+  probeTextFocus(id: number) {
+    if (this._interactive && this.imeFocused && this.connected()) this.enqueue([{ type: "probeTextFocus", id }], true);
+  }
+
+  touchMouse(at: Point, action: "tap" | "down" | "move" | "up") {
+    if (!this._interactive || !this.connected() || this.gamePaused) return false;
+    const start = action === "tap" || action === "down";
+    // Don't take over a held mouse button or resume a drag after releaseAll.
+    if (start ? this.buttons !== 0 : this.buttons !== 1) return false;
+    this.waitForPress = false;
+    this.lastPointer = { clientX: at.clientX, clientY: at.clientY };
+    const pos = this.pos(at);
+    const events: InputEvent[] = [{ type: "mouseMove", ...pos }];
+    if (start) {
+      this.ime?.position(pos.x, pos.y);
+      events.push(...this.buttonEvents(1));
+    }
+    if (action === "tap" || action === "up") events.push(...this.buttonEvents(0));
+    this.enqueue(events, action !== "move");
+    if (!this.buttons) this.settleRemoteCursor();
+    return true;
+  }
 
   /** Focus the local IME field so the system keyboard opens (touch devices). */
-  showIme() { if (this.ime && this._interactive) this.ime.field.focus({ preventScroll: true }); }
+  showIme(preview?: boolean) {
+    if (!this.ime || !this._interactive) return;
+    const { field } = this.ime;
+    // iOS can leave the textarea focused after dismissing the software
+    // keyboard. A new explicit gesture needs a real focus transition.
+    if (this.touchKeyboard && field.ownerDocument.activeElement === field) {
+      this.canvas.focus({ preventScroll: true });
+    }
+    field.focus({ preventScroll: true });
+    if (this.imeFocused) this.onIme?.({ type: "privacy", plain: preview === true, manual: preview === undefined });
+  }
 
-  sendText(text: string) {
+  sendText(text: string, local = false) {
     // fusion-desk: with latched key-bar modifiers, a single soft-keyboard
     // character becomes a physical key combo (latched Ctrl + "a" -> Ctrl+A).
     if (this.latchedMods?.().length && this.onComboChar?.(text)) return;
+    if (local) this.onIme?.({ type: "text", text });
     // 统一换行，按 Unicode 码点分块，不能把 UTF-16 代理对切成两条无效的 JSON 字符串。
     const t = text.replace(/\r\n/g, "\n").replace(/\n/g, "\r");
     let piece = "", count = 0;
@@ -513,7 +574,7 @@ export class RemoteInput {
   // ───────────────────────── 事件 ─────────────────────────
 
   /** 绝对坐标：在第几路画面上的哪里（第 0 路不写 stream） */
-  private pos(e: Point): { x: number; y: number; stream?: number } {
+  pos(e: Point): { x: number; y: number; stream?: number } {
     if (this.locate) {
       const { x, y, stream } = this.locate(e.clientX, e.clientY);
       return stream ? { x, y, stream } : { x, y };
@@ -701,12 +762,15 @@ export class RemoteInput {
         return;
       }
       e.stopPropagation();
-      if (this.ime?.handles(e)) return;
+      if (this.ime && e.target === this.ime.field && this.ime.handles(e)) return;
       // 粘贴键：不拦住浏览器，它接着触发 paste 事件（见 onPaste）；这个键放到它后面发
       const paste = this.onPaste !== null && !e.repeat && isPasteKey(e);
       if (!paste) e.preventDefault();
       const code = physicalCode(e);
       if (!code) return;
+      if (this.imeFocused && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Escape"].includes(code)) {
+        this.onIme?.({ type: "key", code });
+      }
       if (!e.repeat) this.swallowed.delete(code);
       if (!this.pressed.size) this.swapForChord = this.shouldSwapCtrlCommand?.() ?? false;
       if (paste) {

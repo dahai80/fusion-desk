@@ -14,8 +14,10 @@ relay_fingerprint = "00000000000000000000000000000000000000000000000000000000000
 # HTTPS listen address: the mesh IP or loopback, never a wildcard.
 web_listen = "127.0.0.1:8443"
 
-# Console password. Required; sessions are random and expire server-side.
-password = "change-me"
+# The web console has one local account. Set a strong initial password.
+# Changing it in Settings replaces password with an Argon2id password_hash.
+username = "admin"
+password = ""
 
 # TLS certificate and key (must already exist; nothing is self-signed).
 cert = "/etc/fusion-desk/web.crt"

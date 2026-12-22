@@ -224,6 +224,7 @@ export function SessionView({ s }: { s: RemoteSession }) {
 
   const st = s.stats;
   const live = s.state === "live";
+  const touchKeyboard = s.input.touchKeyboard && s.canCaptureKeyboard;
   const canSendCamera = !s.viewOnly && s.cameraState !== null && s.cameraState !== "unsupported";
   const canOutputScreen = api.kind === "desktop" && OS !== "mac" && !s.application;
   const videoOn = s.cameraEnabled || s.screenEnabled;
@@ -477,15 +478,28 @@ export function SessionView({ s }: { s: RemoteSession }) {
           </div>
           <AnnotationToggle s={s} screen={s.screen} />
 
-          {s.mode === "desktop" && <div className="menu-anchor">
+          {s.mode === "desktop" && <div className={touchKeyboard ? "menu-anchor touch-key-actions" : "menu-anchor"}>
+            {touchKeyboard && (
+              <button className="tb-btn icon touch-ime-launch" title={t("session.showKeyboard")}
+                aria-label={t("session.showKeyboard")}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  // Keep focus synchronous with the user's tap, even if the
+                  // host has no editable hit-test support or never responds.
+                  setMenu(null);
+                  if (s.canCaptureKeyboard) s.openKeyboard();
+                }}>
+                <IconKeyboard size={20} />
+              </button>
+            )}
             <button className="tb-btn icon" aria-expanded={menu === "keys"} title={t("session.shortcuts")}
               aria-label={t("session.shortcuts")} onClick={() => toggleMenu("keys")}>
-              <IconKeyboard size={17} />
+              {touchKeyboard ? <IconChevron size={16} /> : <IconKeyboard size={17} />}
             </button>
             {menu === "keys" && (
               <Dropdown onClose={closeMenu}>
                 {/* fusion-desk: touch devices summon the system keyboard through the local IME. */}
-                {typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches && (
+                {touchKeyboard && (
                   <button
                     className="dd-item"
                     onClick={() => {

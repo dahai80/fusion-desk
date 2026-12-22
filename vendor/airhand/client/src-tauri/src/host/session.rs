@@ -1173,6 +1173,32 @@ impl Platform for Desktop {
             // 晚到太久的输入已经换成了"释放所有按键"。交给注入线程就返回：在这里等它注入完的话，
             // 这期间 Pong、画面的确认、本机用户的断开都处理不了（见 input::thread）
             Request::Input(mut events) => {
+                // Fusion: consume probes before the injector. They are read-only and
+                // must never produce cursor motion, including during a pinch.
+                #[cfg(target_os = "macos")]
+                if !self.view_only && self.extension.is_none() && self.missing == (false, false) {
+                    let shown = || self.view.iter().filter_map(|view| {
+                        self.displays.get(view.display as usize).map(|d| d.index)
+                    }).collect();
+                    if let Some(InputEvent::ProbeTextTarget { id, x, y, stream }) =
+                        events.iter().rev().find(|e| matches!(e, InputEvent::ProbeTextTarget { .. }))
+                        && let Some(view) = self.view.get(*stream as usize)
+                        && let Some(display) = self.displays.get(view.display as usize)
+                    {
+                        crate::text_target::probe(self.out.clone(), *id, display.index, *x, *y);
+                    }
+                    if let Some(InputEvent::ProbeTextFocus { id }) =
+                        events.iter().rev().find(|e| matches!(e, InputEvent::ProbeTextFocus { .. }))
+                    {
+                        crate::text_target::focus(self.out.clone(), *id, shown());
+                    }
+                    if let Some(InputEvent::ProbeTextAreas { id }) =
+                        events.iter().rev().find(|e| matches!(e, InputEvent::ProbeTextAreas { .. }))
+                    {
+                        crate::text_target::areas(self.out.clone(), *id, shown());
+                    }
+                }
+                events.retain(|e| !e.is_text_probe());
                 // 手柄不经过注入线程（那里可能正慢慢地输入一长段文字），直接交给虚拟手柄；"释放所有按键"两边都要
                 if gamepad::involves_gamepads(&events) {
                     self.gamepads.handle(&events);

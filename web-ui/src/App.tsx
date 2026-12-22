@@ -1,9 +1,10 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { ConfirmDialog } from "@vendor/components/ConfirmDialog.tsx";
 import { HomeView } from "@vendor/components/HomeView.tsx";
 import { SessionView } from "@vendor/components/SessionView.tsx";
 import { TouchGestures } from "./components/TouchGestures.tsx";
 import { KeyBar } from "./components/KeyBar.tsx";
+import { AccountPanel } from "./components/AccountPanel.tsx";
 import { SettingsView } from "@vendor/components/SettingsView.tsx";
 import { TitleBar } from "@vendor/components/TitleBar.tsx";
 import { WallpaperProvider } from "@vendor/components/Wallpaper.tsx";
@@ -31,6 +32,33 @@ export function App() {
 function Main() {
     const view = useStore((s) => s.view);
     const sessions = useStore((s) => s.sessions);
+    const leaving = useRef(false);
+    const signOut = useCallback((changed = false) => {
+        if (leaving.current) return;
+        leaving.current = true;
+        window.location.replace(changed ? "/login?changed" : "/login");
+    }, []);
+
+    useEffect(() => {
+        if (import.meta.env.DEV || api.kind !== "web") return;
+        // A revoked or expired socket cannot reconnect. Distinguish that
+        // from a network outage before sending the user to the login page.
+        const check = () => {
+            if (leaving.current) return;
+            void fetch("/account").then((r) => {
+                if (r.status === 401) signOut();
+            }).catch(() => {});
+        };
+        const restored = (event: PageTransitionEvent) => { if (event.persisted) check(); };
+        window.addEventListener("pageshow", restored);
+        const stop = api.onServerStatus((s) => {
+            if (s.state === "disconnected" && s.reason.kind === "consoleLost") check();
+        });
+        return () => {
+            stop();
+            window.removeEventListener("pageshow", restored);
+        };
+    }, [signOut]);
 
     useEffect(() => {
         const unVisibility = watchVisibility(document, store.setConsoleHidden, api.frame?.visibilityWindow());
@@ -51,7 +79,7 @@ function Main() {
         void supportedWebDecoders().then(store.setWebDecoders);
         // Web: closing or reloading the tab drops every session; ask first.
         const confirmLeave = (e: BeforeUnloadEvent) => {
-            if (api.kind === "web" && store.get().sessions.length > 0) e.preventDefault();
+            if (!leaving.current && api.kind === "web" && store.get().sessions.length > 0) e.preventDefault();
         };
         window.addEventListener("beforeunload", confirmLeave);
         return () => {
@@ -75,7 +103,7 @@ function Main() {
                 <TitleBar />
                 <main className="main">
                     {view === "settings" ? (
-                        <SettingsView />
+                        <SettingsView account={import.meta.env.PROD && <AccountPanel onSignedOut={signOut} />} />
                     ) : active ? (
                         <>
                             <TouchGestures key={active.id} s={active}>

@@ -147,8 +147,22 @@ auto-restarts after a crash; `FusionDeskRelay`/`FusionDeskWeb` restart).
    [docs/certificate-enrollment.md](docs/certificate-enrollment.md).
 
 4. **Connect.** Open `https://<host-mesh-ip>:<web-port>` in Chrome on
-   your phone or another computer, log in with the web password, enter
+   your phone or another computer, sign in with the username from
+   `web.toml` (default `admin`) and the web password, enter
    the host's 6-digit control code, and pick a quality preset.
+
+## Web account
+
+The sign-in form works with the browser's password manager. Remembering
+this device is on by default. It keeps the session for up to seven days
+and prefills the username for 30 days. Clear the checkbox on a shared
+device. Signing out clears both cookies. The web service keeps sessions
+in memory, so restarting it requires another sign-in.
+
+In **Settings → General → Web account**, choose **Change password**,
+enter the current password and confirm a different one (15–128 characters).
+Saving signs out every browser immediately and leaves the host pairing
+code alone. See [recovery and upgrades](docs/operations.md#web-account).
 
 ## Daily use
 
@@ -156,6 +170,17 @@ auto-restarts after a crash; `FusionDeskRelay`/`FusionDeskWeb` restart).
   run without touching the session.
 - **Intervene**: pick *Remote desktop* for full keyboard/mouse; the
   session rides the mesh, so it works from anywhere your tailnet reaches.
+- **Touch** — Tap to click. Slide one finger to pan a zoomed view, or
+  hold until the ring appears (400 ms) and move to drag with the left
+  mouse button. Pinch to zoom. Double-tap a zoomed view to fit it again.
+- **Typing** — Tap an editable field on a Mac with Accessibility access.
+  The touch client requests the keyboard on release using a recent field
+  map or a live hit test. If the browser blocks a late request or an
+  app hides its controls, use the keyboard button in the toolbar.
+- **Input preview** — The line above the shortcut keys shows recent local
+  input. Underlined text is still being composed. It is sent only when
+  confirmed. Passwords and unconfirmed fields are masked. The line clears
+  when focus leaves the keyboard. It cannot show existing remote text.
 - **Quality**: *Balanced* (1080p·30fps·4 Mbps) suits supervision; *HD* or
   *Original* when you need to read small text; *Data saver* over weak
   links.
@@ -175,9 +200,9 @@ the previous release under `~/.fusion-desk/versions/` for rollback.
 
 ## Security posture
 
-- Mandatory password auth; random in-memory sessions (30 min idle /
-  12 h absolute), logout, CSRF-guarded, delayed wrong-password
-  attempts, constant-time comparison.
+- Mandatory HTTPS sign-in and random, revocable sessions. Without
+  remembering the device, sessions expire after 30 minutes idle or
+  12 hours total. Account changes require a matching HTTPS Origin.
 - Relay fingerprint pinning enforced; TOFU refused. Wildcard listens
   refused. Missing certificates refused. Fail closed everywhere.
 - Loopback-only relay; external access only over the private mesh. No

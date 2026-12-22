@@ -23,19 +23,18 @@
    - **Windows**: double-click → Install Certificate → Current User →
      Trusted Root Certification Authorities.
 3. Open `https://<host-mesh-ip>:<web-port>` in Chrome and log in with
-   the console password. The session cookie is HttpOnly, Secure,
-   SameSite=Strict, expires server-side (30 min idle / 12 h absolute).
+   the console username and password. The HttpOnly, Secure, SameSite=Strict
+   cookie expires within seven days. On shared devices uncheck the
+   remember option (30 minutes idle or 12 hours total) and sign out.
 
-Never import the relay state dir, the web TLS key, or the console
-password onto a controller — only the public console certificate
-travels.
+Only the public console certificate needs to travel for enrollment.
+Keep the relay state directory and the web TLS key on the host.
 
 ## Revocation
 
-- Remove a controller's access by changing the console password
-  (restart the web service afterwards; all sessions are in memory and
-  die with the process) and, if the device is compromised, by issuing
-  a new console certificate and re-enrolling the remaining devices.
+- Change the password in **Settings → General → Web account** to close
+  every active web session, including WebSockets. This takes effect
+  immediately. See [operations](operations.md#web-account) for recovery.
 - Pairing codes for controllers are created and revoked on the host
   console (fusion-desk host settings); revocation requires
   authenticated confirmation in the UI.

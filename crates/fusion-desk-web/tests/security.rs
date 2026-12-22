@@ -79,6 +79,7 @@ async fn logout_with_foreign_origin_is_rejected() {
     let req = Request::builder()
         .method("POST")
         .uri("/logout")
+        .extension(Conn { tls: true })
         .header(COOKIE, pair)
         .header(ORIGIN, "https://evil.example")
         .header("host", "mesh-node")
@@ -93,6 +94,7 @@ async fn logout_with_foreign_origin_is_rejected() {
     // And the session must survive: only a same-origin logout kills it.
     let req = Request::builder()
         .uri("/")
+        .extension(Conn { tls: true })
         .header(COOKIE, pair)
         .body(Body::empty())
         .unwrap();
@@ -112,6 +114,7 @@ async fn logout_from_same_origin_succeeds() {
     let req = Request::builder()
         .method("POST")
         .uri("/logout")
+        .extension(Conn { tls: true })
         .header(COOKIE, pair)
         .header(ORIGIN, "https://mesh-node")
         .header("host", "mesh-node")
@@ -128,6 +131,7 @@ async fn logout_from_same_origin_succeeds() {
     );
     let req = Request::builder()
         .uri("/")
+        .extension(Conn { tls: true })
         .header(COOKIE, pair)
         .body(Body::empty())
         .unwrap();
@@ -135,11 +139,12 @@ async fn logout_from_same_origin_succeeds() {
     assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 }
 
+// Native bearer sessions use the SHA-256-keyed store and must authenticate
+// both the SPA and the WebSocket upgrade, without minting a browser cookie.
 // The vendored /ws handler rejects a foreign Origin with 403 before any
 // upgrade; that path needs a real hyper upgrade (OnUpgrade extension),
-// which tower::oneshot cannot supply. The same-origin rule is pinned
-// here at the function level instead: it is byte-for-byte the logic the
-// vendored WebSocket handler (and our logout guard) rely on.
+// which tower::oneshot cannot supply, so the same-origin rule is pinned at
+// the function level below.
 #[tokio::test]
 async fn native_bearer_and_browser_cookie_share_hsts_but_not_sessions() {
     let router = router();
@@ -222,6 +227,7 @@ async fn native_logout_rejects_foreign_origin_and_leaves_session_valid() {
     assert_eq!(response.status(), StatusCode::OK);
 }
 
+// Account actions require the original HTTPS Origin even from non-browser clients.
 #[test]
 fn same_origin_rejects_foreign_and_accepts_same() {
     use axum::http::HeaderMap;
@@ -250,10 +256,7 @@ fn same_origin_rejects_foreign_and_accepts_same() {
 
     let mut headers = HeaderMap::new();
     headers.insert("host", "mesh-node".parse().unwrap());
-    assert!(
-        same_origin(&headers),
-        "non-browser request (no Origin) passes"
-    );
+    assert!(!same_origin(&headers), "account actions require an Origin");
 
     let mut headers = HeaderMap::new();
     headers.insert(ORIGIN, "not-a-valid-origin".parse().unwrap());
