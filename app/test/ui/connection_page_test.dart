@@ -205,7 +205,7 @@ void main() {
         final dark = fusionTheme(Brightness.dark);
         final light = fusionTheme(Brightness.light);
         expect(dark.colorScheme.brightness, Brightness.dark);
-        expect(dark.scaffoldBackgroundColor, const Color(0xFF0F172A));
+        expect(dark.scaffoldBackgroundColor, const Color(0xFF000000));
         expect(dark.scaffoldBackgroundColor, isNot(light.scaffoldBackgroundColor));
     });
 }
