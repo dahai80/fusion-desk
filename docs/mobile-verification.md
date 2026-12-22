@@ -77,12 +77,25 @@ product).
   Android JVM unit tests (`AnnexBParserTest` 11/11), and a debug APK build.
   The script prints `UNSIGNED DEVELOPMENT BUILD (not release evidence)` for
   unsigned output; release signing requires externally supplied keystores.
-- Physical-device acceptance has NOT run: no Android device was attached to
-  the development machine for tasks 10-11. `connectedDebugAndroidTest` and
-  `app/integration_test/android_device_test.dart` (secure storage,
-  FLAG_SECURE toggling, hardware decoder identity, device gateway slice)
-  are written and must pass on the selected physical models before any
-  Android release flag is enabled.
+- Physical-device evidence (2026-12-22, Huawei ALT-AL10, Android 12, real
+  hardware): `connectedDebugAndroidTest` green (hardware H264Decoder init
+  and encoded-bitstream consumption), and
+  `app/integration_test/android_device_test.dart` 4/4 (Keystore round-trip,
+  FLAG_SECURE obscuring, video bridge hardware identity, gateway slice:
+  login, pairing connect, reconnect, logout against the live
+  web+relay+host stack over the mesh). The gateway slice used a temporary
+  web instance built from this branch on 100.64.0.2:18443 because the
+  deployed web binary predates the native login route.
+- Device inputs reach the on-device tests through `--dart-define`
+  (`FUSION_DESK_TEST_{ENDPOINT,PASSWORD,CERT_SHA256,CODE,PAIRING}`);
+  host environment variables never propagate to the instrumentation
+  process.
+- Remaining Android manual scenarios (lock/sleep, process death, CA
+  rotation, Wi-Fi/cellular transitions, packet delay/loss injection) were
+  not executed; they stay manual steps for the full physical run.
+- Known gap: the production host currently encodes HEVC; the native
+  controller decodes H264 only, so a connected native session shows no
+  picture until HEVC decoding lands (owner-approved approach).
 - Scenarios that Android automation cannot drive (mesh reachability over
   WireGuard vs private DERP, lock/sleep, process death, CA rotation,
   Wi-Fi/cellular transitions, packet delay/loss injection) are recorded as
