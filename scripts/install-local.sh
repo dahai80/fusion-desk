@@ -44,6 +44,9 @@ fi
 cp "$SRC/bin/"* "$FUSION_DESK_HOME/bin/"
 cp -R "$SRC/share/web" "$SRC/share/config" "$SRC/share/launchd" "$SRC/share/VERSION" "$FUSION_DESK_HOME/share/"
 chmod +x "$FUSION_DESK_HOME/bin/"*.sh
+if [ -f "$FUSION_DESK_HOME/bin/fusion-desk-qr.sh" ]; then
+    ln -sf "fusion-desk-qr.sh" "$FUSION_DESK_HOME/bin/fusion-desk-qr"
+fi
 
 # Render launchd plists with this install's paths and labels.
 for tpl in "$FUSION_DESK_HOME/share/launchd/"*.plist; do

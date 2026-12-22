@@ -30,6 +30,16 @@
 
 正在为 Android 与 iOS 构建共享 Flutter 控制端（原生硬件视频解码）；鸿蒙在可行性门禁处被阻塞。浏览器控制台仍是生产路径。原生应用尚未达到生产可用——真机验收、签名发布与 72 小时浸泡仍是未完成门槛。详见 `docs/mobile-controller.md` 与 `docs/verification/native-release-gate.md`。
 
+### 首次安装一键导入（二维码）
+
+Mac 上安装并运行 fusion-desk 后，生成一键导入链接与二维码：
+
+```bash
+~/.fusion-desk/bin/fusion-desk-qr
+```
+
+该脚本读取当前网关地址、主机会话码与 Web TLS 证书，输出 `fusiondesk://connect` 链接和终端二维码（需先 `brew install qrencode`；未安装时仍输出链接供手动粘贴）。在 Flutter 应用中点击"扫码导入"，对准终端扫码，然后输入访问密码。密码绝不编入二维码或链接——只有地址、会话码和证书指纹参与传输。也可在"设置"页手动编辑网关地址、证书 SHA-256、默认会话码与配对码。
+
 ## 安装
 
 ### 方式一 — macOS 安装包（推荐）

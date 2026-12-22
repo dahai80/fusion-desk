@@ -22,7 +22,7 @@ cp web-ui/dist/index.html "$ROOT/share/web/"
 cp -R web-ui/dist/assets "$ROOT/share/web/assets"
 cp config/*.example.toml crates/fusion-desk-web/config/*.example.toml "$ROOT/share/config/"
 cp packaging/launchd/*.plist "$ROOT/share/launchd/"
-cp start.sh scripts/install-local.sh "$ROOT/bin/"
+cp start.sh scripts/install-local.sh scripts/fusion-desk-qr.sh "$ROOT/bin/"
 chmod +x "$ROOT/bin/"*.sh
 
 echo "fusion-desk $VERSION ($REV)" > "$ROOT/share/VERSION"

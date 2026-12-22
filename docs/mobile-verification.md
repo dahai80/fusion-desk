@@ -133,6 +133,36 @@ product).
 - iOS release availability remains off. Task 17 owns thresholds, signed
   releases, the 72-hour real-training soak, and owner cutover.
 
+## iOS-style GUI revision (2026-12-22)
+
+The Flutter controller gained an iOS-style UI: light/dark token palettes,
+grouped-card Connection, Settings, Session, Diagnostics, and QR Scanner
+screens, a persisted configuration page (gateway endpoint, certificate
+SHA-256, default session and pairing codes), and one-tap first-install
+import via `fusiondesk://connect` QR or pasted link. Session chrome
+auto-hides after 3 s idle and toggles on tap; keyboard/fullscreen glass
+buttons and a stats micro-pill float over the video. A macOS helper
+`fusion-desk-qr` (installed as `~/.fusion-desk/bin/fusion-desk-qr`) reads
+the live `web.toml` and host runtime config and prints the import link and
+an ANSI QR code (via `qrencode` when installed, link-only otherwise). The
+access password is never encoded in the link or QR; the controller prompts
+for it after import. TLS pinning and the login endpoint are now driven by
+the stored settings, with the `FUSION_DESK_CERT_SHA256` define as fallback.
+
+Verification at this revision:
+
+- `flutter analyze`: no issues.
+- `flutter test`: 260/260 passed (new settings, scanner, session chrome,
+  diagnostics, import payload, connection import tests).
+- `bash tests/fusion_desk_qr.sh`: pass (fixture-based link/fingerprint
+  contract plus missing-file error path).
+- `bash scripts/check-source-boundary.sh`: pass.
+- Live `~/.fusion-desk` run of `fusion-desk-qr` prints the link and QR;
+  session code matches `state/host/config.toml`.
+
+Physical-device, signed-release, HarmonyOS, and 72-hour soak gates remain
+open; this revision does not change the release availability flags.
+
 ## Known behavior notes
 
 - The host pins its clipboard sequence at session start and does not report
