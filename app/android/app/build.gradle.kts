@@ -68,7 +68,9 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
-    androidTestImplementation("androidx.test:runner:1.6.2")
+    // Flutter's debug classpath pins androidx.test:runner to 1.3.0 via
+    // consistent resolution; a newer androidTest runner cannot resolve.
+    androidTestImplementation("androidx.test:runner:1.3.0")
 }
 
 flutter {

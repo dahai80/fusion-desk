@@ -76,10 +76,28 @@ void main() {
     // mesh reachability, lock/sleep, process-death, CA rotation, and
     // Wi-Fi/cellular transition scenarios below stay manual because Android
     // automation cannot drive the VPN or the device's power states.
-    final endpointStr = Platform.environment['FUSION_DESK_TEST_ENDPOINT'];
-    final password = Platform.environment['FUSION_DESK_TEST_PASSWORD'];
-    final certSha = Platform.environment['FUSION_DESK_TEST_CERT_SHA256'];
-    final code = Platform.environment['FUSION_DESK_TEST_CODE'];
+    // Inputs reach the on-device process through --dart-define; host
+    // environment variables never propagate to the instrumentation process.
+    const endpointDefine = String.fromEnvironment('FUSION_DESK_TEST_ENDPOINT');
+    const passwordDefine = String.fromEnvironment('FUSION_DESK_TEST_PASSWORD');
+    const certShaDefine = String.fromEnvironment('FUSION_DESK_TEST_CERT_SHA256');
+    const codeDefine = String.fromEnvironment('FUSION_DESK_TEST_CODE');
+    final endpointStr = endpointDefine.isNotEmpty
+        ? endpointDefine
+        : Platform.environment['FUSION_DESK_TEST_ENDPOINT'];
+    final password = passwordDefine.isNotEmpty
+        ? passwordDefine
+        : Platform.environment['FUSION_DESK_TEST_PASSWORD'];
+    final certSha = certShaDefine.isNotEmpty
+        ? certShaDefine
+        : Platform.environment['FUSION_DESK_TEST_CERT_SHA256'];
+    final code = codeDefine.isNotEmpty
+        ? codeDefine
+        : Platform.environment['FUSION_DESK_TEST_CODE'];
+    const pairingDefine = String.fromEnvironment('FUSION_DESK_TEST_PAIRING');
+    final pairing = pairingDefine.isNotEmpty
+        ? pairingDefine
+        : Platform.environment['FUSION_DESK_TEST_PAIRING'];
     final gatewayConfigured = [
         endpointStr,
         password,
@@ -119,7 +137,7 @@ void main() {
         final states = <SessionViewState>[];
         final sub = coordinator.states.listen(states.add);
 
-        await coordinator.connect(code!);
+        await coordinator.connect(code!, pairing: pairing);
         final connected = await _waitForState<SessionConnected>(
             states,
             const Duration(seconds: 20),
@@ -127,7 +145,7 @@ void main() {
         expect(connected, isNotNull, reason: 'device must reach the gateway over the mesh');
         await coordinator.disconnect();
 
-        await coordinator.connect(code);
+        await coordinator.connect(code, pairing: pairing);
         expect(
             await _waitForState<SessionConnected>(states, const Duration(seconds: 20)),
             isNotNull,

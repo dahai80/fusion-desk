@@ -24,11 +24,19 @@ import org.junit.runner.RunWith
 class H264DecoderInstrumentedTest {
     private fun encodeFrames(width: Int, height: Int, frames: Int): List<ByteArray> {
         val encoder = MediaCodec.createEncoderByType("video/avc")
+        // Some devices reject YUV420Flexible for byte-input encoding; pick a
+        // byte-buffer color format the encoder actually supports.
+        val colorFormats = encoder.codecInfo
+            .getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            .colorFormats
+        val colorFormat = colorFormats.firstOrNull {
+            it == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible ||
+                it == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar ||
+                it == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar
+        } ?: colorFormats.first()
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
-            setInteger(
-                MediaFormat.KEY_COLOR_FORMAT,
-                MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible,
-            )
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, colorFormat)
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, width * height * 2)
             setInteger(MediaFormat.KEY_BIT_RATE, 1_500_000)
             setInteger(MediaFormat.KEY_FRAME_RATE, 30)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
@@ -60,11 +68,13 @@ class H264DecoderInstrumentedTest {
                 val outIndex = encoder.dequeueOutputBuffer(info, 10_000)
                 if (outIndex >= 0) {
                     if (info.size > 0) {
-                        output.add(encoder.getOutputBuffer(outIndex)!!
-                            .duplicate().apply { limit(info.offset + info.size) }
-                            .position(info.offset).let { buf ->
-                                ByteArray(info.size).also { buf.get(it) }
-                            })
+                        val buffer = encoder.getOutputBuffer(outIndex)!!
+                            .duplicate()
+                        buffer.limit(info.offset + info.size)
+                        buffer.position(info.offset)
+                        val bytes = ByteArray(info.size)
+                        buffer.get(bytes)
+                        output.add(bytes)
                     }
                     encoder.releaseOutputBuffer(outIndex, false)
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
@@ -95,10 +105,11 @@ class H264DecoderInstrumentedTest {
 
     @Test
     fun decoderConsumesEncodedBitstream() {
-        val encoded = encodeFrames(width = 64, height = 64, frames = 5)
+        // 320x240 is the smallest resolution hardware encoders accept broadly.
+        val encoded = encodeFrames(width = 320, height = 240, frames = 5)
         val decoder = H264Decoder(InstrumentationRegistry.getInstrumentation().targetContext)
         try {
-            val status = decoder.start(H264Decoder.Config(width = 64, height = 64))
+            val status = decoder.start(H264Decoder.Config(width = 320, height = 240))
             assertTrue(status.hardware)
             val decoded = encoded.count { decoder.submit(it) }
             assertTrue("no frame decoded from the encoder bitstream", decoded > 0)
