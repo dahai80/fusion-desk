@@ -20,6 +20,7 @@ class MainActivity : FlutterActivity() {
         lifecyclePlugin = LifecyclePlugin().also { plugin ->
             MethodChannel(messenger, LifecyclePlugin.channelName)
                 .setMethodCallHandler(plugin)
+            plugin.attach(this)
         }
         VideoPlugin.registerWith(flutterEngine, this)
     }

@@ -129,6 +129,11 @@ final class InputController {
         _mapper.layout(viewWidth: viewSize.width, viewHeight: viewSize.height);
     }
 
+    /// Updates the remote video size the coordinate mapper maps into.
+    void updateVideoSize(double width, double height) {
+        _mapper.updateVideoSize(width, height);
+    }
+
     void applyViewportTransform(double scaleDelta, Offset panDelta) {
         // Pan/zoom state lives in the video widget; the mapper only stores
         // explicit layout values. Kept as a hook for the widget layer.

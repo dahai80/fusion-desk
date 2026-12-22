@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.util.Log
+import java.nio.BufferOverflowException
 
 /**
  * One Annex-B NAL unit. [startCodeLength] records whether the producer used
@@ -263,6 +264,9 @@ class H264Decoder(private val context: Context) {
             }
         } catch (error: IllegalStateException) {
             Log.w(tag, "decoder rejected input while active")
+            false
+        } catch (error: BufferOverflowException) {
+            Log.w(tag, "decoder input buffer too small for submitted frame")
             false
         }
     }

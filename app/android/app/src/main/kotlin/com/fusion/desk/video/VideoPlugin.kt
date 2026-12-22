@@ -16,6 +16,7 @@ class VideoPlugin private constructor(
     private val texture: VideoTexture,
     private val decoder: H264Decoder,
 ) : MethodChannel.MethodCallHandler {
+    private val parser = AnnexBParser()
     companion object {
         const val channelName = "fusion.desk/video"
         private const val tag = "VideoPlugin"
@@ -43,8 +44,9 @@ class VideoPlugin private constructor(
                         result.error("video", "decoder start requires width and height", null)
                         return
                     }
-                    val status = decoder.start(H264Decoder.Config(width = width, height = height))
+                    val status = decoder.start(H264Decoder.Config(width = width, height = height), texture.surfaceOrNull)
                     texture.setDefaultBufferSize(width, height)
+                    parser.reset()
                     // Software fallback is never configured; the decoder throws
                     // before reaching this point when no hardware codec exists.
                     result.success(mapOf("hardware" to status.hardware, "decoderName" to status.decoderName))
@@ -55,13 +57,28 @@ class VideoPlugin private constructor(
                         result.error("video", "decode requires frame bytes", null)
                         return
                     }
-                    val accepted = decoder.submit(bytes)
-                    decoder.drain()
-                    result.success(accepted)
+                    var accepted = false
+                    for (unit in parser.feed(bytes)) {
+                        if (decoder.submit(accessUnitBytes(unit))) accepted = true
+                    }
+                    val format = decoder.drain()
+                    if (format != null) {
+                        texture.setDefaultBufferSize(format.first, format.second)
+                        result.success(
+                            mapOf(
+                                "accepted" to accepted,
+                                "width" to format.first,
+                                "height" to format.second,
+                            ),
+                        )
+                    } else {
+                        result.success(accepted)
+                    }
                 }
                 "destroyTexture" -> result.success(null)
                 "dispose" -> {
                     decoder.dispose()
+                    parser.reset()
                     texture.release()
                     result.success(null)
                 }
@@ -71,5 +88,18 @@ class VideoPlugin private constructor(
             Log.w(tag, "video bridge call failed method=" + call.method)
             result.error("video", "decoder operation failed", null)
         }
+    }
+
+    /** Re-emits one access unit byte-for-byte from its NAL units. */
+    private fun accessUnitBytes(unit: AccessUnit): ByteArray {
+        var size = 0
+        for (nal in unit.nals) size += nal.data.size
+        val out = ByteArray(size)
+        var offset = 0
+        for (nal in unit.nals) {
+            nal.data.copyInto(out, offset)
+            offset += nal.data.size
+        }
+        return out
     }
 }

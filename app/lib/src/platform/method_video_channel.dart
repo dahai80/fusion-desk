@@ -10,10 +10,14 @@ import 'video_channel.dart';
 /// A platform decode error reports false (the controller's failure path)
 /// instead of throwing, so one bad frame never tears down the stream.
 final class MethodVideoChannel implements VideoChannel {
-    MethodVideoChannel([MethodChannel? channel])
+    MethodVideoChannel({MethodChannel? channel, this.onFormatChange})
         : _channel = channel ?? const MethodChannel('fusion.desk/video');
 
     final MethodChannel _channel;
+
+    /// Invoked when the decoder reports an output format change; the size is
+    /// the new remote video resolution.
+    void Function(Size size)? onFormatChange;
 
     @override
     Future<int?> createTexture() async {
@@ -36,11 +40,19 @@ final class MethodVideoChannel implements VideoChannel {
     @override
     Future<bool> decode(VideoFrame frame) async {
         try {
-            return await _channel.invokeMethod<bool>('decode', <String, Object?>{
+            final report = await _channel.invokeMethod<Object?>('decode', <String, Object?>{
                 'bytes': frame.bytes,
                 'keyframe': frame.keyframe,
-            }) ??
-                false;
+            });
+            if (report is Map) {
+                final width = report['width'];
+                final height = report['height'];
+                if (width is int && height is int) {
+                    onFormatChange?.call(Size(width.toDouble(), height.toDouble()));
+                }
+                return report['accepted'] == true;
+            }
+            return report == true;
         } on PlatformException {
             return false;
         }

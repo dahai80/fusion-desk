@@ -68,7 +68,7 @@ void main() {
 
         setUp(() {
             calls.clear();
-            channel = MethodVideoChannel(const MethodChannel('fusion.desk/video'));
+            channel = MethodVideoChannel(channel: const MethodChannel('fusion.desk/video'));
             TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
                 .setMockMethodCallHandler(const MethodChannel('fusion.desk/video'), (call) async {
                 calls.add(call);
@@ -120,6 +120,27 @@ void main() {
             ));
             expect(ok, isTrue);
             expect(rejected, isFalse);
+        });
+
+        test('a decoder format change report fires onFormatChange', () async {
+            Size? reported;
+            final channel = MethodVideoChannel(
+                channel: const MethodChannel('fusion.desk/video'),
+                onFormatChange: (size) => reported = size,
+            );
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+                .setMockMethodCallHandler(const MethodChannel('fusion.desk/video'), (call) async {
+                return <String, Object>{'accepted': true, 'width': 2560, 'height': 1440};
+            });
+            final ok = await channel.decode(VideoFrame(
+                sequence: 1,
+                captureUs: 1,
+                keyframe: true,
+                bytes: Uint8List.fromList(List<int>.filled(8, 1)),
+                stream: 0,
+            ));
+            expect(ok, isTrue);
+            expect(reported, const Size(2560, 1440));
         });
 
         test('a platform decode error reports false instead of throwing', () async {

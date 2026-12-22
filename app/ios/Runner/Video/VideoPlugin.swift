@@ -98,6 +98,14 @@ final class VideoPlugin: NSObject {
                 self.decoder.submit(unit)
             }
             self.decoder.drain()
+            // A decode malfunction marks the decoder terminal; the error makes
+            // the failure visible to Dart instead of a silent false stream.
+            if self.decoder.isTerminalFailure {
+                DispatchQueue.main.async {
+                    result(FlutterError(code: "video", message: "VideoToolbox decoder failed terminally", details: nil))
+                }
+                return
+            }
             DispatchQueue.main.async {
                 result(!units.isEmpty)
             }

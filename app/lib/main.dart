@@ -58,7 +58,11 @@ final class _FusionDeskControllerState extends State<FusionDeskController> {
         ime: _ime,
     );
     late final NativeVideoController _video = NativeVideoController(
-        channel: MethodVideoChannel(),
+        channel: MethodVideoChannel(
+            onFormatChange: (size) {
+                _input.updateVideoSize(size.width, size.height);
+            },
+        ),
         onDiagnostic: (message) {
             debugPrint('video: $message');
         },
