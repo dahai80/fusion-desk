@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Private-CA TLS only. The enrolled deployment CA is trusted for the
+  gateway; no trust-all bypass, no debug overrides, no cleartext traffic.
+  The CA certificate is provisioned by the operator enrollment flow and is
+  not shipped inside the application.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

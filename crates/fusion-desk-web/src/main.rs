@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use airhand_link::LinkConfig;
 use anyhow::{Context, Result};
 use axum::middleware;
-use airhand_link::LinkConfig;
 
 use fusion_desk_web::{auth, config::Config, http, identity, security, tls};
 
@@ -68,7 +68,8 @@ async fn run(config_path: PathBuf) -> Result<()> {
         "the relay fingerprint is not pinned: refusing to start (TOFU trust is not accepted)"
     );
 
-    let tls = tls::load_or_generate(&cfg.cert, &cfg.key, &[]).context("can't load the TLS certificate")?;
+    let tls = tls::load_or_generate(&cfg.cert, &cfg.key, &[])
+        .context("can't load the TLS certificate")?;
     let identity = identity::load(Some(&cfg.identity));
 
     let app = Arc::new(http::App {
@@ -98,9 +99,8 @@ async fn run(config_path: PathBuf) -> Result<()> {
 
 #[cfg(unix)]
 async fn shutdown_signal() {
-    let mut term =
-        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("can't install the SIGTERM handler");
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .expect("can't install the SIGTERM handler");
     tokio::select! {
         _ = tokio::signal::ctrl_c() => {},
         _ = term.recv() => {},

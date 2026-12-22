@@ -39,6 +39,7 @@ impl Config {
             .with_context(|| format!("can't parse the web config {}", path.display()))
     }
 
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(raw: &str) -> Result<Config> {
         // TOML parser diagnostics can include a line containing a secret.
         let cfg: Config = toml::from_str(raw).map_err(|_| anyhow::anyhow!("invalid web config"))?;

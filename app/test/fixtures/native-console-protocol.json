@@ -1,0 +1,67 @@
+{
+  "fixtureVersion": 1,
+  "minimumMediaHeaderBytes": 24,
+  "codecs": {
+    "h264": 0,
+    "h265": 1,
+    "av1": 2
+  },
+  "connect": {
+    "audio": false,
+    "settings": {
+      "codec": "h264"
+    }
+  },
+  "keyframeIntervalMilliseconds": 500,
+  "videoPackets": [
+    {
+      "stream": 0,
+      "codec": "h264",
+      "headerBytes": 24,
+      "expectedAck": true,
+      "hex": "01000018ffffffff800738040000000040420f0000000000deadbeef"
+    },
+    {
+      "stream": 0,
+      "codec": "h264",
+      "headerBytes": 28,
+      "expectedAck": true,
+      "hex": "0100001cfeffffff800738040000000041420f000000000001020304deadbeef"
+    }
+  ],
+  "malformedHeaderLengths": [
+    {
+      "description": "Fewer than the minimum 24-byte media header",
+      "hex": "01000017"
+    },
+    {
+      "description": "Declared header length is smaller than the minimum",
+      "hex": "01000017ffffffff800738040000000040420f0000000000"
+    },
+    {
+      "description": "Declared extended header extends beyond the packet",
+      "hex": "01000017ffffffff800738040000000040420f0000000000"
+    }
+  ],
+  "unknownCodec": {
+    "codec": 255,
+    "expectedVideoHeader": null,
+    "expectedAck": true,
+    "hex": "0100ff1809000000800738040000000040420f0000000000deadbeef"
+  },
+  "preSidVideo": {
+    "channel": 7,
+    "stream": 0,
+    "sessionId": 305419896,
+    "beforeSessionId": "recordLatestOnly",
+    "afterSessionId": "flushLatest",
+    "hex": "010000182a000000800738040000000040420f0000000000deadbeef"
+  },
+  "ack": {
+    "kind": 1,
+    "sid": 305419896,
+    "sequence": 4294967295,
+    "stream": 0,
+    "hex": "0178563412ffffffff00"
+  }
+}

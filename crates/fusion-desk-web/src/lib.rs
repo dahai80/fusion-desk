@@ -10,13 +10,21 @@ mod credentials;
 mod login;
 pub mod security;
 
+#[rustfmt::skip]
 #[path = "../../../vendor/airhand/web/src/console.rs"]
 pub mod console;
+#[rustfmt::skip]
 #[path = "../../../vendor/airhand/web/src/http.rs"]
 pub mod http;
+#[rustfmt::skip]
 #[path = "../../../vendor/airhand/web/src/identity.rs"]
 pub mod identity;
+// Vendored tree is byte-pinned; the deprecated rustls provider choice is
+// silenced at the mount site rather than by editing upstream sources.
+#[allow(deprecated)]
+#[rustfmt::skip]
 #[path = "../../../vendor/airhand/web/src/tls.rs"]
 pub mod tls;
+#[rustfmt::skip]
 #[path = "../../../vendor/airhand/web/src/trust.rs"]
 pub mod trust;

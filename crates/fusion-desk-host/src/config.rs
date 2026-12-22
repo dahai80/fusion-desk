@@ -113,7 +113,13 @@ pub mod wayland {
             view_only: bool,
             desktop: bool,
         ) -> Option<Self> {
-            let field = if view_only { VIEW } else if desktop { DESKTOP } else { CAST };
+            let field = if view_only {
+                VIEW
+            } else if desktop {
+                DESKTOP
+            } else {
+                CAST
+            };
             let key = hex(key);
             let paired = entry(doc, &key)?;
             let token = paired
@@ -189,21 +195,30 @@ impl Config {
     pub fn load(path: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(path)
             .map_err(|e| anyhow::anyhow!("can't read the config file {}: {e}", path.display()))?;
-        Self::from_str(&text)
+        Self::parse(&text)
     }
 
-    pub fn from_str(text: &str) -> Result<Self> {
+    pub fn parse(text: &str) -> Result<Self> {
         let doc: toml_edit::DocumentMut = text
             .parse()
             .map_err(|e| anyhow::anyhow!("config file isn't valid TOML: {e}"))?;
-        let get = |k: &str| doc.get(k).and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty());
+        let get = |k: &str| {
+            doc.get(k)
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        };
 
-        let relay_addr = get("relay_addr")
-            .ok_or_else(|| anyhow::anyhow!("config must set relay_addr = 'host:port' (the private relay address)"))?;
+        let relay_addr = get("relay_addr").ok_or_else(|| {
+            anyhow::anyhow!("config must set relay_addr = 'host:port' (the private relay address)")
+        })?;
         check_relay(relay_addr)?;
 
-        let state_dir = get("state_dir")
-            .ok_or_else(|| anyhow::anyhow!("config must set state_dir = '/path/to/state' (a private directory for host state)"))?;
+        let state_dir = get("state_dir").ok_or_else(|| {
+            anyhow::anyhow!(
+                "config must set state_dir = '/path/to/state' (a private directory for host state)"
+            )
+        })?;
         let state_dir = PathBuf::from(state_dir);
         check_state_dir(&state_dir)?;
 
@@ -240,15 +255,26 @@ fn check_relay(addr: &str) -> Result<()> {
     let Some((host, port)) = addr.rsplit_once(':') else {
         bail!("relay_addr must be host:port, got {addr:?}");
     };
-    if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) || port.parse::<u16>().map_err(|_| anyhow::anyhow!("invalid relay port {port:?}"))? == 0 {
+    if port.is_empty()
+        || !port.bytes().all(|b| b.is_ascii_digit())
+        || port
+            .parse::<u16>()
+            .map_err(|_| anyhow::anyhow!("invalid relay port {port:?}"))?
+            == 0
+    {
         bail!("invalid relay port {port:?}");
     }
     let host = host.trim_matches(|c| c == '[' || c == ']');
     let is_loopback = host == "localhost"
         || host.split('.').next() == Some("localhost")
-        || host.parse::<std::net::IpAddr>().map(|ip| ip.is_loopback()).unwrap_or(false);
+        || host
+            .parse::<std::net::IpAddr>()
+            .map(|ip| ip.is_loopback())
+            .unwrap_or(false);
     if !is_loopback {
-        bail!("relay_addr must be a loopback address (the relay never gets a public port; remote access rides the WireGuard mesh), got {addr:?}");
+        bail!(
+            "relay_addr must be a loopback address (the relay never gets a public port; remote access rides the WireGuard mesh), got {addr:?}"
+        );
     }
     Ok(())
 }
@@ -293,7 +319,8 @@ static STATE_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 /// Install the state directory (called once from `main` after `Config::load`).
 pub fn init_state_dir(dir: &Path) -> Result<()> {
-    std::fs::create_dir_all(dir).map_err(|e| anyhow::anyhow!("can't create the state directory {}: {e}", dir.display()))?;
+    std::fs::create_dir_all(dir)
+        .map_err(|e| anyhow::anyhow!("can't create the state directory {}: {e}", dir.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -306,10 +333,10 @@ pub fn init_state_dir(dir: &Path) -> Result<()> {
 }
 
 fn state_dir() -> Option<PathBuf> {
-    STATE_DIR.get().cloned().or_else(|| {
-        dirs::config_dir()
-            .map(|base| base.join(BUNDLE_ID))
-    })
+    STATE_DIR
+        .get()
+        .cloned()
+        .or_else(|| dirs::config_dir().map(|base| base.join(BUNDLE_ID)))
 }
 
 /// The persistent state file path (`config.toml` under the state directory).
@@ -568,9 +595,9 @@ impl TrustStore for FileTrust {
     fn save(&self, server: &str, fp: [u8; 32]) {
         self.0.save(server, fp);
         if let Err(e) = edit(|doc| {
-            let item = doc.entry("server_trust").or_insert_with(|| {
-                Item::Table(toml_edit::Table::new())
-            });
+            let item = doc
+                .entry("server_trust")
+                .or_insert_with(|| Item::Table(toml_edit::Table::new()));
             if !item.is_table() {
                 *item = Item::Table(toml_edit::Table::new());
             }
@@ -629,9 +656,9 @@ fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let mut file = options.open(&tmp).map_err(|e| {
-        anyhow::anyhow!("can't write {}: {e}", tmp.display())
-    })?;
+    let mut file = options
+        .open(&tmp)
+        .map_err(|e| anyhow::anyhow!("can't write {}: {e}", tmp.display()))?;
     file.write_all(data)?;
     file.sync_all()?;
     drop(file);
@@ -704,10 +731,7 @@ pub fn host_security() -> HostSecurity {
                         .chars()
                         .take(64)
                         .collect(),
-                    since: t
-                        .get("since")
-                        .and_then(|v| v.as_integer())
-                        .unwrap_or(0),
+                    since: t.get("since").and_then(|v| v.as_integer()).unwrap_or(0),
                 })
             })
             .collect();
@@ -745,7 +769,7 @@ pub fn save_pairing_state(s: &PairingState) -> Result<()> {
                 let mut t = toml_edit::Table::new();
                 t["key"] = toml_edit::value(p.key.clone());
                 t["name"] = toml_edit::value(p.name.clone());
-                t["since"] = toml_edit::value(p.since as i64);
+                t["since"] = toml_edit::value(p.since);
                 arr.push(t);
             }
             doc["paired"] = toml_edit::Item::ArrayOfTables(arr);
@@ -845,7 +869,7 @@ pub fn save_virtual_display_gpu(gpu: &str) -> Result<()> {
 // ───────────────────────────── secrets (macOS: base64, file is 0600) ─────────────────────────────
 
 pub(crate) mod secret {
-    use anyhow::{bail, Result};
+    use anyhow::{Result, bail};
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
 

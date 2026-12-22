@@ -1,8 +1,11 @@
-//! TLS-only authentication with revocable, in-memory sessions.
+//! TLS-only authentication with revocable, in-memory sessions. Browser
+//! cookie sessions and native-controller bearer sessions share the credential
+//! store, so a password change revokes both. Sessions live only in memory:
+//! restarting the service invalidates every session.
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::body::to_bytes;
 use axum::extract::{Request, State};
@@ -13,6 +16,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use base64::Engine;
 use rand::Rng;
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use tokio::sync::{Semaphore, watch};
 
 use crate::config::Config;
@@ -27,6 +31,11 @@ const REMEMBER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const BODY_LIMIT: usize = 8192;
 // Bound the memory occupied by concurrent Argon2 operations.
 static HASH_SLOTS: Semaphore = Semaphore::const_new(2);
+
+const NATIVE_LOGIN_PATH: &str = "/api/native/v1/login";
+const NATIVE_LOGOUT_PATH: &str = "/api/native/v1/logout";
+const NATIVE_BODY_LIMIT: usize = 4096;
+const NATIVE_PROTOCOL_VERSION: u32 = 1;
 
 struct Session {
     last_used: Instant,
@@ -44,9 +53,29 @@ impl Session {
     }
 }
 
+// A native-controller session, keyed by the SHA-256 of a 64-lowercase-hex
+// bearer token. Unlike the browser cookie, the bearer token is sent on every
+// request, so the idle window slides with use; the absolute deadline and
+// revocation travel on the same `live` watch channel the console WS bridge
+// already listens to.
+struct NativeSession {
+    created: Instant,
+    last_used: Instant,
+    live: watch::Sender<Instant>,
+}
+
+impl NativeSession {
+    fn valid(&self, now: Instant, idle: Duration, absolute: Duration) -> bool {
+        now < *self.live.borrow()
+            && now.duration_since(self.created) < absolute
+            && now.duration_since(self.last_used) < idle
+    }
+}
+
 struct Store {
     credential: Credential,
     sessions: HashMap<String, Session>,
+    native_sessions: HashMap<[u8; 32], NativeSession>,
 }
 
 pub struct Auth {
@@ -75,6 +104,7 @@ impl Auth {
             store: Arc::new(Mutex::new(Store {
                 credential: Credential::from_config(&password, None),
                 sessions: HashMap::new(),
+                native_sessions: HashMap::new(),
             })),
         }
     }
@@ -202,6 +232,7 @@ impl Auth {
             current.replace(&path, username.as_deref(), &hash)?;
             store.credential = Credential::Hash(hash);
             store.sessions.clear();
+            store.native_sessions.clear();
             tracing::info!("console password changed, all sessions revoked");
             Ok(StatusCode::NO_CONTENT)
         })
@@ -213,6 +244,110 @@ impl Auth {
                 StatusCode::SERVICE_UNAVAILABLE
             }
         }
+    }
+
+    // The native bearer token is 64 lowercase hex characters (32 bytes).
+    fn bearer(headers: &HeaderMap) -> Option<&str> {
+        let (scheme, token) = headers
+            .get(AUTHORIZATION)?
+            .to_str()
+            .ok()?
+            .trim()
+            .split_once(' ')?;
+        if !scheme.eq_ignore_ascii_case("bearer")
+            || token.len() != 64
+            || !token
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return None;
+        }
+        Some(token)
+    }
+
+    fn native_hash(token: &str) -> [u8; 32] {
+        Sha256::digest(token.as_bytes()).into()
+    }
+
+    // Validate a native bearer token and hand the console WS bridge a watch
+    // receiver so a logout or password change drops an open socket.
+    fn native_session(&self, headers: &HeaderMap) -> Option<watch::Receiver<Instant>> {
+        let token = Self::bearer(headers)?;
+        let hash = Self::native_hash(token);
+        let mut store = self.store.lock().unwrap();
+        let now = Instant::now();
+        let (idle, absolute) = (self.idle, self.absolute);
+        let session = store.native_sessions.get_mut(&hash)?;
+        if !session.valid(now, idle, absolute) {
+            store.native_sessions.remove(&hash);
+            return None;
+        }
+        session.last_used = now;
+        Some(session.live.subscribe())
+    }
+
+    // Native login verifies the password through the same credential store and
+    // Argon2 path as the browser, then mints a bearer token (no Set-Cookie).
+    async fn native_login(&self, password: String) -> Option<Response> {
+        let credential = self.store.lock().unwrap().credential.clone();
+        let slot = HASH_SLOTS.acquire().await.ok()?;
+        let verified = tokio::task::spawn_blocking(move || {
+            let _slot = slot;
+            credential.verify(&password).then_some(credential)
+        })
+        .await
+        .ok()??;
+
+        let mut store = self.store.lock().unwrap();
+        if store.credential != verified {
+            return None;
+        }
+        let now = Instant::now();
+        let (idle, absolute) = (self.idle, self.absolute);
+        store
+            .native_sessions
+            .retain(|_, s| s.valid(now, idle, absolute));
+        let mut bytes = [0u8; 32];
+        rand::rng().fill_bytes(&mut bytes);
+        let token = hex(&bytes);
+        let hash = Self::native_hash(&token);
+        let (live, _receiver) = watch::channel(now + absolute);
+        store.native_sessions.insert(
+            hash,
+            NativeSession {
+                created: now,
+                last_used: now,
+                live,
+            },
+        );
+        tracing::info!("native controller session issued");
+        let wall = SystemTime::now();
+        Some(
+            (
+                [(CONTENT_TYPE, "application/json")],
+                serde_json::to_string(&serde_json::json!({
+                    "token": token,
+                    "idleExpiresAt": rfc3339(wall + idle),
+                    "absoluteExpiresAt": rfc3339(wall + absolute),
+                    "protocolVersion": NATIVE_PROTOCOL_VERSION,
+                }))
+                .expect("native session response is serializable"),
+            )
+                .into_response(),
+        )
+    }
+
+    fn native_logout(&self, headers: &HeaderMap) -> bool {
+        let Some(token) = Self::bearer(headers) else {
+            return false;
+        };
+        let hash = Self::native_hash(token);
+        self.store
+            .lock()
+            .unwrap()
+            .native_sessions
+            .remove(&hash)
+            .is_some()
     }
 }
 
@@ -273,6 +408,17 @@ fn content_type(headers: &HeaderMap, expected: &str) -> bool {
         })
 }
 
+// Native logout is authorized by the bearer token, not a cookie, so it is not
+// CSRF-ridable. A cross-site form cannot set an Authorization header, but it
+// can navigate with an Origin, so an explicitly foreign Origin is still
+// rejected; an absent Origin is accepted because the native client sends none.
+fn native_origin_ok(headers: &HeaderMap) -> bool {
+    match headers.get(axum::http::header::ORIGIN) {
+        None => true,
+        Some(_) => crate::security::same_origin(headers),
+    }
+}
+
 async fn submit(auth: &Auth, req: Request) -> Response {
     if !content_type(req.headers(), "application/x-www-form-urlencoded") {
         return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
@@ -306,7 +452,65 @@ pub async fn check(State(app): State<Arc<App>>, mut req: Request, next: Next) ->
     let Some(auth) = &app.auth else {
         return unauthorized();
     };
-    if !req.extensions().get::<Conn>().is_some_and(|c| c.tls) {
+    let tls = req.extensions().get::<Conn>().is_some_and(|c| c.tls);
+
+    // Native controller login: TLS-only, JSON body, no browser cookie.
+    if req.method() == Method::POST && req.uri().path() == NATIVE_LOGIN_PATH {
+        if req.headers().contains_key(AUTHORIZATION) {
+            return unauthorized();
+        }
+        if !tls {
+            tokio::time::sleep(WRONG_PASSWORD_DELAY).await;
+            return unauthorized();
+        }
+        let (_, body) = req.into_parts();
+        let Ok(bytes) = to_bytes(body, NATIVE_BODY_LIMIT).await else {
+            return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+        };
+        #[derive(Deserialize)]
+        struct Login {
+            password: String,
+        }
+        let Ok(login) = serde_json::from_slice::<Login>(&bytes) else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        return match auth.native_login(login.password).await {
+            Some(response) => response,
+            None => {
+                tokio::time::sleep(WRONG_PASSWORD_DELAY).await;
+                unauthorized()
+            }
+        };
+    }
+
+    // Native controller logout: TLS-only, bearer-authorized, foreign Origin rejected.
+    if req.method() == Method::POST && req.uri().path() == NATIVE_LOGOUT_PATH {
+        if !tls {
+            return unauthorized();
+        }
+        if !native_origin_ok(req.headers()) {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        return if auth.native_logout(req.headers()) {
+            tracing::info!("native controller session revoked");
+            StatusCode::NO_CONTENT.into_response()
+        } else {
+            unauthorized()
+        };
+    }
+
+    // A valid native bearer token authenticates any path (SPA, /ws, ...).
+    if req.headers().contains_key(AUTHORIZATION)
+        && let Some(ticket) = auth.native_session(req.headers())
+    {
+        if !tls {
+            return unauthorized();
+        }
+        req.extensions_mut().insert(ticket);
+        return next.run(req).await;
+    }
+
+    if !tls {
         if req.headers().contains_key(AUTHORIZATION) {
             tokio::time::sleep(WRONG_PASSWORD_DELAY).await;
         }
@@ -429,4 +633,71 @@ fn unauthorized() -> Response {
         "fusion-desk: password required",
     )
         .into_response()
+}
+
+fn rfc3339(time: SystemTime) -> String {
+    let seconds = time.duration_since(UNIX_EPOCH).unwrap().as_secs();
+    let days = (seconds / 86_400) as i64;
+    let (year, month, day) = civil_from_days(days);
+    let seconds = seconds % 86_400;
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        seconds / 3600,
+        seconds % 3600 / 60,
+        seconds % 60
+    )
+}
+
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+    (
+        year + if month <= 2 { 1 } else { 0 },
+        month as u32,
+        day as u32,
+    )
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_expiry_uses_utc_calendar_dates() {
+        assert_eq!(rfc3339(UNIX_EPOCH), "1970-01-01T00:00:00Z");
+        assert_eq!(
+            rfc3339(UNIX_EPOCH + Duration::from_secs(951_782_400)),
+            "2000-02-29T00:00:00Z"
+        );
+        assert_eq!(
+            rfc3339(UNIX_EPOCH + Duration::from_secs(1_767_139_200)),
+            "2025-12-31T00:00:00Z"
+        );
+    }
+
+    #[test]
+    fn bearer_token_shape_is_enforced() {
+        let mut headers = HeaderMap::new();
+        let good = "a".repeat(64);
+        headers.insert(AUTHORIZATION, format!("Bearer {good}").parse().unwrap());
+        assert_eq!(Auth::bearer(&headers), Some(good.as_str()));
+
+        for bad in ["Bearer short", "Bearer malformed", "Basic abc", "bearer "] {
+            let mut headers = HeaderMap::new();
+            headers.insert(AUTHORIZATION, bad.parse().unwrap());
+            assert!(Auth::bearer(&headers).is_none(), "rejected: {bad}");
+        }
+    }
 }

@@ -26,6 +26,35 @@ The same console on a phone (Android Chrome layout):
 | `fusion-desk-relay` | Loopback-only wrapper around the pinned vendored relay server |
 | `fusion-desk-web` | Hardened HTTPS browser controller (auth, sessions, security headers) |
 | `web-ui` | Focused fusion-desk browser console (React/Tailwind, dark mode) |
+| `app/` | Shared Flutter controller with native Android/iOS video decoding (under development; not released) |
+
+## Native mobile apps (under development)
+
+A shared Flutter controller with native hardware video decoding is being
+built for Android and iOS; HarmonyOS is blocked at a feasibility gate. The
+browser console remains the production controller. Native apps are
+unavailable for production use — physical-device acceptance, signed
+releases, and the 72-hour soak are still open. See
+`docs/mobile-controller.md` and `docs/verification/native-release-gate.md`.
+
+### First-install import (QR)
+
+After fusion-desk is installed and running on your Mac, generate a one-tap
+import link and QR code:
+
+```bash
+~/.fusion-desk/bin/fusion-desk-qr
+```
+
+The helper reads the live gateway address, the current host session code,
+and the web TLS certificate, then prints a `fusiondesk://connect` link and
+an ANSI QR code (install `qrencode` via `brew install qrencode` for the QR;
+without it the link is still printed for manual paste). In the Flutter app,
+tap **Scan QR**, point the camera at the terminal, then enter your access
+password. The password is never encoded in the QR or the link — only the
+endpoint, session code, and certificate fingerprint travel. Settings can
+also be edited by hand under **Settings** (gateway URL, certificate
+SHA-256, default session and pairing codes).
 
 ## Installation
 

@@ -45,12 +45,23 @@ pub(crate) mod winsvc {
 #[path = "tauri.rs"]
 pub mod async_runtime;
 
-#[path = "../../../vendor/airhand/client/src-tauri/src/clipboard.rs"]
-mod clipboard;
-#[path = "../../../vendor/airhand/client/src-tauri/src/sysinfo.rs"]
-mod sysinfo;
+// Vendored trees are byte-pinned; rustfmt::skip keeps rustfmt from
+// rewriting them through the #[path] mounts, and lint gaps are silenced
+// at the mount site rather than by editing upstream sources.
+#[rustfmt::skip]
+#[path = "../../../vendor/airhand/client/src-tauri/src"]
+mod upstream {
+    pub mod clipboard;
+}
+use upstream::clipboard;
+#[rustfmt::skip]
+#[allow(dead_code, unused_imports)]
 #[path = "../../../vendor/airhand/client/src-tauri/src/host/mod.rs"]
 pub mod host;
+#[rustfmt::skip]
+#[allow(dead_code, unused_imports)]
+#[path = "../../../vendor/airhand/client/src-tauri/src/sysinfo.rs"]
+mod sysinfo;
 
 pub use config::VERSION;
 
@@ -60,6 +71,7 @@ pub static EXITING: AtomicBool = AtomicBool::new(false);
 /// Vendored unit tests reference the Tauri app's `Action` enum; only the
 /// privacy-settings variant is exercised there.
 #[cfg(test)]
+#[allow(private_interfaces)]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "cmd", rename_all = "camelCase")]
 pub enum Action {

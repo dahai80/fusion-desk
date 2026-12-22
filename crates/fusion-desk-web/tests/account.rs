@@ -397,3 +397,56 @@ async fn simultaneous_edits_can_only_commit_once() {
     results.sort();
     assert_eq!(results, [StatusCode::NO_CONTENT, StatusCode::UNAUTHORIZED]);
 }
+
+// Cross-feature invariant: a browser password change rotates the shared
+// credential and must revoke native-controller bearer sessions too, not just
+// the browser cookies.
+async fn native_token(site: &Site, password: &str) -> String {
+    let body = serde_json::json!({"password": password});
+    let res = site
+        .request(
+            tls("/api/native/v1/login")
+                .method("POST")
+                .header(CONTENT_TYPE, JSON),
+            body.to_string(),
+        )
+        .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let bytes = to_bytes(res.into_body(), 4096).await.unwrap();
+    serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["token"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+async fn native_status(site: &Site, token: &str) -> StatusCode {
+    site.request(
+        tls("/account").header(AUTHORIZATION, format!("Bearer {token}")),
+        "",
+    )
+    .await
+    .status()
+}
+
+#[tokio::test]
+async fn password_change_revokes_native_sessions() {
+    let site = Site::new();
+    let token = native_token(&site, INITIAL).await;
+    assert_ne!(
+        native_status(&site, &token).await,
+        StatusCode::UNAUTHORIZED,
+        "fresh native bearer token must authenticate"
+    );
+
+    let session = site.session().await;
+    assert_eq!(
+        site.change(&session, INITIAL, NEW).await,
+        StatusCode::NO_CONTENT
+    );
+
+    assert_eq!(
+        native_status(&site, &token).await,
+        StatusCode::UNAUTHORIZED,
+        "a password change must revoke the native bearer session"
+    );
+}

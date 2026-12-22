@@ -1,0 +1,513 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../auth/native_auth_models.dart';
+import '../session/connection_settings.dart';
+import '../session/session_coordinator.dart';
+import '../session/session_models.dart';
+import 'components.dart';
+import 'localization.dart';
+import 'theme.dart';
+
+/// Login and connect flow in an iOS grouped-list layout: SERVER card with
+/// gateway and trust, SESSION card with password/code, IMPORT card with the
+/// one-tap QR and paste entry points. The page observes the shared
+/// [SessionCoordinator] and never talks to the transport itself.
+final class ConnectionPage extends StatefulWidget {
+    // Not const: the injectable clock initializer is not potentially constant.
+    // ignore: prefer_const_constructors_in_immutables
+    ConnectionPage({
+        required this.strings,
+        required this.coordinator,
+        required this.endpoint,
+        required this.onLogin,
+        this.session,
+        this.settings,
+        this.onHostKeyRecovery,
+        this.onConnected,
+        this.onOpenSettings,
+        this.onScanQr,
+        this.onImportText,
+        DateTime Function()? now,
+        super.key,
+    }) : _now = now ?? DateTime.now;
+
+    final UiStrings strings;
+    final SessionCoordinator coordinator;
+    final Uri endpoint;
+    final AuthSession? session;
+    final ConnectionSettings? settings;
+    final Future<AuthSession> Function(String password) onLogin;
+    final void Function()? onHostKeyRecovery;
+    final void Function(SessionConnected state)? onConnected;
+    final void Function()? onOpenSettings;
+    final void Function()? onScanQr;
+    final Future<void> Function(String text)? onImportText;
+    final DateTime Function() _now;
+
+    @override
+    State<ConnectionPage> createState() => _ConnectionPageState();
+}
+
+final class _ConnectionPageState extends State<ConnectionPage> {
+    final _password = TextEditingController();
+    final _code = TextEditingController();
+    final _pairing = TextEditingController();
+    final _import = TextEditingController();
+    AuthSession? _session;
+    String? _loginError;
+    String? _connectCode;
+    bool _pasting = false;
+    String? _importError;
+    bool _connecting = false;
+
+    bool get _needsLogin {
+        final session = _session ?? widget.session;
+        return session == null || session.isExpired(widget._now());
+    }
+
+    bool get _endpointConfigured =>
+        (widget.settings?.endpoint ?? widget.endpoint).host.isNotEmpty &&
+        widget.settings?.endpoint != null;
+
+    bool _showImportedToast = false;
+
+    @override
+    void initState() {
+        super.initState();
+        _code.text = widget.settings?.defaultCode ?? '';
+        _pairing.text = widget.settings?.defaultPairing ?? '';
+        _password.addListener(_refresh);
+        _code.addListener(_refresh);
+    }
+
+    @override
+    void didUpdateWidget(covariant ConnectionPage oldWidget) {
+        super.didUpdateWidget(oldWidget);
+        final oldCode = oldWidget.settings?.defaultCode ?? '';
+        final newCode = widget.settings?.defaultCode ?? '';
+        // A fresh import changes the persisted default code. Adopt it in the
+        // visible field, clear any stale password, and surface the toast so a
+        // returning user knows to enter their password for the new endpoint.
+        if (newCode.isNotEmpty && newCode != oldCode && _code.text != newCode) {
+            _code.text = newCode;
+            _password.clear();
+            _showImportedToast = true;
+        }
+        final newPairing = widget.settings?.defaultPairing ?? '';
+        if (_pairing.text.isEmpty && newPairing.isNotEmpty) {
+            _pairing.text = newPairing;
+        }
+    }
+
+    void _refresh() {
+        if (mounted) {
+            setState(() {});
+        }
+    }
+
+    @override
+    void dispose() {
+        _password.dispose();
+        _code.dispose();
+        _pairing.dispose();
+        _import.dispose();
+        super.dispose();
+    }
+
+    Future<void> _login() async {
+        try {
+            final session = await widget.onLogin(_password.text);
+            if (!mounted) {
+                return;
+            }
+            setState(() {
+                _session = session;
+                _loginError = null;
+            });
+        } on AuthFailure {
+            if (!mounted) {
+                return;
+            }
+            setState(() {
+                _loginError = widget.strings.loginError;
+            });
+        }
+    }
+
+    void _connect() {
+        _connectCode = _code.text;
+        setState(() {
+            _connecting = true;
+            _showImportedToast = false;
+        });
+        unawaited(widget.coordinator.connect(_connectCode!));
+    }
+
+    void _pair() {
+        // Fall back to the persisted default pairing code when the field is
+        // empty, so a one-tap import that carries a pairing code still works.
+        final pairing = _pairing.text.isNotEmpty
+            ? _pairing.text
+            : (widget.settings?.defaultPairing ?? '');
+        unawaited(
+            widget.coordinator.connect(_connectCode ?? _code.text, pairing: pairing),
+        );
+    }
+
+    void _retry() {
+        if (_connectCode != null) {
+            unawaited(widget.coordinator.connect(_connectCode!));
+        }
+    }
+
+    Future<void> _submitImport() async {
+        final handler = widget.onImportText;
+        if (handler == null) {
+            return;
+        }
+        final text = _import.text;
+        try {
+            await handler(text);
+            if (!mounted) {
+                return;
+            }
+            setState(() {
+                _pasting = false;
+                _import.clear();
+                _importError = null;
+            });
+        } on FormatException {
+            if (!mounted) {
+                return;
+            }
+            setState(() {
+                _importError = widget.strings.importInvalid;
+            });
+        }
+    }
+
+    @override
+    Widget build(BuildContext context) {
+        final strings = widget.strings;
+        final brightness = Theme.of(context).brightness;
+        final endpoint = widget.settings?.endpoint ?? widget.endpoint;
+        final configured = widget.settings?.endpoint != null;
+        return Scaffold(
+            backgroundColor: FusionColors.background(brightness),
+            appBar: AppBar(
+                title: Text(strings.appTitle),
+                actions: [
+                    IconButton(
+                        key: const Key('connection.settings'),
+                        icon: const Icon(Icons.settings_outlined),
+                        onPressed: widget.onOpenSettings,
+                    ),
+                ],
+            ),
+            body: SafeArea(
+                child: Center(
+                    child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 480),
+                        child: SingleChildScrollView(
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                    if (_showImportedToast)
+                                        Padding(
+                                            padding: const EdgeInsets.only(
+                                                bottom: 16,
+                                                left: 16,
+                                                right: 16,
+                                            ),
+                                            child: StatusBanner(
+                                                key: const Key('import.toast'),
+                                                text: strings.importedToast,
+                                                semanticsLabel: strings.importedToast,
+                                            ),
+                                        ),
+                                    _serverCard(endpoint, configured),
+                                    const SizedBox(height: 24),
+                                    if (_needsLogin) ..._loginSection(),
+                                    if (!_needsLogin) ..._connectSection(),
+                                    const SizedBox(height: 24),
+                                    _importCard(),
+                                ],
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        );
+    }
+
+    Widget _serverCard(Uri endpoint, bool configured) {
+        final strings = widget.strings;
+        final brightness = Theme.of(context).brightness;
+        final pinned = widget.settings?.certSha256.isNotEmpty ?? false;
+        return GroupedCard(
+            title: strings.settingsServerGroup,
+            cardKey: const Key('connect.endpoint'),
+            children: [
+                SettingsRow(
+                    label: strings.endpointLabel,
+                    trailing: Text(
+                        configured ? endpoint.host : strings.notConfigured,
+                    ),
+                ),
+                SettingsRow(
+                    rowKey: const Key('connect.trust'),
+                    label: strings.settingsCert,
+                    trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                            if (pinned)
+                                Icon(
+                                    Icons.check_circle,
+                                    size: 16,
+                                    color: FusionColors.success(brightness),
+                                ),
+                            if (pinned) const SizedBox(width: 4),
+                            Flexible(
+                                child: Text(
+                                    pinned ? strings.trustLabel : strings.notConfigured,
+                                    overflow: TextOverflow.ellipsis,
+                                ),
+                            ),
+                        ],
+                    ),
+                ),
+            ],
+        );
+    }
+
+    List<Widget> _loginSection() {
+        final strings = widget.strings;
+        final provided = widget.session;
+        final expired = provided != null && provided.isExpired(widget._now());
+        return [
+            if (expired)
+                Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: StatusBanner(
+                        key: const Key('login.expiredBanner'),
+                        text: '${strings.expiredTitle}: ${strings.expiredBody}',
+                        semanticsLabel: strings.expiredTitle,
+                    ),
+                ),
+            GroupedCard(
+                title: strings.settingsSessionGroup,
+                children: [
+                    FieldRow(
+                        fieldKey: const Key('login.password'),
+                        controller: _password,
+                        label: strings.passwordLabel,
+                        semanticsLabel: strings.passwordLabel,
+                        obscure: true,
+                        onSubmitted: (_) => _login(),
+                    ),
+                ],
+            ),
+            if (_loginError != null)
+                Padding(
+                    key: const Key('login.error'),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Text(
+                        _loginError!,
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                        ),
+                    ),
+                ),
+            PrimaryButton(
+                buttonKey: const Key('login.submit'),
+                label: strings.loginButton,
+                onPressed: _login,
+            ),
+        ];
+    }
+
+    List<Widget> _connectSection() {
+        final strings = widget.strings;
+        return [
+            GroupedCard(
+                title: strings.settingsSessionGroup,
+                children: [
+                    FieldRow(
+                        fieldKey: const Key('connect.code'),
+                        controller: _code,
+                        label: strings.codeLabel,
+                        semanticsLabel: strings.codeLabel,
+                        keyboardType: TextInputType.number,
+                        onSubmitted: (_) => _connect(),
+                    ),
+                ],
+            ),
+            PrimaryButton(
+                buttonKey: const Key('connect.submit'),
+                label: _connecting ? strings.connecting : strings.connectButton,
+                onPressed:
+                    (_code.text.isEmpty || !_endpointConfigured) ? null : _connect,
+            ),
+            StreamBuilder<SessionViewState>(
+                stream: widget.coordinator.states,
+                initialData:
+                    widget.coordinator.currentState ?? const SessionIdle(),
+                builder: (context, snapshot) {
+                    return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: _stateView(snapshot.data ?? const SessionIdle()),
+                    );
+                },
+            ),
+        ];
+    }
+
+    Widget _importCard() {
+        final strings = widget.strings;
+        return GroupedCard(
+            title: strings.importGroup,
+            children: [
+                SettingsRow(
+                    rowKey: const Key('import.scan'),
+                    label: strings.scanQr,
+                    leading: const Icon(Icons.qr_code_scanner, size: 22),
+                    onTap: widget.onScanQr,
+                ),
+                SettingsRow(
+                    rowKey: const Key('import.paste'),
+                    label: strings.pasteImport,
+                    leading: const Icon(Icons.content_paste, size: 22),
+                    onTap: () => setState(() => _pasting = !_pasting),
+                ),
+                if (_pasting)
+                    Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                                TextField(
+                                    key: const Key('import.field'),
+                                    controller: _import,
+                                    decoration: InputDecoration(
+                                        hintText: 'fusiondesk://connect?v=1…',
+                                        border: const OutlineInputBorder(),
+                                    ),
+                                ),
+                                if (_importError != null)
+                                    Padding(
+                                        padding: const EdgeInsets.only(top: 8),
+                                        child: Text(
+                                            _importError!,
+                                            style: TextStyle(
+                                                color: Theme.of(context).colorScheme.error,
+                                            ),
+                                        ),
+                                    ),
+                                const SizedBox(height: 12),
+                                FilledButton(
+                                    key: const Key('import.confirm'),
+                                    onPressed: _submitImport,
+                                    child: Text(strings.importConfirm),
+                                ),
+                            ],
+                        ),
+                    ),
+            ],
+        );
+    }
+
+    Widget _stateView(SessionViewState state) {
+        final strings = widget.strings;
+        if (state is SessionConnecting) {
+            return const Center(
+                key: Key('state.connecting'),
+                child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: CircularProgressIndicator(),
+                ),
+            );
+        }
+        if (state is SessionReconnecting) {
+            return StatusBanner(
+                key: const Key('state.reconnecting'),
+                text: strings.reconnecting(state.attempt, state.delay.inSeconds),
+                semanticsLabel: strings.reconnecting(state.attempt, state.delay.inSeconds),
+            );
+        }
+        if (state is SessionWaitingForHost) {
+            return StatusBanner(
+                text: strings.waitingForHost,
+                semanticsLabel: strings.waitingForHost,
+            );
+        }
+        if (state is SessionPairingRequired) {
+            return GroupedCard(
+                title: strings.pairingTitle,
+                children: [
+                    FieldRow(
+                        fieldKey: const Key('pairing.code'),
+                        controller: _pairing,
+                        label: strings.pairingTitle,
+                        semanticsLabel: strings.pairingPrompt,
+                        keyboardType: TextInputType.number,
+                        onSubmitted: (_) => _pair(),
+                    ),
+                    PrimaryButton(
+                        buttonKey: const Key('pairing.submit'),
+                        label: strings.pairingSubmit,
+                        onPressed: _pair,
+                    ),
+                ],
+            );
+        }
+        if (state is SessionHostKeyChanged) {
+            return GroupedCard(
+                title: strings.hostKeyChangedTitle,
+                children: [
+                    Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(strings.hostKeyChangedBody),
+                    ),
+                    PrimaryButton(
+                        buttonKey: const Key('hostkey.recover'),
+                        label: strings.hostKeyRecoverButton,
+                        onPressed: () => widget.onHostKeyRecovery?.call(),
+                    ),
+                ],
+            );
+        }
+        if (state is SessionFailed) {
+            return Column(
+                children: [
+                    StatusBanner(
+                        key: const Key('failed.banner'),
+                        text: '${strings.failedTitle}: ${strings.failureBody(state.kind)}',
+                        semanticsLabel: strings.failedTitle,
+                        error: true,
+                    ),
+                    PrimaryButton(
+                        buttonKey: const Key('failed.retry'),
+                        label: strings.retry,
+                        onPressed: _retry,
+                    ),
+                ],
+            );
+        }
+        if (state is SessionConnected) {
+            final callback = widget.onConnected;
+            if (callback != null) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                    callback(state);
+                });
+            }
+            return StatusBanner(
+                text: strings.connecting,
+                semanticsLabel: strings.connecting,
+            );
+        }
+        return const SizedBox.shrink();
+    }
+}

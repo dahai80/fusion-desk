@@ -1,0 +1,71 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fusion_desk/src/protocol/ack_coalescer.dart';
+import 'package:fusion_desk/src/protocol/keyframe_gate.dart';
+
+void main() {
+  final fixture = jsonDecode(
+    File('test/fixtures/native-console-protocol.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+
+  test('ACK coalescing interval is eight milliseconds', () {
+    expect(AckCoalescer.flushAfter, const Duration(milliseconds: 8));
+  });
+
+  test('ACK encoding is ten bytes with little endian fields', () {
+    final ack = fixture['ack'] as Map<String, dynamic>;
+    final encoded = encodeAck(ack['sid'] as int, ack['sequence'] as int, ack['stream'] as int);
+    final hex = ack['hex'] as String;
+    final expected = [
+      for (var offset = 0; offset < hex.length; offset += 2)
+        int.parse(hex.substring(offset, offset + 2), radix: 16),
+    ];
+    expect(encoded, expected);
+  });
+
+  test('ACK retains latest sequence per stream and flushes after sid arrives', () async {
+    final sent = <List<int>>[];
+    final coalescer = AckCoalescer((bytes) => sent.add(bytes));
+    coalescer.receive(sequence: 1, stream: 0);
+    coalescer.receive(sequence: 42, stream: 0);
+    coalescer.receive(sequence: 7, stream: 1);
+    await Future<void>.delayed(const Duration(milliseconds: 12));
+    expect(sent, isEmpty);
+    coalescer.setSessionId(305419896);
+    await Future<void>.delayed(const Duration(milliseconds: 12));
+    expect(sent, hasLength(2));
+    expect(sent[0], encodeAck(305419896, 42, 0));
+    expect(sent[1], encodeAck(305419896, 7, 1));
+    coalescer.dispose();
+  });
+
+  test('coalesces to eight milliseconds and never sends after dispose', () async {
+    final sent = <List<int>>[];
+    final coalescer = AckCoalescer((bytes) => sent.add(bytes));
+    coalescer.setSessionId(3);
+    coalescer.receive(sequence: 1, stream: 0);
+    coalescer.receive(sequence: 2, stream: 0);
+    await Future<void>.delayed(const Duration(milliseconds: 4));
+    expect(sent, isEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 8));
+    expect(sent.single, encodeAck(3, 2, 0));
+    coalescer.dispose();
+    coalescer.receive(sequence: 3, stream: 0);
+    await Future<void>.delayed(const Duration(milliseconds: 12));
+    expect(sent, hasLength(1));
+  });
+
+  test('keyframe requests are independent per stream and resettable', () {
+    final gate = KeyframeGate();
+    final now = DateTime.utc(2026, 12, 21);
+    expect(gate.allow(0, now), isTrue);
+    expect(gate.allow(1, now), isTrue);
+    expect(gate.allow(0, now.add(const Duration(milliseconds: 499))), isFalse);
+    expect(gate.allow(0, now.add(const Duration(milliseconds: 500))), isTrue);
+    gate.reset();
+    expect(gate.allow(0, now), isTrue);
+    expect(fixture['keyframeIntervalMilliseconds'], 500);
+  });
+}

@@ -1,0 +1,522 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import '../protocol/models.dart';
+import 'console_client.dart';
+import 'host_identity_store.dart';
+import 'reconnect_policy.dart';
+import 'remote_clipboard_cache.dart';
+import 'session_models.dart';
+
+/// One live console link: events, close notification, request/reply, teardown.
+abstract interface class ConsoleLink {
+    bool get open;
+
+    Stream<Map<String, dynamic>> get events;
+
+    /// Binary media frames (console transport payload bytes).
+    Stream<Uint8List> get binary;
+
+    Stream<void> get closed;
+
+    Future<Object?> sendCommand(Map<String, Object> command, {Duration? timeout});
+
+    Future<void> close();
+}
+
+abstract interface class SessionTimer {
+    void cancel();
+}
+
+typedef SessionTimerFactory = SessionTimer Function(Duration delay, void Function() action);
+
+typedef ConsoleLinkFactory = Future<ConsoleLink> Function();
+
+final class WallTimer implements SessionTimer {
+    WallTimer(Duration delay, void Function() action) : _timer = Timer(delay, action);
+
+    Timer? _timer;
+
+    @override
+    void cancel() {
+        _timer?.cancel();
+        _timer = null;
+    }
+}
+
+SessionTimer wallTimer(Duration delay, void Function() action) {
+    return WallTimer(delay, action);
+}
+
+/// Adapter exposing the Task 5 console client as a coordinator link.
+final class ConsoleClientLink implements ConsoleLink {
+    ConsoleClientLink(this._client);
+
+    final ConsoleClient _client;
+
+    @override
+    bool get open => !_client.isClosed;
+
+    @override
+    Stream<Map<String, dynamic>> get events => _client.events;
+
+    @override
+    Stream<Uint8List> get binary => _client.binary;
+
+    @override
+    Stream<void> get closed => _client.closed;
+
+    @override
+    Future<Object?> sendCommand(Map<String, Object> command, {Duration? timeout}) {
+        return _client.sendCommand(
+            command,
+            timeout: timeout ?? const Duration(seconds: 15),
+        );
+    }
+
+    @override
+    Future<void> close() {
+        return _client.dispose();
+    }
+}
+
+/// Owns one remote session lifecycle: connect/pairing handshakes, generations,
+/// reconnect policy, host identity persistence, and the remote clipboard.
+/// Every callback carries the generation it belongs to; anything stale is
+/// discarded.
+final class SessionCoordinator {
+    SessionCoordinator({
+        required ConsoleLinkFactory linkFactory,
+        required HostIdentityStore identity,
+        SessionTimerFactory timerFactory = wallTimer,
+        ReconnectPolicy? policy,
+    }) : _policy = policy ?? ReconnectPolicy() {
+        _linkFactory = linkFactory;
+        _identity = identity;
+        _timerFactory = timerFactory;
+    }
+
+    static const int connectChannel = 0;
+
+    // Named parameters cannot be private, so initializing formals are not
+    // legal here; the dependencies are assigned in the constructor body.
+    late final ConsoleLinkFactory _linkFactory;
+    late final HostIdentityStore _identity;
+    late final SessionTimerFactory _timerFactory;
+    final ReconnectPolicy _policy;
+    final RemoteClipboardCache _clipboard = RemoteClipboardCache();
+    final StreamController<SessionViewState> _states =
+        StreamController<SessionViewState>.broadcast();
+    final StreamController<String> _diagnostics =
+        StreamController<String>.broadcast(sync: true);
+    final StreamController<Uint8List> _media =
+        StreamController<Uint8List>.broadcast(sync: true);
+
+    int _generation = 0;
+    String? _code;
+    String? _pairing;
+    ConsoleLink? _link;
+    StreamSubscription<Map<String, dynamic>>? _eventSub;
+    StreamSubscription<Uint8List>? _mediaSub;
+    StreamSubscription<void>? _closedSub;
+    SessionTimer? _timer;
+    int _sessionId = 0;
+    bool _connected = false;
+    bool _paused = false;
+    bool _disposed = false;
+
+    SessionViewState? _latestState;
+
+    /// Most recent state, for widgets that need the value synchronously.
+    /// Null before the first transition; use [states] to observe changes.
+    SessionViewState? get currentState => _latestState;
+
+    Stream<SessionViewState> get states => _states.stream;
+
+    Stream<String> get diagnostics => _diagnostics.stream;
+
+    /// Binary media frames from the active link (stale links are detached).
+    Stream<Uint8List> get media => _media.stream;
+
+    /// Current session generation; media frames carry it for staleness checks.
+    int get generation => _generation;
+
+    /// Returns the latest remote clipboard text, or null when unavailable.
+    /// Nothing is written to the OS clipboard implicitly; the platform layer
+    /// copies explicitly on the Receive action.
+    String? receiveRemoteText() {
+        return _clipboard.hasText ? _clipboard.latest : null;
+    }
+
+    Future<void> connect(String code, {String? pairing}) async {
+        _code = code;
+        _pairing = pairing;
+        _sessionId = 0;
+        _connected = false;
+        _setState(const SessionConnecting());
+        await _attempt(code);
+    }
+
+    Future<void> disconnect() async {
+        if (_disposed) {
+            return;
+        }
+        final gen = ++_generation;
+        _cancelTimer();
+        final sid = _sessionId;
+        final link = _link;
+        if (sid != 0 && link != null && link.open) {
+            unawaited(
+                link
+                    .sendCommand(<String, Object>{'cmd': 'disconnect', 'sid': sid})
+                    .then(
+                        (_) {},
+                        onError: (Object error) => _diag('disconnect command failed: $error'),
+                    ),
+            );
+        }
+        _sessionId = 0;
+        _connected = false;
+        _clipboard.clear();
+        final code = _code;
+        if (code != null) {
+            await _identity.clearResumeToken(code);
+        }
+        _diag('session $gen disconnected by user');
+        _setState(const SessionEnded());
+    }
+
+    /// Clears all stored identity for the current host: used on logout.
+    Future<void> logout() async {
+        if (_disposed) {
+            return;
+        }
+        _generation++;
+        _cancelTimer();
+        _sessionId = 0;
+        _connected = false;
+        _clipboard.clear();
+        final code = _code;
+        if (code != null) {
+            await _identity.forget(code);
+        }
+        _diag('identity cleared on logout');
+        _setState(const SessionIdle());
+    }
+
+    Future<void> sendLocalText(String text) async {
+        final sid = _sessionId;
+        final link = _link;
+        if (sid == 0 || link == null || !link.open) {
+            return;
+        }
+        unawaited(
+            link
+                .sendCommand(<String, Object>{'cmd': 'clipboard', 'sid': sid, 'text': text})
+                .then(
+                    (_) {},
+                    onError: (Object error) => _diag('clipboard send failed: $error'),
+                ),
+        );
+    }
+
+    void onAppBackground() {
+        _paused = true;
+        _cancelTimer();
+        _diag('app backgrounded, reconnect timers paused');
+    }
+
+    void onAppForeground() {
+        _paused = false;
+        if (_disposed || _code == null || _connected) {
+            return;
+        }
+        _diag('app foregrounded, resuming reconnect');
+        unawaited(_attempt(_code!));
+    }
+
+    Future<void> dispose() async {
+        if (_disposed) {
+            return;
+        }
+        _disposed = true;
+        _generation++;
+        _cancelTimer();
+        await _eventSub?.cancel();
+        _eventSub = null;
+        await _mediaSub?.cancel();
+        _mediaSub = null;
+        await _closedSub?.cancel();
+        _closedSub = null;
+        final link = _link;
+        _link = null;
+        await link?.close();
+        await _states.close();
+        await _diagnostics.close();
+    }
+
+    Future<void> _attempt(String code) async {
+        if (_disposed) {
+            return;
+        }
+        final gen = ++_generation;
+        _cancelTimer();
+        _connected = false;
+        _clipboard.clear();
+        ConsoleLink? link = _link;
+        if (link == null || !link.open) {
+            try {
+                link = await _linkFactory();
+            } catch (error) {
+                _diag('link factory failed: $error');
+                _handleFailure(gen, 'serverUnreachable');
+                return;
+            }
+            if (_generation != gen || _disposed) {
+                await link.close();
+                return;
+            }
+            _link = link;
+            _diag('link $gen established');
+        }
+        // A reused link keeps its old subscription otherwise, which would
+        // carry a stale generation and have every event dropped as outdated.
+        // Swap synchronously and cancel the old listeners without awaiting:
+        // broadcast cancel detaches the listener immediately, and awaiting
+        // the cancel future can stall under fake-async test environments.
+        final oldEvents = _eventSub;
+        final oldClosed = _closedSub;
+        final oldMedia = _mediaSub;
+        _eventSub = link.events.listen((event) => _onEvent(gen, event));
+        _closedSub = link.closed.listen((_) => _onLinkClosed(gen));
+        _mediaSub = link.binary.listen(_media.add);
+        unawaited(oldEvents?.cancel());
+        unawaited(oldClosed?.cancel());
+        unawaited(oldMedia?.cancel());
+        final resume = await _identity.resumeToken(code);
+        final hostKey = await _identity.hostKey(code);
+        if (_generation != gen || _disposed) {
+            return;
+        }
+        final options = ConnectOptions(
+            id: gen,
+            code: code,
+            channel: connectChannel,
+            clipboard: true,
+            resume: resume,
+            hostKey: hostKey,
+            pairing: _pairing,
+        );
+        // The console client owns the wire reply id; a second id would break
+        // reply correlation, so it is stripped from the encoded options.
+        final command = Map<String, Object>.from(options.toJson())..remove('id');
+        Object? ok;
+        try {
+            ok = await link.sendCommand(command);
+        } on ConsoleReplyError catch (error) {
+            _handleFailure(gen, error.kind);
+            return;
+        } catch (error) {
+            _diag('connect command failed: $error');
+            _handleFailure(gen, 'failed');
+            return;
+        }
+        if (_generation != gen || _disposed) {
+            return;
+        }
+        await _onSessionInfo(gen, code, ok);
+    }
+
+    Future<void> _onSessionInfo(int gen, String code, Object? ok) async {
+        if (ok is! Map) {
+            _handleFailure(gen, 'failed');
+            return;
+        }
+        final sid = ok['sid'];
+        if (sid is! int) {
+            _diag('connect reply without numeric sid');
+            _handleFailure(gen, 'failed');
+            return;
+        }
+        final hostKey = ok['hostKey'];
+        final resume = ok['resume'];
+        if (hostKey is String && hostKey.isNotEmpty) {
+            await _identity.saveHostKey(code, hostKey);
+        }
+        if (resume is List) {
+            await _identity.saveResumeToken(code, resume.whereType<int>().toList());
+        }
+        _pairing = null;
+        _sessionId = sid;
+        _connected = true;
+        _policy.reset();
+        _diag('session $gen connected, sid $sid');
+        _setState(SessionConnected(info: RemoteSessionInfo.fromMap(code, ok)));
+    }
+
+    void _handleFailure(int gen, String kind) {
+        if (_generation != gen || _disposed) {
+            return;
+        }
+        // Explicit user-decision states: never retried, the user must act.
+        switch (kind) {
+            case 'pairingRequired':
+                _setState(const SessionPairingRequired());
+                return;
+            case 'pairingFailed':
+                _setState(const SessionPairingFailed());
+                return;
+            case 'pairingUnavailable':
+                _setState(const SessionPairingUnavailable());
+                return;
+            case 'hostKeyChanged':
+                _setState(const SessionHostKeyChanged());
+                return;
+        }
+        final decision = kind == 'hostOffline'
+            ? _policy.onHostOffline()
+            : _policy.onFailure(kind);
+        _diag('failure kind $kind, action ${decision.action.name}');
+        switch (decision.action) {
+            case ReconnectAction.giveUp:
+                _sessionId = 0;
+                _connected = false;
+                _setState(SessionFailed(kind: kind));
+            case ReconnectAction.waitForHost:
+                _connected = false;
+                _setState(const SessionWaitingForHost());
+                _schedule(decision.delay, () => _recheckWait(gen));
+            case ReconnectAction.retry:
+                _connected = false;
+                _setState(
+                    SessionReconnecting(attempt: _policy.attempts, delay: decision.delay),
+                );
+                _schedule(decision.delay, () => _retry(gen));
+        }
+    }
+
+    Future<void> _retry(int gen) async {
+        if (_generation != gen || _disposed || _paused || _code == null) {
+            return;
+        }
+        await _attempt(_code!);
+    }
+
+    Future<void> _recheckWait(int gen) async {
+        if (_generation != gen || _disposed || _paused || _code == null) {
+            return;
+        }
+        _diag('waiting recheck for host availability');
+        await _attempt(_code!);
+    }
+
+    void _onLinkClosed(int gen) {
+        if (_generation != gen || _disposed) {
+            return;
+        }
+        // Bump the generation so events still flowing from the dead link are
+        // rejected, then reconnect as consoleLost per the browser policy.
+        final stale = _link;
+        _link = null;
+        _generation++;
+        unawaited(stale?.close());
+        _handleFailure(_generation, 'consoleLost');
+    }
+
+    void _onEvent(int gen, Map<String, dynamic> event) {
+        if (_generation != gen || _disposed) {
+            return;
+        }
+        final type = event['type'];
+        if (type == 'event') {
+            final inner = event['event'];
+            if (inner is Map) {
+                _onSessionEvent(gen, Map<String, dynamic>.from(inner));
+            }
+            return;
+        }
+        if (type == 'clipboard') {
+            _onRemoteText(gen, event['text']);
+            return;
+        }
+        if (type == 'hostOnline') {
+            final code = event['code']?.toString();
+            if (!_connected && code != null && code == _code) {
+                _diag('host back online, reconnecting now');
+                _cancelTimer();
+                unawaited(_attempt(_code!));
+            }
+            return;
+        }
+        if (type == 'closed') {
+            _onSessionClosed(gen, event);
+        }
+    }
+
+    void _onSessionEvent(int gen, Map<String, dynamic> event) {
+        if (_generation != gen || _disposed) {
+            return;
+        }
+        if (event['type'] == 'clipboard') {
+            _onRemoteText(gen, event['text']);
+        }
+    }
+
+    void _onRemoteText(int gen, Object? text) {
+        if (_generation != gen || _disposed || text is! String) {
+            return;
+        }
+        _clipboard.store(text);
+    }
+
+    void _onSessionClosed(int gen, Map<String, dynamic> event) {
+        final reason = event['reason'];
+        final kind = reason is Map ? reason['kind'] : null;
+        if (kind is! String) {
+            return;
+        }
+        if (kind == 'kicked' || kind == 'codeChanged') {
+            final code = _code;
+            if (code != null) {
+                unawaited(_identity.clearResumeToken(code));
+            }
+        }
+        if (kind == 'hostEnded' || kind == 'sessionEnded' || kind == 'codeChanged') {
+            _sessionId = 0;
+            _connected = false;
+            _diag('session closed by host: $kind');
+            _setState(SessionEnded(kind: kind));
+            return;
+        }
+        _handleFailure(gen, kind);
+    }
+
+    void _schedule(Duration delay, void Function() action) {
+        _cancelTimer();
+        if (_disposed) {
+            return;
+        }
+        _timer = _timerFactory(delay, () {
+            _timer = null;
+            action();
+        });
+    }
+
+    void _cancelTimer() {
+        _timer?.cancel();
+        _timer = null;
+    }
+
+    void _setState(SessionViewState state) {
+        _latestState = state;
+        if (!_disposed && !_states.isClosed) {
+            _states.add(state);
+        }
+    }
+
+    void _diag(String message) {
+        if (!_diagnostics.isClosed) {
+            _diagnostics.add(message);
+        }
+    }
+}
