@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:fusion_desk/src/session/import_payload.dart';
 import 'package:fusion_desk/src/ui/localization.dart';
 import 'package:fusion_desk/src/ui/scan_page.dart';
@@ -27,6 +28,21 @@ void main() {
                 onPayload: (_) {},
                 permissionGranted: () async => false,
                 barcodeStream: const Stream<String>.empty(),
+            ),
+        );
+        expect(find.textContaining('Camera access is off'), findsOneWidget);
+        expect(find.byKey(const Key('scan.manual')), findsOneWidget);
+    });
+
+    testWidgets('scanner permission error shows the manual fallback', (tester) async {
+        await pump(
+            tester,
+            ScanPage(
+                strings: UiStrings(UiLocale.en),
+                onPayload: (_) {},
+                permissionGranted: () async => true,
+                barcodeStream: const Stream<String>.empty(),
+                initialScannerError: MobileScannerErrorCode.permissionDenied,
             ),
         );
         expect(find.textContaining('Camera access is off'), findsOneWidget);

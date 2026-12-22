@@ -48,9 +48,14 @@ final class ConnectionSettingsStore {
         } else if (rawEndpoint != null) {
             debugPrint('settings: ignoring invalid stored endpoint');
         }
+        var cert = (await _store.read(certKey) ?? '').toLowerCase();
+        if (validateCertSha256(cert) != null) {
+            debugPrint('settings: ignoring malformed stored certificate');
+            cert = '';
+        }
         return ConnectionSettings(
             endpoint: endpoint,
-            certSha256: (await _store.read(certKey) ?? '').toLowerCase(),
+            certSha256: cert,
             defaultCode: await _store.read(codeKey) ?? '',
             defaultPairing: await _store.read(pairingKey) ?? '',
         );

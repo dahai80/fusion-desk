@@ -97,6 +97,15 @@ void main() {
         );
     });
 
+    test('bare query with percent-encoded endpoint decodes without double-encoding', () {
+        final payload = parseImportPayload(
+            'v=1&endpoint=https%3A%2F%2F100.64.0.2%3A8443&code=342666&cert=${'a' * 64}',
+        );
+        expect(payload.endpoint, Uri.parse('https://100.64.0.2:8443'));
+        expect(payload.endpoint.host, '100.64.0.2');
+        expect(payload.endpoint.port, 8443);
+    });
+
     test('rejects garbage text without throwing other errors', () {
         expect(() => parseImportPayload('::::'), throwsFormatException);
         expect(() => parseImportPayload(''), throwsFormatException);

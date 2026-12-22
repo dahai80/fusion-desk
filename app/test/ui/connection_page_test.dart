@@ -206,20 +206,27 @@ void main() {
         expect(connected!.info.safety, '482');
     });
 
-    testWidgets('empty settings shows Not configured and disables connect', (tester) async {
+    testWidgets('connect stays disabled without a configured endpoint', (tester) async {
         coordinator = await buildCoordinator(link);
         await loginAs(tester, page(settings: emptySettings));
-        expect(find.text('Not configured'), findsOneWidget);
+        expect(find.text('Not configured'), findsWidgets);
+        await tester.enterText(find.byKey(const Key('connect.code')), '123456');
+        await tester.pump();
         final button = tester.widget<FilledButton>(
             find.byKey(const Key('connect.submit')),
         );
-        expect(button.onPressed, isNull);
+        expect(button.onPressed, isNull, reason: 'no endpoint configured');
+    });
+
+    testWidgets('connect enables with endpoint and code', (tester) async {
+        coordinator = await buildCoordinator(link);
+        await loginAs(tester, page());
         await tester.enterText(find.byKey(const Key('connect.code')), '123456');
         await tester.pump();
-        final enabled = tester.widget<FilledButton>(
+        final button = tester.widget<FilledButton>(
             find.byKey(const Key('connect.submit')),
         );
-        expect(enabled.onPressed, isNotNull);
+        expect(button.onPressed, isNotNull);
     });
 
     testWidgets('server card shows the configured endpoint host', (tester) async {
@@ -255,6 +262,59 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(imported, ['fusiondesk://connect?v=1']);
+    });
+
+    testWidgets('trust row shows not-configured when no cert is pinned', (tester) async {
+        coordinator = await buildCoordinator(link);
+        await loginAs(tester, page()); // default settings cert is ''
+        final trust = find.byKey(const Key('connect.trust'));
+        expect(trust, findsOneWidget);
+        expect(
+            find.descendant(of: trust, matching: find.text('Not configured')),
+            findsOneWidget,
+        );
+    });
+
+    testWidgets('persisted default pairing is sent with the connect command', (tester) async {
+        coordinator = await buildCoordinator(link);
+        final configured = ConnectionSettings(
+            endpoint: endpoint,
+            certSha256: '',
+            defaultCode: '123456',
+            defaultPairing: '591973',
+        );
+        await loginAs(tester, page(settings: configured));
+        await connectAs(tester);
+        link.fail('pairingRequired');
+        await tester.pump();
+        await tester.pump();
+        // Submit the pairing challenge without typing: the persisted default
+        // pairing code should be used automatically.
+        await tester.tap(find.byKey(const Key('pairing.submit')));
+        await tester.pump();
+        await tester.pump();
+        expect(link.commands.last['pairing'], '591973');
+    });
+
+    testWidgets('imported default code updates the visible code field', (tester) async {
+        coordinator = await buildCoordinator(link);
+        await loginAs(tester, page());
+        final codeBefore = tester.widget<TextField>(find.byKey(const Key('connect.code')));
+        expect(codeBefore.controller?.text, '');
+        // Rebuild with a new imported default code (as _applyImport triggers).
+        await tester.pumpWidget(MaterialApp(
+            theme: fusionTheme(Brightness.light),
+            home: page(settings: ConnectionSettings(
+                endpoint: endpoint,
+                certSha256: '',
+                defaultCode: '342666',
+                defaultPairing: '',
+            )),
+        ));
+        await tester.pump();
+        final codeAfter = tester.widget<TextField>(find.byKey(const Key('connect.code')));
+        expect(codeAfter.controller?.text, '342666');
+        expect(find.textContaining('Imported'), findsWidgets);
     });
 
     testWidgets('scan row invokes the scanner callback', (tester) async {

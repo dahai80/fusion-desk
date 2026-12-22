@@ -67,12 +67,38 @@ final class _ConnectionPageState extends State<ConnectionPage> {
         return session == null || session.isExpired(widget._now());
     }
 
+    bool get _endpointConfigured =>
+        (widget.settings?.endpoint ?? widget.endpoint).host.isNotEmpty &&
+        widget.settings?.endpoint != null;
+
+    bool _showImportedToast = false;
+
     @override
     void initState() {
         super.initState();
         _code.text = widget.settings?.defaultCode ?? '';
+        _pairing.text = widget.settings?.defaultPairing ?? '';
         _password.addListener(_refresh);
         _code.addListener(_refresh);
+    }
+
+    @override
+    void didUpdateWidget(covariant ConnectionPage oldWidget) {
+        super.didUpdateWidget(oldWidget);
+        final oldCode = oldWidget.settings?.defaultCode ?? '';
+        final newCode = widget.settings?.defaultCode ?? '';
+        // A fresh import changes the persisted default code. Adopt it in the
+        // visible field, clear any stale password, and surface the toast so a
+        // returning user knows to enter their password for the new endpoint.
+        if (newCode.isNotEmpty && newCode != oldCode && _code.text != newCode) {
+            _code.text = newCode;
+            _password.clear();
+            _showImportedToast = true;
+        }
+        final newPairing = widget.settings?.defaultPairing ?? '';
+        if (_pairing.text.isEmpty && newPairing.isNotEmpty) {
+            _pairing.text = newPairing;
+        }
     }
 
     void _refresh() {
@@ -112,13 +138,21 @@ final class _ConnectionPageState extends State<ConnectionPage> {
 
     void _connect() {
         _connectCode = _code.text;
-        setState(() => _connecting = true);
+        setState(() {
+            _connecting = true;
+            _showImportedToast = false;
+        });
         unawaited(widget.coordinator.connect(_connectCode!));
     }
 
     void _pair() {
+        // Fall back to the persisted default pairing code when the field is
+        // empty, so a one-tap import that carries a pairing code still works.
+        final pairing = _pairing.text.isNotEmpty
+            ? _pairing.text
+            : (widget.settings?.defaultPairing ?? '');
         unawaited(
-            widget.coordinator.connect(_connectCode ?? _code.text, pairing: _pairing.text),
+            widget.coordinator.connect(_connectCode ?? _code.text, pairing: pairing),
         );
     }
 
@@ -181,6 +215,19 @@ final class _ConnectionPageState extends State<ConnectionPage> {
                             child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
+                                    if (_showImportedToast)
+                                        Padding(
+                                            padding: const EdgeInsets.only(
+                                                bottom: 16,
+                                                left: 16,
+                                                right: 16,
+                                            ),
+                                            child: StatusBanner(
+                                                key: const Key('import.toast'),
+                                                text: strings.importedToast,
+                                                semanticsLabel: strings.importedToast,
+                                            ),
+                                        ),
                                     _serverCard(endpoint, configured),
                                     const SizedBox(height: 24),
                                     if (_needsLogin) ..._loginSection(),
@@ -225,7 +272,7 @@ final class _ConnectionPageState extends State<ConnectionPage> {
                             if (pinned) const SizedBox(width: 4),
                             Flexible(
                                 child: Text(
-                                    strings.trustLabel,
+                                    pinned ? strings.trustLabel : strings.notConfigured,
                                     overflow: TextOverflow.ellipsis,
                                 ),
                             ),
@@ -301,7 +348,8 @@ final class _ConnectionPageState extends State<ConnectionPage> {
             PrimaryButton(
                 buttonKey: const Key('connect.submit'),
                 label: _connecting ? strings.connecting : strings.connectButton,
-                onPressed: _code.text.isEmpty ? null : _connect,
+                onPressed:
+                    (_code.text.isEmpty || !_endpointConfigured) ? null : _connect,
             ),
             StreamBuilder<SessionViewState>(
                 stream: widget.coordinator.states,

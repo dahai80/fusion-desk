@@ -20,7 +20,9 @@ fail() {
 [[ -f "$WEB_TOML" ]] || fail "web config not found at $WEB_TOML; install and configure fusion-desk first"
 [[ -f "$HOST_CONFIG" ]] || fail "host runtime config not found at $HOST_CONFIG; start the host once to generate a session code"
 
-# Extract a TOML string value by key from a file. Ignores comments.
+# Extract a TOML string value by key from a file. Ignores full-line and inline
+# comments; a quoted string value keeps its content and drops any trailing
+# "# ..." comment after the closing quote.
 toml_string() {
     local key="$1" file="$2"
     awk -F '=' -v k="$key" '
@@ -29,7 +31,12 @@ toml_string() {
             split($1, a, /[[:space:]]+/)
             if (a[1] == k) {
                 sub(/^[^=]*=[[:space:]]*/, "", $0)
-                gsub(/^"|"$/, "", $0)
+                if (match($0, /^"[^"]*"/)) {
+                    $0 = substr($0, RSTART + 1, RLENGTH - 2)
+                } else {
+                    sub(/[[:space:]]*#.*$/, "", $0)
+                    gsub(/^"|"$/, "", $0)
+                }
                 print $0
                 exit
             }

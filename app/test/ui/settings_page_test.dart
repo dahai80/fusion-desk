@@ -24,7 +24,7 @@ void main() {
         await tester.pumpWidget(wrap(SettingsPage(
             store: ConnectionSettingsStore(backing),
             strings: UiStrings(UiLocale.en),
-            onVerifyFingerprint: () async => null,
+            onVerifyFingerprint: (endpoint) async => null,
         )));
         await tester.pumpAndSettle();
         expect(find.text('https://100.64.0.2:8443'), findsOneWidget);
@@ -39,7 +39,7 @@ void main() {
         await tester.pumpWidget(wrap(SettingsPage(
             store: store,
             strings: UiStrings(UiLocale.en),
-            onVerifyFingerprint: () async => null,
+            onVerifyFingerprint: (endpoint) async => null,
         )));
         await tester.pumpAndSettle();
         await tester.enterText(
@@ -62,7 +62,7 @@ void main() {
         await tester.pumpWidget(wrap(SettingsPage(
             store: store,
             strings: UiStrings(UiLocale.en),
-            onVerifyFingerprint: () async => null,
+            onVerifyFingerprint: (endpoint) async => null,
         )));
         await tester.pumpAndSettle();
         await tester.enterText(
@@ -73,12 +73,16 @@ void main() {
         expect(backing.values.containsKey(ConnectionSettingsStore.endpointKey), isFalse);
     });
 
-    testWidgets('verify fingerprint fills the cert field', (tester) async {
+    testWidgets('verify fingerprint probes the edited endpoint', (tester) async {
         final backing = FakeStore();
+        Uri? probed;
         await tester.pumpWidget(wrap(SettingsPage(
             store: ConnectionSettingsStore(backing),
             strings: UiStrings(UiLocale.en),
-            onVerifyFingerprint: () async => 'c' * 64,
+            onVerifyFingerprint: (endpoint) async {
+                probed = endpoint;
+                return 'c' * 64;
+            },
         )));
         await tester.pumpAndSettle();
         await tester.enterText(
@@ -86,6 +90,7 @@ void main() {
         await tester.tap(find.byKey(const Key('settings.verify')));
         await tester.pumpAndSettle();
         expect(find.text('c' * 64), findsOneWidget);
+        expect(probed, Uri.parse('https://mac.local:8443'));
     });
 
     testWidgets('reset identity requires confirmation then resets', (tester) async {
@@ -95,7 +100,7 @@ void main() {
         await tester.pumpWidget(wrap(SettingsPage(
             store: store,
             strings: UiStrings(UiLocale.en),
-            onVerifyFingerprint: () async => null,
+            onVerifyFingerprint: (endpoint) async => null,
         )));
         await tester.pumpAndSettle();
         await tester.binding.setSurfaceSize(const Size(800, 1600));

@@ -5,7 +5,14 @@ import 'connection_settings.dart';
 String _encodeEndpointValue(String query) {
     return query.replaceAllMapped(
         RegExp(r'endpoint=([^&]*)'),
-        (match) => 'endpoint=${Uri.encodeQueryComponent(match[1]!)}',
+        (match) {
+            final raw = match[1]!;
+            // A bare-query endpoint may arrive already percent-encoded (copied
+            // from the QR link) or raw. Decode first, then re-encode exactly
+            // once, so encoded values are not double-encoded.
+            final decoded = Uri.decodeQueryComponent(raw);
+            return 'endpoint=${Uri.encodeQueryComponent(decoded)}';
+        },
     );
 }
 

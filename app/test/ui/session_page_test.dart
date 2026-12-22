@@ -150,6 +150,22 @@ void main() {
         expect(clipboards.last['text'], 'pasted-text');
     });
 
+    testWidgets('reconnect banner does not overlap the toolbar', (tester) async {
+        coordinator = await buildConnectedCoordinator(tester, link);
+        await pumpPage(tester);
+        link.drop();
+        await tester.pump();
+        await tester.pump();
+        final banner = tester.getRect(find.byKey(const Key('session.reconnecting')));
+        final logout = tester.getRect(find.byKey(const Key('session.logout')));
+        // The banner must sit below the toolbar, not underneath it.
+        expect(
+            banner.top >= logout.bottom,
+            isTrue,
+            reason: 'banner $banner overlaps toolbar button $logout',
+        );
+    });
+
     testWidgets('decoder failure surfaces an actionable banner', (tester) async {
         coordinator = await buildConnectedCoordinator(tester, link);
         statistics = VideoStatistics(

@@ -6,7 +6,14 @@ import 'package:http/http.dart' as http;
 import '../platform/secure_store.dart';
 import 'native_auth_models.dart';
 
-final class NativeAuthClient {
+abstract interface class AuthClient {
+    Uri get endpoint;
+    set endpoint(Uri value);
+    Future<AuthSession> login(String password);
+    Future<void> logout(AuthSession session);
+}
+
+final class NativeAuthClient implements AuthClient {
   NativeAuthClient({
     required Uri endpoint,
     required this._httpClient,
@@ -22,12 +29,14 @@ final class NativeAuthClient {
   static const maximumResponseBytes = 4096;
   static const requestTimeout = Duration(seconds: 15);
 
+  @override
   Uri endpoint;
   final http.Client _httpClient;
   final SecureStore _secureStore;
   final bool allowInsecureLoopback;
   final DateTime Function() _now;
 
+  @override
   Future<AuthSession> login(String password) async {
     _requireTls(endpoint);
     final uri = endpoint.resolve('/api/native/v1/login');
@@ -82,6 +91,7 @@ final class NativeAuthClient {
     }
   }
 
+  @override
   Future<void> logout(AuthSession session) async {
     try {
       if (session.isExpired(_now())) {

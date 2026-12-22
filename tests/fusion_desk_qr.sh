@@ -28,8 +28,9 @@ openssl req -x509 -newkey rsa:2048 -nodes \
 EXPECTED_FP="$(openssl x509 -in "$HOME_DIR/state/web/web.crt" -outform der | shasum -a 256 | awk '{print $1}')"
 
 cat > "$HOME_DIR/etc/web.toml" <<EOF
-web_listen = "100.64.0.2:8443"
-cert = "$HOME_DIR/state/web/web.crt"
+# Fusion Desk web listener config
+web_listen = "100.64.0.2:8443" # mesh address
+cert = "$HOME_DIR/state/web/web.crt" # enrollment certificate
 key = "$HOME_DIR/state/web/web.key"
 EOF
 

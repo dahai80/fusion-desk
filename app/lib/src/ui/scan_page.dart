@@ -19,6 +19,7 @@ final class ScanPage extends StatefulWidget {
         required this.onPayload,
         this.permissionGranted,
         this.barcodeStream,
+        this.initialScannerError,
         super.key,
     });
 
@@ -26,6 +27,9 @@ final class ScanPage extends StatefulWidget {
     final void Function(ImportPayload payload) onPayload;
     final Future<bool> Function()? permissionGranted;
     final Stream<String>? barcodeStream;
+    // Test seam: seeds the production scanner-error path so denial rendering
+    // is exercised without a real camera. Production leaves this null.
+    final MobileScannerErrorCode? initialScannerError;
 
     @override
     State<ScanPage> createState() => _ScanPageState();
@@ -44,7 +48,23 @@ final class _ScanPageState extends State<ScanPage> {
     @override
     void initState() {
         super.initState();
+        if (widget.initialScannerError != null) {
+            _denied = true;
+            _granted = true;
+            _resolved = false;
+            return;
+        }
         unawaited(_requestPermission());
+    }
+
+    void _onScannerError(MobileScannerException error) {
+        // A denied camera grant surfaces here on the real device. Show the
+        // same manual-entry fallback as the explicit permission probe.
+        debugPrint('scan: scanner error ${error.errorCode}');
+        if (!mounted) {
+            return;
+        }
+        setState(() => _denied = true);
     }
 
     Future<void> _requestPermission() async {
@@ -160,6 +180,23 @@ final class _ScanPageState extends State<ScanPage> {
                             child: MobileScanner(
                                 controller: _controller ??= MobileScannerController(),
                                 onDetect: _onCapture,
+                                onDetectError: (error, stack) {
+                                    if (error is MobileScannerException) {
+                                        _onScannerError(error);
+                                    } else {
+                                        debugPrint('scan: detect error $error');
+                                    }
+                                },
+                                errorBuilder: (context, error) {
+                                    // Defer the state flip until after this
+                                    // build completes.
+                                    WidgetsBinding.instance.addPostFrameCallback(
+                                        (_) => _onScannerError(error),
+                                    );
+                                    return Center(
+                                        child: Text(strings.scanPermissionDenied),
+                                    );
+                                },
                             ),
                         ),
                     ),

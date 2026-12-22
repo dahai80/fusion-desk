@@ -62,6 +62,14 @@ void main() {
             final settings = await store.load();
             expect(settings.endpoint, isNull);
         });
+
+        test('malformed stored cert is ignored on load', () async {
+            final backing = FakeStore();
+            backing.values['settings.web_cert_sha256'] = 'not-hex';
+            final store = ConnectionSettingsStore(backing);
+            final settings = await store.load();
+            expect(settings.certSha256, isEmpty);
+        });
     });
 
     group('validation', () {

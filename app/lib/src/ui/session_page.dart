@@ -128,76 +128,9 @@ final class _SessionPageState extends State<SessionPage> {
             body: Stack(
                 children: [
                     Positioned.fill(child: _videoArea()),
-                    Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        child: SafeArea(
-                            child: StreamBuilder<SessionViewState>(
-                                stream: widget.coordinator.states,
-                                initialData: widget.coordinator.currentState ??
-                                    const SessionIdle(),
-                                builder: (context, snapshot) {
-                                    final state =
-                                        snapshot.data ?? const SessionIdle();
-                                    final children = <Widget>[];
-                                    if (state is SessionReconnecting) {
-                                        children.add(StatusBanner(
-                                            key: const Key('session.reconnecting'),
-                                            text: strings.reconnecting(
-                                                state.attempt,
-                                                state.delay.inSeconds,
-                                            ),
-                                            semanticsLabel: strings.reconnecting(
-                                                state.attempt,
-                                                state.delay.inSeconds,
-                                            ),
-                                        ));
-                                    }
-                                    if (state is SessionWaitingForHost) {
-                                        children.add(StatusBanner(
-                                            text: strings.waitingForHost,
-                                            semanticsLabel: strings.waitingForHost,
-                                        ));
-                                    }
-                                    if (decoderFailed) {
-                                        children.add(StatusBanner(
-                                            key: const Key('session.decoderFailed'),
-                                            text:
-                                                '${strings.decoderFailedTitle}: ${strings.decoderFailedBody}',
-                                            semanticsLabel:
-                                                strings.decoderFailedTitle,
-                                            error: true,
-                                        ));
-                                    }
-                                    if (children.isEmpty) {
-                                        return const SizedBox.shrink();
-                                    }
-                                    return Padding(
-                                        padding: const EdgeInsets.all(12),
-                                        child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: children,
-                                        ),
-                                    );
-                                },
-                            ),
-                        ),
-                    ),
-                    Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        child: SafeArea(
-                            child: Align(
-                                alignment: Alignment.topRight,
-                                child: Padding(
-                                    padding: const EdgeInsets.all(12),
-                                    child: _statsPill(stats),
-                                ),
-                            ),
-                        ),
-                    ),
+                    // Single top stack: toolbar row, then status banners below
+                    // it. The stats pill lives inside the toolbar row so no two
+                    // overlays share the same top band or intercept each other.
                     Positioned(
                         top: 0,
                         left: 0,
@@ -205,40 +138,96 @@ final class _SessionPageState extends State<SessionPage> {
                         child: SafeArea(
                             child: Padding(
                                 padding: const EdgeInsets.all(12),
-                                child: Row(
+                                child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
                                     children: [
-                                        GlassButton(
-                                            buttonKey:
-                                                const Key('session.keyboard'),
-                                            onPressed: () {
-                                                setState(() =>
-                                                    _keyboardVisible =
-                                                        !_keyboardVisible);
+                                        Row(
+                                            children: [
+                                                GlassButton(
+                                                    buttonKey:
+                                                        const Key('session.keyboard'),
+                                                    onPressed: () {
+                                                        setState(() =>
+                                                            _keyboardVisible =
+                                                                !_keyboardVisible);
+                                                    },
+                                                    child: const Icon(Icons.keyboard),
+                                                ),
+                                                const SizedBox(width: 12),
+                                                GlassButton(
+                                                    buttonKey:
+                                                        const Key('session.fullscreen'),
+                                                    onPressed: () =>
+                                                        widget.onToggleFullscreen?.call(),
+                                                    child: const Icon(Icons.fullscreen),
+                                                ),
+                                                const SizedBox(width: 12),
+                                                _statsPill(stats),
+                                                const Spacer(),
+                                                GlassButton(
+                                                    buttonKey:
+                                                        const Key('session.diagnostics'),
+                                                    onPressed: widget.onOpenDiagnostics,
+                                                    child: const Icon(Icons.insights),
+                                                ),
+                                                const SizedBox(width: 12),
+                                                GlassButton(
+                                                    buttonKey:
+                                                        const Key('session.logout'),
+                                                    onPressed: widget.onLogout,
+                                                    child: const Icon(Icons.logout),
+                                                ),
+                                            ],
+                                        ),
+                                        StreamBuilder<SessionViewState>(
+                                            stream: widget.coordinator.states,
+                                            initialData: widget.coordinator.currentState ??
+                                                const SessionIdle(),
+                                            builder: (context, snapshot) {
+                                                final state =
+                                                    snapshot.data ?? const SessionIdle();
+                                                final children = <Widget>[];
+                                                if (state is SessionReconnecting) {
+                                                    children.add(StatusBanner(
+                                                        key: const Key('session.reconnecting'),
+                                                        text: strings.reconnecting(
+                                                            state.attempt,
+                                                            state.delay.inSeconds,
+                                                        ),
+                                                        semanticsLabel: strings.reconnecting(
+                                                            state.attempt,
+                                                            state.delay.inSeconds,
+                                                        ),
+                                                    ));
+                                                }
+                                                if (state is SessionWaitingForHost) {
+                                                    children.add(StatusBanner(
+                                                        text: strings.waitingForHost,
+                                                        semanticsLabel: strings.waitingForHost,
+                                                    ));
+                                                }
+                                                if (decoderFailed) {
+                                                    children.add(StatusBanner(
+                                                        key: const Key('session.decoderFailed'),
+                                                        text:
+                                                            '${strings.decoderFailedTitle}: ${strings.decoderFailedBody}',
+                                                        semanticsLabel:
+                                                            strings.decoderFailedTitle,
+                                                        error: true,
+                                                    ));
+                                                }
+                                                if (children.isEmpty) {
+                                                    return const SizedBox.shrink();
+                                                }
+                                                return Padding(
+                                                    padding: const EdgeInsets.only(top: 12),
+                                                    child: Column(
+                                                        mainAxisSize: MainAxisSize.min,
+                                                        children: children,
+                                                    ),
+                                                );
                                             },
-                                            child: const Icon(Icons.keyboard),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        GlassButton(
-                                            buttonKey:
-                                                const Key('session.fullscreen'),
-                                            onPressed: () =>
-                                                widget.onToggleFullscreen?.call(),
-                                            child:
-                                                const Icon(Icons.fullscreen),
-                                        ),
-                                        const Spacer(),
-                                        GlassButton(
-                                            buttonKey:
-                                                const Key('session.diagnostics'),
-                                            onPressed: widget.onOpenDiagnostics,
-                                            child: const Icon(Icons.insights),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        GlassButton(
-                                            buttonKey:
-                                                const Key('session.logout'),
-                                            onPressed: widget.onLogout,
-                                            child: const Icon(Icons.logout),
                                         ),
                                     ],
                                 ),

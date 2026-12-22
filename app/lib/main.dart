@@ -13,6 +13,7 @@ import 'src/input/coordinates.dart';
 import 'src/input/ime_bridge.dart';
 import 'src/input/input_controller.dart';
 import 'src/platform/method_secure_store.dart';
+import 'src/platform/secure_store.dart';
 import 'src/protocol/media_parser.dart';
 import 'src/platform/method_video_channel.dart';
 import 'src/session/connection_settings.dart';
@@ -33,7 +34,20 @@ import 'src/video/native_video_controller.dart';
 void main() async {
     WidgetsFlutterBinding.ensureInitialized();
     final settingsStore = ConnectionSettingsStore(MethodSecureStore());
-    final settings = await settingsStore.load();
+    ConnectionSettings settings;
+    try {
+        settings = await settingsStore.load();
+    } catch (error) {
+        // A corrupt or unavailable store must not crash first launch. Fall
+        // back to defaults so the operator can reconfigure from Settings.
+        debugPrint('startup: settings load failed: $error');
+        settings = const ConnectionSettings(
+            endpoint: null,
+            certSha256: '',
+            defaultCode: '',
+            defaultPairing: '',
+        );
+    }
     final fallback = Uri.parse(
         const String.fromEnvironment(
             'FUSION_DESK_WEB',
@@ -72,17 +86,26 @@ class _PinnedOverrides extends HttpOverrides {
     }
 }
 
+typedef AuthFactory = AuthClient Function(Uri endpoint, SecureStore store);
+typedef SessionLinkFactory = Future<ConsoleLink> Function(AuthSession session);
+
 final class FusionDeskController extends StatefulWidget {
     const FusionDeskController({
         required this.endpoint,
         required this.settingsStore,
         this.initialSettings,
+        this.secureStore,
+        this.authFactory,
+        this.linkFactory,
         super.key,
     });
 
     final Uri endpoint;
     final ConnectionSettingsStore settingsStore;
     final ConnectionSettings? initialSettings;
+    final SecureStore? secureStore;
+    final AuthFactory? authFactory;
+    final SessionLinkFactory? linkFactory;
 
     @override
     State<FusionDeskController> createState() => _FusionDeskControllerState();
@@ -96,14 +119,35 @@ final class _FusionDeskControllerState extends State<FusionDeskController> {
             defaultCode: '',
             defaultPairing: '',
         );
-    late final NativeAuthClient _auth = NativeAuthClient(
-        endpoint: widget.endpoint,
-        httpClient: http.Client(),
-        secureStore: MethodSecureStore(),
-    );
+    late final SecureStore _secureStore = widget.secureStore ?? MethodSecureStore();
+    late final AuthClient _auth = widget.authFactory != null
+        ? widget.authFactory!(widget.endpoint, _secureStore)
+        : NativeAuthClient(
+            endpoint: widget.endpoint,
+            httpClient: http.Client(),
+            secureStore: _secureStore,
+            allowInsecureLoopback: true,
+        );
     late final HostIdentityStore _identity = HostIdentityStore(MethodSecureStore());
+    AuthSession? _session;
     late final SessionCoordinator _coordinator = SessionCoordinator(
-        linkFactory: () async => ConsoleClientLink(ConsoleClient()),
+        linkFactory: () async {
+            final factory = widget.linkFactory;
+            final session = _session;
+            if (factory != null) {
+                if (session == null) {
+                    throw StateError('no live session for link factory');
+                }
+                return factory(session);
+            }
+            final client = ConsoleClient();
+            final live = session;
+            if (live == null) {
+                throw StateError('connect before login');
+            }
+            await client.connect(_auth.endpoint, live.token);
+            return ConsoleClientLink(client);
+        },
         identity: _identity,
     );
     late final ImeBridge _ime = ImeBridge();
@@ -187,17 +231,21 @@ final class _FusionDeskControllerState extends State<FusionDeskController> {
     }
 
     Future<AuthSession> _onLogin(String password) async {
-        // Apply a saved endpoint change at login time; the pin override for
-        // a new fingerprint takes effect on the next launch.
+        // Apply a saved endpoint/cert change at login time so an edited
+        // fingerprint takes effect immediately, not only on next launch.
         _settings = await widget.settingsStore.load();
         _auth.endpoint = _settings.endpoint ?? widget.endpoint;
-        return _auth.login(password);
+        final cert = _settings.certSha256;
+        HttpOverrides.global = cert.isNotEmpty ? _PinnedOverrides(cert) : null;
+        final session = await _auth.login(password);
+        _session = session;
+        return session;
     }
 
-    Future<String?> _verifyFingerprint() async {
+    Future<String?> _verifyFingerprint(Uri endpoint) async {
         // Read the peer certificate from an independent TLS handshake that
-        // never bypasses the global pin.
-        final endpoint = _settings.endpoint ?? widget.endpoint;
+        // never bypasses the global pin. The endpoint is the one currently
+        // edited in Settings, which may not be persisted yet.
         HttpClient? client;
         try {
             client = HttpClient();
@@ -283,6 +331,19 @@ final class _FusionDeskControllerState extends State<FusionDeskController> {
     }
 
     Future<void> _applyImport(ImportPayload payload) async {
+        // Importing a new gateway invalidates the previous session: tear down
+        // the live link, drop the held session, and remove the stored token so
+        // a stale bearer is never sent to the new endpoint.
+        final previous = _session;
+        _session = null;
+        if (previous != null) {
+            try {
+                await _auth.logout(previous);
+            } catch (error) {
+                debugPrint('import: logout of previous session failed: $error');
+            }
+        }
+        await _coordinator.logout();
         final merged = ConnectionSettings(
             endpoint: payload.endpoint,
             certSha256: payload.certSha256,
@@ -305,14 +366,23 @@ final class _FusionDeskControllerState extends State<FusionDeskController> {
         await _applyImport(payload);
     }
 
+    @visibleForTesting
+    Future<void> debugImportText(String text) => _importText(text);
+
     Future<void> _scanQr(BuildContext context) async {
         final imported = await Navigator.of(context).push<bool>(
             MaterialPageRoute<bool>(
                 builder: (pageContext) => ScanPage(
                     strings: UiStrings(_locale),
-                    onPayload: (payload) {
-                        unawaited(_applyImport(payload));
-                        Navigator.of(pageContext).pop(true);
+                    onPayload: (payload) async {
+                        try {
+                            await _applyImport(payload);
+                            if (pageContext.mounted) {
+                                Navigator.of(pageContext).pop(true);
+                            }
+                        } catch (error) {
+                            debugPrint('import: QR apply failed: $error');
+                        }
                     },
                 ),
             ),
@@ -332,10 +402,15 @@ final class _FusionDeskControllerState extends State<FusionDeskController> {
             locale: _locale == UiLocale.zh ? const Locale('zh') : const Locale('en'),
             home: Builder(
                 builder: (context) => ConnectionPage(
+                    // Keying by the active endpoint resets page-local session
+                    // state after an import, so a stale session on the old
+                    // gateway never survives the switch.
+                    key: ValueKey(_settings.endpoint ?? widget.endpoint),
                     strings: UiStrings(_locale),
                     coordinator: _coordinator,
                     endpoint: _settings.endpoint ?? widget.endpoint,
                     settings: _settings,
+                    session: _session,
                     onLogin: _onLogin,
                     onHostKeyRecovery: () {
                         unawaited(_coordinator.logout());

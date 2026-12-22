@@ -15,7 +15,7 @@ final class SettingsPage extends StatefulWidget {
 
     final ConnectionSettingsStore store;
     final UiStrings strings;
-    final Future<String?> Function() onVerifyFingerprint;
+    final Future<String?> Function(Uri endpoint) onVerifyFingerprint;
 
     @override
     State<SettingsPage> createState() => _SettingsPageState();
@@ -89,7 +89,11 @@ final class _SettingsPageState extends State<SettingsPage> {
     }
 
     Future<void> _verify() async {
-        final fingerprint = await widget.onVerifyFingerprint();
+        final endpoint = Uri.tryParse(_endpoint.text.trim());
+        if (endpoint == null) {
+            return;
+        }
+        final fingerprint = await widget.onVerifyFingerprint(endpoint);
         if (!mounted || fingerprint == null) {
             return;
         }
