@@ -3,15 +3,21 @@ import 'dart:ui';
 
 import '../platform/video_channel.dart';
 import '../protocol/keyframe_gate.dart';
+import '../protocol/models.dart';
 import 'frame_queue.dart';
 import 'video_statistics.dart';
 
 /// Decoder configuration for one resolution/format generation.
 final class H264Config {
-    const H264Config({required this.width, required this.height});
+    const H264Config({
+        required this.width,
+        required this.height,
+        this.codec = VideoCodec.h264,
+    });
 
     final int width;
     final int height;
+    final VideoCodec codec;
 }
 
 /// Outcome of handing one frame to the controller. [shouldAck] is true for
@@ -162,7 +168,7 @@ final class NativeVideoController {
                 reason: 'staleGeneration',
             );
         }
-        final keyframe = annexBHasKeyframe(annexB);
+        final keyframe = annexBHasKeyframe(annexB, codec: _config?.codec ?? VideoCodec.h264);
         if (_queue.expectKeyframe && !keyframe) {
             _stats.droppedByKeyframeGate++;
             return const FrameAdmission(
@@ -241,12 +247,18 @@ final class NativeVideoController {
     }
 }
 
-/// Scans an Annex B byte stream for an IDR NAL unit (type 5), the H.264
-/// keyframe marker.
-bool annexBHasKeyframe(Uint8List bytes) {
+/// Scans an Annex B byte stream for an intra random access point. For H.264
+/// that is the IDR slice (NAL type 5); for H.265 the VCL NAL header is two
+/// bytes and IDR/CRA live in types 16-21.
+bool annexBHasKeyframe(Uint8List bytes, {VideoCodec codec = VideoCodec.h264}) {
     for (var i = 0; i + 3 < bytes.length; i++) {
         if (bytes[i] == 0 && bytes[i + 1] == 0 && bytes[i + 2] == 1) {
-            if ((bytes[i + 3] & 0x1f) == 5) {
+            if (codec == VideoCodec.h265) {
+                final type = (bytes[i + 3] >> 1) & 0x3f;
+                if (type >= 16 && type <= 21) {
+                    return true;
+                }
+            } else if ((bytes[i + 3] & 0x1f) == 5) {
                 return true;
             }
         }

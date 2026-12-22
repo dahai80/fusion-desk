@@ -92,7 +92,11 @@ final class _FusionDeskControllerState extends State<FusionDeskController> {
             return;
         }
         final header = packet.header;
-        if (header == null || header.codec != VideoCodec.h264) {
+        if (header == null) {
+            return;
+        }
+        if (header.codec != VideoCodec.h264 && header.codec != VideoCodec.h265) {
+            debugPrint('video: unsupported codec ${header.codec.name}');
             return;
         }
         unawaited(_ensureDecoder(header));
@@ -109,11 +113,16 @@ final class _FusionDeskControllerState extends State<FusionDeskController> {
 
     Future<void> _ensureDecoder(VideoHeader header) async {
         final size = Size(header.width.toDouble(), header.height.toDouble());
+        final config = H264Config(
+            width: header.width,
+            height: header.height,
+            codec: header.codec,
+        );
         final known = _decodedSize;
         if (known == null) {
             _decodedSize = size;
             await _video.prepare(size);
-            await _video.start(H264Config(width: header.width, height: header.height));
+            await _video.start(config);
             return;
         }
         if (known != size) {

@@ -27,9 +27,10 @@ final class MethodVideoChannel implements VideoChannel {
     @override
     Future<DecoderStatus> start(H264Config config) async {
         final report = await _channel
-            .invokeMethod<Map<Object?, Object?>>('start', <String, int>{
+            .invokeMethod<Map<Object?, Object?>>('start', <String, Object?>{
           'width': config.width,
           'height': config.height,
+          'codec': config.codec.name,
         });
         if (report == null) {
             return DecoderStatus.failed;

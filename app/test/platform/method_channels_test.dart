@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fusion_desk/src/platform/method_secure_store.dart';
 import 'package:fusion_desk/src/platform/method_video_channel.dart';
+import 'package:fusion_desk/src/protocol/models.dart';
 import 'package:fusion_desk/src/video/frame_queue.dart';
 import 'package:fusion_desk/src/video/native_video_controller.dart';
 import 'package:fusion_desk/src/video/video_statistics.dart';
@@ -101,6 +102,11 @@ void main() {
             expect(status, DecoderStatus.hardware);
             expect(calls.single.arguments['width'], 1920);
             expect(calls.single.arguments['height'], 1080);
+        });
+
+        test('start carries the codec to the platform side', () async {
+            await channel.start(const H264Config(width: 640, height: 480, codec: VideoCodec.h265));
+            expect(calls.single.arguments['codec'], 'h265');
         });
 
         test('decode forwards frame bytes and returns the acceptance', () async {
