@@ -107,7 +107,7 @@ void main() {
     testWidgets('safety code is displayed once connected', (tester) async {
         coordinator = await buildConnectedCoordinator(tester, link);
         await pumpPage(tester);
-        expect(find.text('482'), findsOneWidget);
+        expect(find.textContaining('482'), findsOneWidget);
     });
 
     testWidgets('reconnect status is announced', (tester) async {
@@ -179,6 +179,70 @@ void main() {
             .toList();
         expect(texts, <Object>['nihao']);
         expect(ime.composing, isFalse);
+    });
+
+    testWidgets('session chrome auto-hides after 3s idle', (tester) async {
+        coordinator = await buildConnectedCoordinator(tester, link);
+        await pumpPage(tester);
+        expect(find.byKey(const Key('session.chrome')), findsOneWidget);
+        await tester.pump(const Duration(seconds: 4));
+        expect(find.byKey(const Key('session.chrome')), findsNothing);
+    });
+
+    testWidgets('tap on session toggles chrome back on', (tester) async {
+        coordinator = await buildConnectedCoordinator(tester, link);
+        await pumpPage(tester);
+        await tester.pump(const Duration(seconds: 4));
+        expect(find.byKey(const Key('session.chrome')), findsNothing);
+        await tester.tap(find.byKey(const Key('session.videoTap')));
+        await tester.pump();
+        expect(find.byKey(const Key('session.chrome')), findsOneWidget);
+    });
+
+    testWidgets('stats micro-pill shows decoder status', (tester) async {
+        coordinator = await buildConnectedCoordinator(tester, link);
+        statistics = VideoStatistics(status: DecoderStatus.hardware, decoded: 42);
+        await pumpPage(tester);
+        expect(find.byKey(const Key('session.stats')), findsOneWidget);
+    });
+
+    testWidgets('keyboard glass button toggles IME row', (tester) async {
+        coordinator = await buildConnectedCoordinator(tester, link);
+        await pumpPage(tester);
+        expect(find.byKey(const Key('session.keyboard')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('session.keyboard')));
+        await tester.pump();
+        expect(find.byKey(const Key('session.ime')), findsNothing);
+        await tester.tap(find.byKey(const Key('session.keyboard')));
+        await tester.pump();
+        expect(find.byKey(const Key('session.ime')), findsOneWidget);
+    });
+
+    testWidgets('fullscreen glass button invokes callback', (tester) async {
+        coordinator = await buildConnectedCoordinator(tester, link);
+        var toggled = 0;
+        await tester.pumpWidget(
+            MaterialApp(
+                theme: fusionTheme(Brightness.light),
+                home: SessionPage(
+                    strings: UiStrings(UiLocale.en),
+                    coordinator: coordinator,
+                    input: input,
+                    ime: ime,
+                    textureId: 3,
+                    readStatistics: () => statistics,
+                    onInputEvents: (events) {},
+                    onDisconnect: () {},
+                    onLogout: () {},
+                    onOpenDiagnostics: () {},
+                    onToggleFullscreen: () => toggled++,
+                ),
+            ),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('session.fullscreen')));
+        await tester.pump();
+        expect(toggled, 1);
     });
 
     testWidgets('disconnect and diagnostics buttons are wired', (tester) async {

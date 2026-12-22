@@ -74,25 +74,58 @@ final class _DiagnosticsPageState extends State<DiagnosticsPage> {
             ),
             body: SafeArea(
                 child: ListView(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.symmetric(vertical: 16),
                     children: [
-                        InfoCard(
+                        GroupedCard(
                             title: strings.statusLabel,
                             children: [
-                                Text('${strings.statusLabel}: $status'),
-                                Text('${strings.framesLabel}: ${stats.decoded}'),
-                                Text('${strings.failuresLabel}: ${stats.decodeFailures}'),
-                                Text('${strings.keyframeRequestsLabel}: ${stats.keyframeRequests}'),
-                                Text('${strings.droppedLabel}: ${stats.droppedByQueue}'),
+                                StatRow(label: strings.statusLabel, value: status),
+                                StatRow(
+                                    label: strings.framesLabel,
+                                    value: '${stats.decoded}',
+                                ),
+                                StatRow(
+                                    label: strings.failuresLabel,
+                                    value: '${stats.decodeFailures}',
+                                ),
+                                StatRow(
+                                    label: strings.keyframeRequestsLabel,
+                                    value: '${stats.keyframeRequests}',
+                                ),
+                                StatRow(
+                                    label: strings.droppedLabel,
+                                    value: '${stats.droppedByQueue}',
+                                ),
                             ],
                         ),
-                        const SizedBox(height: 12),
-                        InfoCard(
-                            title: strings.diagnostics,
+                        const SizedBox(height: 24),
+                        GroupedCard(
+                            title: strings.diagnosticsLog,
                             children: [
-                                if (_messages.isEmpty) Text(strings.statusLabel),
-                                for (final message in _messages)
-                                    Text(message, style: Theme.of(context).textTheme.bodySmall),
+                                if (_messages.isEmpty)
+                                    Padding(
+                                        padding: const EdgeInsets.all(16),
+                                        child: Text(
+                                            strings.statusLabel,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall,
+                                        ),
+                                    )
+                                else
+                                    for (final message in _messages)
+                                        Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 16,
+                                                vertical: 8,
+                                            ),
+                                            child: Text(
+                                                message,
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .bodySmall,
+                                            ),
+                                        ),
                             ],
                         ),
                     ],

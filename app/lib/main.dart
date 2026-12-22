@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'src/auth/native_auth_client.dart';
@@ -124,6 +124,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController> {
     final UiLocale _locale = UiLocale.en;
     Size? _decodedSize;
     StreamSubscription<Uint8List>? _mediaSub;
+    bool _fullscreen = false;
 
     @override
     void initState() {
@@ -263,6 +264,18 @@ final class _FusionDeskControllerState extends State<FusionDeskController> {
                                 ),
                             ),
                         );
+                    },
+                    onToggleFullscreen: () {
+                        if (_fullscreen) {
+                            SystemChrome.setEnabledSystemUIMode(
+                                SystemUiMode.edgeToEdge,
+                            );
+                        } else {
+                            SystemChrome.setEnabledSystemUIMode(
+                                SystemUiMode.immersiveSticky,
+                            );
+                        }
+                        _fullscreen = !_fullscreen;
                     },
                 ),
             ),

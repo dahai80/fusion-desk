@@ -114,6 +114,9 @@ final class UiStrings {
         '相机权限未开启。可在系统设置中开启，或改用粘贴链接导入。',
     );
     String get notConfigured => _pick('Not configured', '未配置');
+    String get sessionKeyboard => _pick('Keyboard', '键盘');
+    String get sessionFullscreen => _pick('Fullscreen', '全屏');
+    String get diagnosticsLog => _pick('Log', '日志');
 
     String reconnecting(Object attempt, Object seconds) => _pick(
         'Reconnecting (attempt $attempt, next in ${seconds}s)…',

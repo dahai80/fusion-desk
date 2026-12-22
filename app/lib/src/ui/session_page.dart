@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -8,11 +10,13 @@ import '../session/session_models.dart';
 import '../video/video_statistics.dart';
 import 'components.dart';
 import 'localization.dart';
+import 'theme.dart';
 
-/// Live remote session view: video texture, safety code, clipboard actions,
-/// the local IME composition area, and release-all wired disconnect. Input
-/// events flow to the host through [onInputEvents]; the page holds no
-/// transport or platform logic.
+/// Live remote session view: fullscreen video texture with iOS-style overlay
+/// chrome (safety code, clipboard, IME, disconnect) that auto-hides after 3 s
+/// idle and toggles on tap. Glass keyboard/fullscreen buttons float over the
+/// video; a stats micro-pill shows decoder status. Input events flow to the
+/// host through [onInputEvents]; the page holds no transport logic.
 final class SessionPage extends StatefulWidget {
     const SessionPage({
         required this.strings,
@@ -25,6 +29,7 @@ final class SessionPage extends StatefulWidget {
         required this.onDisconnect,
         required this.onLogout,
         required this.onOpenDiagnostics,
+        this.onToggleFullscreen,
         super.key,
     });
 
@@ -38,6 +43,7 @@ final class SessionPage extends StatefulWidget {
     final void Function() onDisconnect;
     final void Function() onLogout;
     final void Function() onOpenDiagnostics;
+    final VoidCallback? onToggleFullscreen;
 
     @override
     State<SessionPage> createState() => _SessionPageState();
@@ -47,11 +53,40 @@ typedef VideoStatisticsReader = VideoStatistics Function();
 
 final class _SessionPageState extends State<SessionPage> {
     final _imeText = TextEditingController();
+    Timer? _chromeTimer;
+    bool _chromeVisible = true;
+    bool _keyboardVisible = true;
+
+    @override
+    void initState() {
+        super.initState();
+        _armChromeTimer();
+    }
 
     @override
     void dispose() {
+        _chromeTimer?.cancel();
         _imeText.dispose();
         super.dispose();
+    }
+
+    void _armChromeTimer() {
+        _chromeTimer?.cancel();
+        _chromeTimer = Timer(const Duration(seconds: 3), () {
+            if (!mounted) {
+                return;
+            }
+            setState(() => _chromeVisible = false);
+        });
+    }
+
+    void _toggleChrome() {
+        setState(() => _chromeVisible = !_chromeVisible);
+        if (_chromeVisible) {
+            _armChromeTimer();
+        } else {
+            _chromeTimer?.cancel();
+        }
     }
 
     void _commitIme() {
@@ -89,74 +124,210 @@ final class _SessionPageState extends State<SessionPage> {
         final decoderFailed =
             stats.status == DecoderStatus.failed || stats.terminal;
         return Scaffold(
-            appBar: AppBar(
-                title: Text(strings.sessionTitle),
-                actions: [
-                    IconButton(
-                        key: const Key('session.diagnostics'),
-                        tooltip: strings.diagnostics,
-                        onPressed: widget.onOpenDiagnostics,
-                        icon: const Icon(Icons.insights),
+            backgroundColor: Colors.black,
+            body: Stack(
+                children: [
+                    Positioned.fill(child: _videoArea()),
+                    Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: SafeArea(
+                            child: StreamBuilder<SessionViewState>(
+                                stream: widget.coordinator.states,
+                                initialData: widget.coordinator.currentState ??
+                                    const SessionIdle(),
+                                builder: (context, snapshot) {
+                                    final state =
+                                        snapshot.data ?? const SessionIdle();
+                                    final children = <Widget>[];
+                                    if (state is SessionReconnecting) {
+                                        children.add(StatusBanner(
+                                            key: const Key('session.reconnecting'),
+                                            text: strings.reconnecting(
+                                                state.attempt,
+                                                state.delay.inSeconds,
+                                            ),
+                                            semanticsLabel: strings.reconnecting(
+                                                state.attempt,
+                                                state.delay.inSeconds,
+                                            ),
+                                        ));
+                                    }
+                                    if (state is SessionWaitingForHost) {
+                                        children.add(StatusBanner(
+                                            text: strings.waitingForHost,
+                                            semanticsLabel: strings.waitingForHost,
+                                        ));
+                                    }
+                                    if (decoderFailed) {
+                                        children.add(StatusBanner(
+                                            key: const Key('session.decoderFailed'),
+                                            text:
+                                                '${strings.decoderFailedTitle}: ${strings.decoderFailedBody}',
+                                            semanticsLabel:
+                                                strings.decoderFailedTitle,
+                                            error: true,
+                                        ));
+                                    }
+                                    if (children.isEmpty) {
+                                        return const SizedBox.shrink();
+                                    }
+                                    return Padding(
+                                        padding: const EdgeInsets.all(12),
+                                        child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: children,
+                                        ),
+                                    );
+                                },
+                            ),
+                        ),
                     ),
-                    IconButton(
-                        key: const Key('session.logout'),
-                        tooltip: strings.logout,
-                        onPressed: widget.onLogout,
-                        icon: const Icon(Icons.logout),
+                    Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: SafeArea(
+                            child: Align(
+                                alignment: Alignment.topRight,
+                                child: Padding(
+                                    padding: const EdgeInsets.all(12),
+                                    child: _statsPill(stats),
+                                ),
+                            ),
+                        ),
                     ),
+                    Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: SafeArea(
+                            child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Row(
+                                    children: [
+                                        GlassButton(
+                                            buttonKey:
+                                                const Key('session.keyboard'),
+                                            onPressed: () {
+                                                setState(() =>
+                                                    _keyboardVisible =
+                                                        !_keyboardVisible);
+                                            },
+                                            child: const Icon(Icons.keyboard),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        GlassButton(
+                                            buttonKey:
+                                                const Key('session.fullscreen'),
+                                            onPressed: () =>
+                                                widget.onToggleFullscreen?.call(),
+                                            child:
+                                                const Icon(Icons.fullscreen),
+                                        ),
+                                        const Spacer(),
+                                        GlassButton(
+                                            buttonKey:
+                                                const Key('session.diagnostics'),
+                                            onPressed: widget.onOpenDiagnostics,
+                                            child: const Icon(Icons.insights),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        GlassButton(
+                                            buttonKey:
+                                                const Key('session.logout'),
+                                            onPressed: widget.onLogout,
+                                            child: const Icon(Icons.logout),
+                                        ),
+                                    ],
+                                ),
+                            ),
+                        ),
+                    ),
+                    if (_chromeVisible)
+                        Positioned(
+                            key: const Key('session.chrome'),
+                            bottom: 0,
+                            left: 0,
+                            right: 0,
+                            child: SafeArea(
+                                child: Container(
+                                    decoration: BoxDecoration(
+                                        color: FusionColors.glassFill(
+                                            Theme.of(context).brightness,
+                                        ),
+                                        borderRadius:
+                                            const BorderRadius.vertical(
+                                                top: Radius.circular(20),
+                                            ),
+                                    ),
+                                    padding: const EdgeInsets.all(12),
+                                    child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                            _safetyCard(),
+                                            _clipboardRow(),
+                                            if (_keyboardVisible) _imeArea(),
+                                            Padding(
+                                                padding:
+                                                    const EdgeInsets.only(top: 8),
+                                                child: FilledButton.tonal(
+                                                    key: const Key(
+                                                        'session.disconnect',
+                                                    ),
+                                                    onPressed:
+                                                        widget.onDisconnect,
+                                                    child: Text(
+                                                        strings.disconnect,
+                                                    ),
+                                                ),
+                                            ),
+                                        ],
+                                    ),
+                                ),
+                            ),
+                        ),
                 ],
             ),
-            body: SafeArea(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+        );
+    }
+
+    Widget _statsPill(VideoStatistics stats) {
+        final status = switch (stats.status) {
+            DecoderStatus.idle => 'idle',
+            DecoderStatus.hardware => 'HW',
+            DecoderStatus.software => 'SW',
+            DecoderStatus.failed => 'failed',
+        };
+        final ok = stats.status != DecoderStatus.failed;
+        return KeyedSubtree(
+            key: const Key('session.stats'),
+            child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                    color: FusionColors.glassFill(Theme.of(context).brightness),
+                    borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                        StreamBuilder<SessionViewState>(
-                            stream: widget.coordinator.states,
-                            initialData:
-                                widget.coordinator.currentState ?? const SessionIdle(),
-                            builder: (context, snapshot) {
-                                final state = snapshot.data ?? const SessionIdle();
-                                if (state is SessionReconnecting) {
-                                    return StatusBanner(
-                                        key: const Key('session.reconnecting'),
-                                        text: strings.reconnecting(
-                                            state.attempt,
-                                            state.delay.inSeconds,
-                                        ),
-                                        semanticsLabel: strings.reconnecting(
-                                            state.attempt,
-                                            state.delay.inSeconds,
-                                        ),
-                                    );
-                                }
-                                if (state is SessionWaitingForHost) {
-                                    return StatusBanner(
-                                        text: strings.waitingForHost,
-                                        semanticsLabel: strings.waitingForHost,
-                                    );
-                                }
-                                return const SizedBox.shrink();
-                            },
+                        Icon(
+                            ok ? Icons.videocam : Icons.videocam_off,
+                            size: 16,
+                            color: ok
+                                ? FusionColors.success(
+                                    Theme.of(context).brightness,
+                                )
+                                : FusionColors.destructive(
+                                    Theme.of(context).brightness,
+                                ),
                         ),
-                        if (decoderFailed)
-                            StatusBanner(
-                                key: const Key('session.decoderFailed'),
-                                text:
-                                    '${strings.decoderFailedTitle}: ${strings.decoderFailedBody}',
-                                semanticsLabel: strings.decoderFailedTitle,
-                                error: true,
-                            ),
-                        Expanded(child: _videoArea()),
-                        _safetyCard(),
-                        _clipboardRow(),
-                        _imeArea(),
-                        Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: FilledButton.tonal(
-                                key: const Key('session.disconnect'),
-                                onPressed: widget.onDisconnect,
-                                child: Text(strings.disconnect),
-                            ),
+                        const SizedBox(width: 8),
+                        Text(
+                            '$status ${stats.decoded}',
+                            style: Theme.of(context).textTheme.labelSmall,
                         ),
                     ],
                 ),
@@ -166,23 +337,21 @@ final class _SessionPageState extends State<SessionPage> {
 
     Widget _videoArea() {
         final textureId = widget.textureId;
-        if (textureId == null) {
-            return Container(
-                margin: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(16),
-                ),
-                alignment: Alignment.center,
-                child: Text(widget.strings.sessionTitle),
-            );
-        }
-        return Padding(
-            padding: const EdgeInsets.all(12),
-            child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: Texture(textureId: textureId),
-            ),
+        final child = textureId == null
+            ? Container(
+                  color: Colors.black,
+                  alignment: Alignment.center,
+                  child: Text(
+                      widget.strings.sessionTitle,
+                      style: const TextStyle(color: Colors.white),
+                  ),
+              )
+            : Texture(textureId: textureId);
+        return GestureDetector(
+            key: const Key('session.videoTap'),
+            behavior: HitTestBehavior.opaque,
+            onTap: _toggleChrome,
+            child: child,
         );
     }
 
@@ -193,10 +362,15 @@ final class _SessionPageState extends State<SessionPage> {
             return const SizedBox.shrink();
         }
         return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: InfoCard(
-                title: widget.strings.safetyCodeLabel,
-                children: [Text(safety)],
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                    Text(
+                        '${widget.strings.safetyCodeLabel}: $safety',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                ],
             ),
         );
     }
@@ -204,7 +378,7 @@ final class _SessionPageState extends State<SessionPage> {
     Widget _clipboardRow() {
         final strings = widget.strings;
         return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
                 children: [
                     Expanded(
@@ -230,7 +404,7 @@ final class _SessionPageState extends State<SessionPage> {
     Widget _imeArea() {
         final strings = widget.strings;
         return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
                 children: [
                     Expanded(
