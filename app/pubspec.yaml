@@ -9,6 +9,7 @@ dependencies:
     http: 1.6.0
     web_socket_channel: 3.0.3
     crypto: ^3.0.8
+    mobile_scanner: ^7.0.0
 
 environment:
     sdk: "3.14.3"

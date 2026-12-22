@@ -18,11 +18,13 @@ import 'src/platform/method_video_channel.dart';
 import 'src/session/connection_settings.dart';
 import 'src/session/console_client.dart';
 import 'src/session/host_identity_store.dart';
+import 'src/session/import_payload.dart';
 import 'src/session/session_coordinator.dart';
 import 'src/session/session_models.dart';
 import 'src/ui/connection_page.dart';
 import 'src/ui/diagnostics_page.dart';
 import 'src/ui/localization.dart';
+import 'src/ui/scan_page.dart';
 import 'src/ui/session_page.dart';
 import 'src/ui/settings_page.dart';
 import 'src/ui/theme.dart';
@@ -267,6 +269,46 @@ final class _FusionDeskControllerState extends State<FusionDeskController> {
         );
     }
 
+    Future<void> _applyImport(ImportPayload payload) async {
+        final merged = ConnectionSettings(
+            endpoint: payload.endpoint,
+            certSha256: payload.certSha256,
+            defaultCode: payload.code,
+            defaultPairing: _settings.defaultPairing,
+        );
+        await widget.settingsStore.save(merged);
+        HttpOverrides.global = _PinnedOverrides(payload.certSha256);
+        _auth.endpoint = payload.endpoint;
+        if (mounted) {
+            setState(() => _settings = merged);
+        }
+        debugPrint('import: applied endpoint ${payload.endpoint.host}');
+    }
+
+    Future<void> _importText(String text) async {
+        // Throws FormatException for the page to surface; only a valid payload
+        // mutates stored settings or the certificate pin.
+        final payload = parseImportPayload(text);
+        await _applyImport(payload);
+    }
+
+    Future<void> _scanQr(BuildContext context) async {
+        final imported = await Navigator.of(context).push<bool>(
+            MaterialPageRoute<bool>(
+                builder: (pageContext) => ScanPage(
+                    strings: UiStrings(_locale),
+                    onPayload: (payload) {
+                        unawaited(_applyImport(payload));
+                        Navigator.of(pageContext).pop(true);
+                    },
+                ),
+            ),
+        );
+        if (imported == true && mounted) {
+            setState(() {});
+        }
+    }
+
     @override
     Widget build(BuildContext context) {
         return MaterialApp(
@@ -287,6 +329,8 @@ final class _FusionDeskControllerState extends State<FusionDeskController> {
                     },
                     onConnected: (state) => _onConnected(state, context),
                     onOpenSettings: () => _openSettings(context),
+                    onScanQr: () => _scanQr(context),
+                    onImportText: _importText,
                 ),
             ),
         );
