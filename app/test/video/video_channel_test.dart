@@ -20,18 +20,18 @@ final class FakeVideoChannel implements VideoChannel {
     bool disposed = false;
 
     @override
-    int? createTexture() {
+    Future<int?> createTexture() async {
         return nextTextureId;
     }
 
     @override
-    DecoderStatus start(H264Config config) {
+    Future<DecoderStatus> start(H264Config config) async {
         started.add(config);
         return startStatus;
     }
 
     @override
-    bool decode(VideoFrame frame) {
+    Future<bool> decode(VideoFrame frame) async {
         if (!decodeResult) {
             return false;
         }
@@ -40,12 +40,12 @@ final class FakeVideoChannel implements VideoChannel {
     }
 
     @override
-    void destroyTexture(int textureId) {
+    Future<void> destroyTexture(int textureId) async {
         destroyed.add(textureId);
     }
 
     @override
-    void dispose() {
+    Future<void> dispose() async {
         disposed = true;
     }
 }
@@ -70,12 +70,12 @@ void main() {
         );
     }
 
-    FrameAdmission submit(
+    Future<FrameAdmission> submit(
         int sequence, {
             List<int> bytes = interAnnexb,
             int generation = 1,
             int offsetMs = 0,
-        }) {
+        }) async {
         clockStart = clockStart.add(Duration(milliseconds: offsetMs));
         return controller.submit(
             sequence: sequence,
@@ -85,7 +85,12 @@ void main() {
         );
     }
 
-    setUp(() {
+    Future<void> prime() async {
+        await controller.prepare(const Size(800, 450));
+        await controller.start(const H264Config(width: 1920, height: 1080));
+    }
+
+    setUp(() async {
         channel = FakeVideoChannel();
         diagnostics.clear();
         keyframeRequests.clear();
@@ -96,91 +101,88 @@ void main() {
     });
 
     group('prepare', () {
-        test('returns the texture id from the channel', () {
-            expect(controller.prepare(const Size(800, 450)), 7);
+        test('returns the texture id from the channel', () async {
+            expect(await controller.prepare(const Size(800, 450)), 7);
             expect(controller.statistics.status, DecoderStatus.idle);
         });
 
-        test('a failed texture creation fails visibly', () {
+        test('a failed texture creation fails visibly', () async {
             channel.nextTextureId = null;
-            expect(controller.prepare(const Size(800, 450)), isNull);
+            expect(await controller.prepare(const Size(800, 450)), isNull);
             expect(controller.statistics.status, DecoderStatus.failed);
             expect(diagnostics, isNotEmpty);
         });
     });
 
     group('start', () {
-        test('hardware decoding is accepted', () {
-            controller.prepare(const Size(800, 450));
-            controller.start(const H264Config(width: 1920, height: 1080));
+        test('hardware decoding is accepted', () async {
+            await prime();
             expect(controller.statistics.status, DecoderStatus.hardware);
-            expect(submit(1, bytes: idrAnnexb).accepted, isTrue);
+            expect((await submit(1, bytes: idrAnnexb)).accepted, isTrue);
             expect(channel.decoded, hasLength(1));
         });
 
-        test('software decoding is never accepted', () {
+        test('software decoding is never accepted', () async {
             channel.startStatus = DecoderStatus.software;
-            controller.prepare(const Size(800, 450));
-            controller.start(const H264Config(width: 1920, height: 1080));
+            await prime();
             expect(controller.statistics.status, DecoderStatus.failed);
             expect(controller.statistics.terminal, isTrue);
-            expect(submit(1, bytes: idrAnnexb).accepted, isFalse);
+            expect((await submit(1, bytes: idrAnnexb)).accepted, isFalse);
             expect(channel.decoded, isEmpty);
             expect(diagnostics, isNotEmpty);
         });
     });
 
     group('admission', () {
-        setUp(() {
-            controller.prepare(const Size(800, 450));
-            controller.start(const H264Config(width: 1920, height: 1080));
+        setUp(() async {
+            await prime();
         });
 
-        test('stale generation frames are dropped but still acknowledged', () {
-            final stale = submit(1, generation: 0);
+        test('stale generation frames are dropped but still acknowledged', () async {
+            final stale = await submit(1, generation: 0);
             expect(stale.accepted, isFalse);
             expect(stale.shouldAck, isTrue);
             expect(controller.statistics.droppedStale, 1);
             expect(channel.decoded, isEmpty);
         });
 
-        test('duplicate and out-of-order sequences do not corrupt state', () {
-            expect(submit(10).accepted, isTrue);
-            expect(submit(5).accepted, isTrue);
-            expect(submit(10).accepted, isTrue);
+        test('duplicate and out-of-order sequences do not corrupt state', () async {
+            expect((await submit(10)).accepted, isTrue);
+            expect((await submit(5)).accepted, isTrue);
+            expect((await submit(10)).accepted, isTrue);
             expect(channel.decoded, hasLength(3));
             expect(controller.statistics.decoded, 3);
         });
 
-        test('keyframe-only restart after reset', () {
-            expect(submit(1, bytes: idrAnnexb).accepted, isTrue);
+        test('keyframe-only restart after reset', () async {
+            expect((await submit(1, bytes: idrAnnexb)).accepted, isTrue);
             controller.reset();
-            final inter = submit(2);
+            final inter = await submit(2);
             expect(inter.accepted, isFalse);
             expect(controller.statistics.droppedByKeyframeGate, 1);
-            expect(submit(3, bytes: idrAnnexb).accepted, isTrue);
-            expect(submit(4).accepted, isTrue);
+            expect((await submit(3, bytes: idrAnnexb)).accepted, isTrue);
+            expect((await submit(4)).accepted, isTrue);
             expect(channel.decoded, hasLength(3));
         });
 
-        test('resize to a new size restarts on a keyframe', () {
-            expect(submit(1, bytes: idrAnnexb).accepted, isTrue);
-            controller.resize(const Size(1280, 720));
-            expect(submit(2).accepted, isFalse);
-            expect(submit(3, bytes: idrAnnexb).accepted, isTrue);
+        test('resize to a new size restarts on a keyframe', () async {
+            expect((await submit(1, bytes: idrAnnexb)).accepted, isTrue);
+            await controller.resize(const Size(1280, 720));
+            expect((await submit(2)).accepted, isFalse);
+            expect((await submit(3, bytes: idrAnnexb)).accepted, isTrue);
             expect(channel.started, hasLength(2));
             expect(channel.started.last.width, 1280);
         });
 
-        test('resize to the same size does not restart', () {
-            expect(submit(1, bytes: idrAnnexb).accepted, isTrue);
-            controller.resize(const Size(1920, 1080));
+        test('resize to the same size does not restart', () async {
+            expect((await submit(1, bytes: idrAnnexb)).accepted, isTrue);
+            await controller.resize(const Size(1920, 1080));
             expect(channel.started, hasLength(1));
-            expect(submit(2).accepted, isTrue);
+            expect((await submit(2)).accepted, isTrue);
         });
 
-        test('an oversize packet closes the controller visibly', () {
-            final admission = submit(
+        test('an oversize packet closes the controller visibly', () async {
+            final admission = await submit(
                 1,
                 bytes: List<int>.filled(33 * 1024 * 1024, 0),
             );
@@ -188,56 +190,54 @@ void main() {
             expect(controller.statistics.terminal, isTrue);
             expect(controller.statistics.closeReason, 'oversizePacket');
             expect(diagnostics, isNotEmpty);
-            expect(submit(2).accepted, isFalse);
+            expect((await submit(2)).accepted, isFalse);
         });
     });
 
     group('decode failures', () {
-        setUp(() {
-            controller.prepare(const Size(800, 450));
-            controller.start(const H264Config(width: 1920, height: 1080));
+        setUp(() async {
+            await prime();
         });
 
-        test('failures request keyframes through the throttled gate', () {
+        test('failures request keyframes through the throttled gate', () async {
             channel.decodeResult = false;
-            expect(submit(1, bytes: idrAnnexb).accepted, isTrue);
+            expect((await submit(1, bytes: idrAnnexb)).accepted, isTrue);
             expect(keyframeRequests, hasLength(1));
             // Inside the 500 ms gate window: no second request.
-            expect(submit(2, offsetMs: 100).accepted, isTrue);
+            expect((await submit(2, offsetMs: 100)).accepted, isTrue);
             expect(keyframeRequests, hasLength(1));
-            expect(submit(3, offsetMs: 500).accepted, isTrue);
+            expect((await submit(3, offsetMs: 500)).accepted, isTrue);
             expect(keyframeRequests, hasLength(2));
             expect(controller.statistics.keyframeRequests, 2);
         });
 
-        test('repeated failures become terminal', () {
+        test('repeated failures become terminal', () async {
             channel.decodeResult = false;
             for (var i = 1; i <= 5; i++) {
-                submit(i, bytes: idrAnnexb);
+                await submit(i, bytes: idrAnnexb);
             }
             expect(controller.statistics.terminal, isTrue);
             expect(controller.statistics.status, DecoderStatus.failed);
             expect(diagnostics, isNotEmpty);
             final before = keyframeRequests.length;
-            expect(submit(6).accepted, isFalse);
+            expect((await submit(6)).accepted, isFalse);
             expect(keyframeRequests, hasLength(before));
             expect(channel.decoded, isEmpty);
         });
     });
 
     group('acknowledgement independence', () {
-        setUp(() {
-            controller.prepare(const Size(800, 450));
-            controller.start(const H264Config(width: 1920, height: 1080));
+        setUp(() async {
+            await prime();
         });
 
-        test('every delivered sequence is acknowledged regardless of outcome', () {
+        test('every delivered sequence is acknowledged regardless of outcome', () async {
             final admissions = <FrameAdmission>[
-                submit(1, bytes: idrAnnexb),
-                submit(2, generation: 0),
-                submit(3),
-                submit(4, bytes: List<int>.filled(33 * 1024 * 1024, 0)),
-                submit(5),
+                await submit(1, bytes: idrAnnexb),
+                await submit(2, generation: 0),
+                await submit(3),
+                await submit(4, bytes: List<int>.filled(33 * 1024 * 1024, 0)),
+                await submit(5),
             ];
             for (final admission in admissions) {
                 expect(admission.shouldAck, isTrue, reason: admission.reason ?? '');
@@ -246,13 +246,13 @@ void main() {
     });
 
     group('dispose', () {
-        test('destroys the texture and stops the channel', () {
-            controller.prepare(const Size(800, 450));
-            controller.dispose();
+        test('destroys the texture and stops the channel', () async {
+            await controller.prepare(const Size(800, 450));
+            await controller.dispose();
             expect(channel.destroyed, <int>[7]);
             expect(channel.disposed, isTrue);
             expect(controller.statistics.terminal, isTrue);
-            expect(submit(1).accepted, isFalse);
+            expect((await submit(1)).accepted, isFalse);
         });
     });
 }

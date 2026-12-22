@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
@@ -7,8 +8,9 @@ import 'src/auth/native_auth_client.dart';
 import 'src/input/coordinates.dart';
 import 'src/input/ime_bridge.dart';
 import 'src/input/input_controller.dart';
-import 'src/platform/secure_store.dart';
-import 'src/platform/video_channel.dart';
+import 'src/platform/method_secure_store.dart';
+import 'src/protocol/media_parser.dart';
+import 'src/platform/method_video_channel.dart';
 import 'src/session/console_client.dart';
 import 'src/session/host_identity_store.dart';
 import 'src/session/session_coordinator.dart';
@@ -18,54 +20,7 @@ import 'src/ui/diagnostics_page.dart';
 import 'src/ui/localization.dart';
 import 'src/ui/session_page.dart';
 import 'src/ui/theme.dart';
-import 'src/video/frame_queue.dart';
 import 'src/video/native_video_controller.dart';
-import 'src/video/video_statistics.dart';
-
-/// In-memory SecureStore fallback used until the platform keystores are
-/// wired by the native embedders. Nothing is persisted between runs.
-final class EphemeralSecureStore implements SecureStore {
-    final _values = <String, String>{};
-
-    @override
-    Future<String?> read(String key) async => _values[key];
-
-    @override
-    Future<void> write(String key, String value) async {
-        _values[key] = value;
-    }
-
-    @override
-    Future<void> delete(String key) async {
-        _values.remove(key);
-    }
-}
-
-/// Placeholder channel used until the native embedders ship: reports no
-/// texture and no decoder, so the session view shows its placeholder
-/// instead of pretending video works.
-final class StubVideoChannel implements VideoChannel {
-    @override
-    int? createTexture() {
-        return null;
-    }
-
-    @override
-    DecoderStatus start(H264Config config) {
-        return DecoderStatus.idle;
-    }
-
-    @override
-    bool decode(VideoFrame frame) {
-        return false;
-    }
-
-    @override
-    void destroyTexture(int textureId) {}
-
-    @override
-    void dispose() {}
-}
 
 void main() {
     final endpoint = Uri.parse(
@@ -90,9 +45,9 @@ final class _FusionDeskControllerState extends State<FusionDeskController> {
     late final NativeAuthClient _auth = NativeAuthClient(
         endpoint: widget.endpoint,
         httpClient: http.Client(),
-        secureStore: EphemeralSecureStore(),
+        secureStore: MethodSecureStore(),
     );
-    late final HostIdentityStore _identity = HostIdentityStore(EphemeralSecureStore());
+    late final HostIdentityStore _identity = HostIdentityStore(MethodSecureStore());
     late final SessionCoordinator _coordinator = SessionCoordinator(
         linkFactory: () async => ConsoleClientLink(ConsoleClient()),
         identity: _identity,
@@ -103,22 +58,67 @@ final class _FusionDeskControllerState extends State<FusionDeskController> {
         ime: _ime,
     );
     late final NativeVideoController _video = NativeVideoController(
-        channel: StubVideoChannel(),
+        channel: MethodVideoChannel(),
         onDiagnostic: (message) {
             debugPrint('video: $message');
         },
     );
     final UiLocale _locale = UiLocale.en;
+    Size? _decodedSize;
+    StreamSubscription<Uint8List>? _mediaSub;
+
+    @override
+    void initState() {
+        super.initState();
+        _mediaSub = _coordinator.media.listen(_onMedia);
+    }
 
     @override
     void dispose() {
-        _coordinator.dispose();
-        _video.dispose();
+        unawaited(_mediaSub?.cancel());
+        _mediaSub = null;
+        unawaited(_coordinator.dispose());
+        unawaited(_video.dispose());
         super.dispose();
     }
 
+    void _onMedia(Uint8List bytes) {
+        final packet = parseConsoleBinary(bytes);
+        if (packet is! VideoMediaPacket) {
+            return;
+        }
+        final header = packet.header;
+        if (header == null || header.codec != VideoCodec.h264) {
+            return;
+        }
+        unawaited(_ensureDecoder(header));
+        unawaited(
+            _video.submit(
+                sequence: packet.sequence,
+                captureUs: header.captureTimestampMicros,
+                annexB: header.payload,
+                generation: _coordinator.generation,
+                stream: packet.stream,
+            ),
+        );
+    }
+
+    Future<void> _ensureDecoder(VideoHeader header) async {
+        final size = Size(header.width.toDouble(), header.height.toDouble());
+        final known = _decodedSize;
+        if (known == null) {
+            _decodedSize = size;
+            await _video.prepare(size);
+            await _video.start(H264Config(width: header.width, height: header.height));
+            return;
+        }
+        if (known != size) {
+            _decodedSize = size;
+            await _video.resize(size);
+        }
+    }
+
     void _onConnected(SessionConnected state, BuildContext context) {
-        _video.prepare(const Size(1280, 720));
         Navigator.of(context).push(
             MaterialPageRoute<void>(
                 builder: (pageContext) => SessionPage(

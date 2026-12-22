@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import '../protocol/models.dart';
 import 'console_client.dart';
@@ -12,6 +13,9 @@ abstract interface class ConsoleLink {
     bool get open;
 
     Stream<Map<String, dynamic>> get events;
+
+    /// Binary media frames (console transport payload bytes).
+    Stream<Uint8List> get binary;
 
     Stream<void> get closed;
 
@@ -55,6 +59,9 @@ final class ConsoleClientLink implements ConsoleLink {
 
     @override
     Stream<Map<String, dynamic>> get events => _client.events;
+
+    @override
+    Stream<Uint8List> get binary => _client.binary;
 
     @override
     Stream<void> get closed => _client.closed;
@@ -102,12 +109,15 @@ final class SessionCoordinator {
         StreamController<SessionViewState>.broadcast();
     final StreamController<String> _diagnostics =
         StreamController<String>.broadcast(sync: true);
+    final StreamController<Uint8List> _media =
+        StreamController<Uint8List>.broadcast(sync: true);
 
     int _generation = 0;
     String? _code;
     String? _pairing;
     ConsoleLink? _link;
     StreamSubscription<Map<String, dynamic>>? _eventSub;
+    StreamSubscription<Uint8List>? _mediaSub;
     StreamSubscription<void>? _closedSub;
     SessionTimer? _timer;
     int _sessionId = 0;
@@ -124,6 +134,12 @@ final class SessionCoordinator {
     Stream<SessionViewState> get states => _states.stream;
 
     Stream<String> get diagnostics => _diagnostics.stream;
+
+    /// Binary media frames from the active link (stale links are detached).
+    Stream<Uint8List> get media => _media.stream;
+
+    /// Current session generation; media frames carry it for staleness checks.
+    int get generation => _generation;
 
     /// Returns the latest remote clipboard text, or null when unavailable.
     /// Nothing is written to the OS clipboard implicitly; the platform layer
@@ -228,6 +244,8 @@ final class SessionCoordinator {
         _cancelTimer();
         await _eventSub?.cancel();
         _eventSub = null;
+        await _mediaSub?.cancel();
+        _mediaSub = null;
         await _closedSub?.cancel();
         _closedSub = null;
         final link = _link;
@@ -268,10 +286,13 @@ final class SessionCoordinator {
         // the cancel future can stall under fake-async test environments.
         final oldEvents = _eventSub;
         final oldClosed = _closedSub;
+        final oldMedia = _mediaSub;
         _eventSub = link.events.listen((event) => _onEvent(gen, event));
         _closedSub = link.closed.listen((_) => _onLinkClosed(gen));
+        _mediaSub = link.binary.listen(_media.add);
         unawaited(oldEvents?.cancel());
         unawaited(oldClosed?.cancel());
+        unawaited(oldMedia?.cancel());
         final resume = await _identity.resumeToken(code);
         final hostKey = await _identity.hostKey(code);
         if (_generation != gen || _disposed) {

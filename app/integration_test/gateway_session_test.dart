@@ -10,6 +10,7 @@
 // Without these the suite exits cleanly: it is an operator-driven slice, not CI.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -55,6 +56,9 @@ final class _LoggingLink implements ConsoleLink {
             }
             return event;
         });
+
+    @override
+    Stream<Uint8List> get binary => _inner.binary;
 
     @override
     Stream<void> get closed => _inner.closed;

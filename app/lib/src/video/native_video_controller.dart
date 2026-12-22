@@ -78,11 +78,11 @@ final class NativeVideoController {
     }
 
     /// Creates the native render texture for the current view.
-    int? prepare(Size size) {
+    Future<int?> prepare(Size size) async {
         if (_disposed) {
             return null;
         }
-        final textureId = _channel.createTexture();
+        final textureId = await _channel.createTexture();
         if (textureId == null) {
             _stats.status = DecoderStatus.failed;
             _diag('video texture creation failed');
@@ -94,15 +94,15 @@ final class NativeVideoController {
 
     /// Configures the decoder. Software decoding is never accepted for a
     /// supported release: the controller goes terminal instead.
-    void start(H264Config config) {
-        _applyStart(config, expectKeyframe: false);
+    Future<void> start(H264Config config) async {
+        await _applyStart(config, expectKeyframe: false);
     }
 
-    void _applyStart(H264Config config, {required bool expectKeyframe}) {
+    Future<void> _applyStart(H264Config config, {required bool expectKeyframe}) async {
         if (_disposed || _stats.terminal) {
             return;
         }
-        final status = _channel.start(config);
+        final status = await _channel.start(config);
         if (status == DecoderStatus.software) {
             _stats.status = DecoderStatus.failed;
             _stats.terminal = true;
@@ -128,7 +128,7 @@ final class NativeVideoController {
     }
 
     /// Applies a resolution change. A different size restarts the decoder.
-    void resize(Size size) {
+    Future<void> resize(Size size) async {
         if (_disposed || _stats.terminal) {
             return;
         }
@@ -136,16 +136,16 @@ final class NativeVideoController {
         if (_config != null && config.width == _config!.width && config.height == _config!.height) {
             return;
         }
-        _applyStart(config, expectKeyframe: true);
+        await _applyStart(config, expectKeyframe: true);
     }
 
-    FrameAdmission submit({
+    Future<FrameAdmission> submit({
         required int sequence,
         required int captureUs,
         required Uint8List annexB,
         required int generation,
         int stream = 0,
-    }) {
+    }) async {
         if (_disposed || _stats.terminal || _queue.isClosed) {
             return const FrameAdmission(
                 accepted: false,
@@ -191,7 +191,7 @@ final class NativeVideoController {
             );
         }
         _stats.admitted++;
-        final decoded = _channel.decode(frame);
+        final decoded = await _channel.decode(frame);
         if (decoded) {
             _stats.decoded++;
             _stats.decodeFailures = 0;
@@ -222,16 +222,16 @@ final class NativeVideoController {
         );
     }
 
-    void dispose() {
+    Future<void> dispose() async {
         if (_disposed) {
             return;
         }
         _disposed = true;
         final textureId = _stats.textureId;
         if (textureId != null) {
-            _channel.destroyTexture(textureId);
+            await _channel.destroyTexture(textureId);
         }
-        _channel.dispose();
+        await _channel.dispose();
         _queue.close('disposed');
         _stats.terminal = true;
     }

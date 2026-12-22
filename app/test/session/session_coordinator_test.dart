@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fusion_desk/src/platform/secure_store.dart';
@@ -46,9 +47,14 @@ final class FakeLink implements ConsoleLink {
     final StreamController<Map<String, dynamic>> _events =
         StreamController<Map<String, dynamic>>.broadcast();
     final StreamController<void> _closed = StreamController<void>.broadcast();
+    final StreamController<Uint8List> _binary =
+        StreamController<Uint8List>.broadcast();
 
     @override
     Stream<Map<String, dynamic>> get events => _events.stream;
+
+    @override
+    Stream<Uint8List> get binary => _binary.stream;
 
     @override
     Stream<void> get closed => _closed.stream;
@@ -65,6 +71,10 @@ final class FakeLink implements ConsoleLink {
 
     void drop() {
         _closed.add(null);
+    }
+
+    void emitBinary(Uint8List bytes) {
+        _binary.add(bytes);
     }
 
     void succeed([Map<String, Object>? info]) {
@@ -529,6 +539,44 @@ void main() {
             });
             await settle();
             expect(coordinator.receiveRemoteText(), isNull);
+        });
+    });
+
+    group('media', () {
+        test('binary frames from the active link reach the media stream', () async {
+            final frames = <Uint8List>[];
+            final sub = coordinator.media.listen(frames.add);
+            addTearDown(sub.cancel);
+            await runConnect('ok');
+
+            links.single.emitBinary(Uint8List.fromList(<int>[1, 2, 3]));
+            await settle();
+
+            expect(frames, hasLength(1));
+            expect(frames.single, <int>[1, 2, 3]);
+        });
+
+        test('stale link frames stop after reconnect', () async {
+            final frames = <Uint8List>[];
+            final sub = coordinator.media.listen(frames.add);
+            addTearDown(sub.cancel);
+            await runConnect('ok');
+            final staleLink = links.single;
+            staleLink.drop();
+            await settle();
+            timers.last.fire();
+            await settle();
+            links.last.succeed();
+            await settle();
+
+            staleLink.emitBinary(Uint8List.fromList(<int>[9]));
+            await settle();
+            expect(frames, isEmpty);
+
+            links.last.emitBinary(Uint8List.fromList(<int>[7]));
+            await settle();
+            expect(frames, hasLength(1));
+            expect(frames.single, <int>[7]);
         });
     });
 }
