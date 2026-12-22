@@ -16,7 +16,7 @@ class VideoPlugin private constructor(
     private val texture: VideoTexture,
     private val decoder: H264Decoder,
 ) : MethodChannel.MethodCallHandler {
-    private val parser = AnnexBParser()
+    private var parser = AnnexBParser()
     companion object {
         const val channelName = "fusion.desk/video"
         private const val tag = "VideoPlugin"
@@ -44,9 +44,10 @@ class VideoPlugin private constructor(
                         result.error("video", "decoder start requires width and height", null)
                         return
                     }
-                    val status = decoder.start(H264Decoder.Config(width = width, height = height), texture.surfaceOrNull)
+                    val hevc = call.argument<String>("codec") == "h265"
+                    val status = decoder.start(H264Decoder.Config(width = width, height = height, hevc = hevc), texture.surfaceOrNull)
                     texture.setDefaultBufferSize(width, height)
-                    parser.reset()
+                    parser = AnnexBParser(hevc = hevc)
                     // Software fallback is never configured; the decoder throws
                     // before reaching this point when no hardware codec exists.
                     result.success(mapOf("hardware" to status.hardware, "decoderName" to status.decoderName))

@@ -116,3 +116,62 @@ struct AnnexBParserTests {
         #expect(types(units[0].nals) == [7, 5])
     }
 }
+
+// MARK: - H.265 parsing
+
+struct AnnexBParserHevcTests {
+    func hevcNal(_ type: Int, body: [UInt8] = [0x01]) -> Data {
+        Data([UInt8((type << 1) & 0x7E), 0x01] + body)
+    }
+
+    func startCode(_ bytes: Data) -> Data {
+        Data([0x00, 0x00, 0x01]) + bytes
+    }
+
+    func types(_ unit: AccessUnit) -> [Int] {
+        unit.nals.map { $0.type }
+    }
+
+    @Test func parameterSetsAttachToFollowingAccessUnit() {
+        let parser = AnnexBParser(hevc: true)
+        let stream = startCode(hevcNal(32)) + startCode(hevcNal(33))
+            + startCode(hevcNal(34)) + startCode(hevcNal(19, body: [0x80]))
+        let units = parser.feed(stream)
+        #expect(units.count == 1)
+        #expect(types(units[0]) == [32, 33, 34, 19])
+        #expect(units[0].hasKeyframe)
+    }
+
+    @Test func firstSliceFlagSplitsAccessUnits() {
+        let parser = AnnexBParser(hevc: true)
+        let sliceA = hevcNal(19, body: [0x80, 0x01])
+        let sliceB = hevcNal(1, body: [0x80, 0x02])
+        let units = parser.feed(startCode(sliceA) + startCode(sliceB)) + parser.flush()
+        #expect(units.count == 2)
+        #expect(units[0].hasKeyframe)
+        #expect(!units[1].hasKeyframe)
+    }
+
+    @Test func craCountsAsKeyframe() {
+        let parser = AnnexBParser(hevc: true)
+        let units = parser.feed(startCode(hevcNal(21, body: [0x80])))
+        #expect(units.count == 1)
+        #expect(units[0].hasKeyframe)
+    }
+
+    @Test func spsChangeMarksConfigChanged() {
+        let parser = AnnexBParser(hevc: true)
+        let first = parser.feed(startCode(hevcNal(33, body: [0x11])) + startCode(hevcNal(19, body: [0x80])))
+        #expect(!first[0].configChanged)
+        let second = parser.feed(startCode(hevcNal(33, body: [0x22])) + startCode(hevcNal(19, body: [0x80])))
+        #expect(second[0].configChanged)
+    }
+
+    @Test func trailingNonVclStaysInAccessUnit() {
+        let parser = AnnexBParser(hevc: true)
+        let stream = startCode(hevcNal(19, body: [0x80])) + startCode(hevcNal(39))
+        let units = parser.feed(stream)
+        #expect(units.count == 1)
+        #expect(types(units[0]) == [19, 39])
+    }
+}

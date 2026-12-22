@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 
@@ -29,7 +32,30 @@ void main() {
             defaultValue: 'https://127.0.0.1:11433',
         ),
     );
+    // Acceptance builds pin the gateway certificate by SHA-256 through a
+    // build-time define; operator enrollment stays an explicit input and is
+    // never shipped inside the application.
+    const certSha256 = String.fromEnvironment('FUSION_DESK_CERT_SHA256');
+    if (certSha256.isNotEmpty) {
+        HttpOverrides.global = _PinnedOverrides(certSha256.toLowerCase());
+    }
     runApp(FusionDeskController(endpoint: endpoint));
+}
+
+class _PinnedOverrides extends HttpOverrides {
+    _PinnedOverrides(this.expected);
+
+    final String expected;
+
+    @override
+    HttpClient createHttpClient(SecurityContext? context) {
+        final client = super.createHttpClient(context);
+        client.badCertificateCallback = (cert, host, port) {
+            final digest = sha256.convert(cert.der).toString();
+            return digest == expected;
+        };
+        return client;
+    }
 }
 
 final class FusionDeskController extends StatefulWidget {

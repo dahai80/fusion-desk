@@ -126,3 +126,66 @@ class AnnexBParserTest {
         assertEquals(listOf(7, 5), types(units[0].nals))
     }
 }
+
+class AnnexBParserHevcTest {
+    private fun hevcNal(type: Int, body: ByteArray = byteArrayOf(0x01)): ByteArray {
+        val first = ((type shl 1) and 0x7E).toByte()
+        return byteArrayOf(first, 0x01) + body
+    }
+
+    private fun startCode(bytes: ByteArray): ByteArray = byteArrayOf(0, 0, 1) + bytes
+
+    private fun types(unit: List<NalUnit>): List<Int> = unit.map { it.type }
+
+    @Test
+    fun hevcParameterSetsAttachToFollowingAccessUnit() {
+        val parser = AnnexBParser(hevc = true)
+        val stream = startCode(hevcNal(32)) + startCode(hevcNal(33)) + startCode(hevcNal(34)) +
+            startCode(hevcNal(19, byteArrayOf(0x80.toByte())))
+        val units = parser.feed(stream)
+        assertEquals(1, units.size)
+        assertEquals(listOf(32, 33, 34, 19), types(units[0].nals))
+        assertTrue(units[0].hasKeyframe)
+    }
+
+    @Test
+    fun hevcFirstSliceFlagSplitsAccessUnits() {
+        val parser = AnnexBParser(hevc = true)
+        val sliceA = hevcNal(19, byteArrayOf(0x80.toByte(), 0x01))
+        val sliceB = hevcNal(1, byteArrayOf(0x80.toByte(), 0x02))
+        val stream = startCode(sliceA) + startCode(sliceB)
+        val units = parser.feed(stream) + parser.flush()
+        assertEquals(2, units.size)
+        assertTrue(units[0].hasKeyframe)
+        assertFalse(units[1].hasKeyframe)
+    }
+
+    @Test
+    fun hevcCraCountsAsKeyframe() {
+        val parser = AnnexBParser(hevc = true)
+        val stream = startCode(hevcNal(21, byteArrayOf(0x80.toByte())))
+        val units = parser.feed(stream)
+        assertEquals(1, units.size)
+        assertTrue(units[0].hasKeyframe)
+    }
+
+    @Test
+    fun hevcSpsChangeMarksConfigChanged() {
+        val parser = AnnexBParser(hevc = true)
+        val spsA = hevcNal(33, byteArrayOf(0x11))
+        val spsB = hevcNal(33, byteArrayOf(0x22))
+        val first = parser.feed(startCode(spsA) + startCode(hevcNal(19, byteArrayOf(0x80.toByte()))))
+        assertFalse(first[0].configChanged)
+        val second = parser.feed(startCode(spsB) + startCode(hevcNal(19, byteArrayOf(0x80.toByte()))))
+        assertTrue(second[0].configChanged)
+    }
+
+    @Test
+    fun hevcTrailingNonVclStaysInAccessUnit() {
+        val parser = AnnexBParser(hevc = true)
+        val stream = startCode(hevcNal(19, byteArrayOf(0x80.toByte()))) + startCode(hevcNal(39))
+        val units = parser.feed(stream)
+        assertEquals(1, units.size)
+        assertEquals(listOf(19, 39), types(units[0].nals))
+    }
+}

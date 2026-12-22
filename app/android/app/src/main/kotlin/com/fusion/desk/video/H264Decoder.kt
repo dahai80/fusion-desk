@@ -37,7 +37,7 @@ data class AccessUnit(
  * ended cleanly; trailing partial start-code bytes hold the pending access
  * unit back so it can be finished on the next call.
  */
-class AnnexBParser {
+class AnnexBParser(private val hevc: Boolean = false) {
     private val pendingLeading = mutableListOf<NalUnit>()
     private val pendingTrailing = mutableListOf<NalUnit>()
     private val pendingSlices = mutableListOf<NalUnit>()
@@ -140,6 +140,34 @@ class AnnexBParser {
         return 0
     }
 
+    private fun nalType(data: ByteArray): Int {
+        return if (hevc) {
+            if (data.isEmpty()) -1 else (data[0].toInt() shr 1) and 0x3F
+        } else {
+            if (data.isEmpty()) -1 else data[0].toInt() and 0x1F
+        }
+    }
+
+    private fun isVcl(type: Int): Boolean {
+        return if (hevc) type in 0..31 else type in 1..5
+    }
+
+    private fun isKeyframeNal(type: Int): Boolean {
+        return if (hevc) type in 16..21 else type == 5
+    }
+
+    private fun hasFirstSliceFlag(data: ByteArray): Boolean {
+        // H.264: first_mb_in_slice is the top bit of the first payload byte.
+        // H.265: the two-byte NAL header precedes the slice header, so the
+        // first_slice_segment_in_pic_flag is the top bit of the third byte.
+        val index = if (hevc) 2 else 1
+        return data.size > index && (data[index].toInt() and 0x80) != 0
+    }
+
+    private fun isParameterSet(type: Int): Boolean {
+        return if (hevc) type == 33 else type == 7
+    }
+
     private fun buildNal(
         input: ByteArray,
         start: Int,
@@ -148,12 +176,12 @@ class AnnexBParser {
     ): NalUnit? {
         if (end <= start) return null
         val data = input.copyOfRange(start, end)
-        return NalUnit(type = data[0].toInt() and 0x1F, startCodeLength = startCodeLength, data = data)
+        return NalUnit(type = nalType(data), startCodeLength = startCodeLength, data = data)
     }
 
     private fun consume(unit: NalUnit): AccessUnit? {
-        if (unit.type in 1..5) {
-            val firstSlice = unit.data.size > 1 && (unit.data[1].toInt() and 0x80) != 0
+        if (isVcl(unit.type)) {
+            val firstSlice = hasFirstSliceFlag(unit.data)
             if (firstSlice && pendingSlices.isNotEmpty()) {
                 val finished = assembleAccessUnit()
                 startAccessUnit(unit)
@@ -163,11 +191,11 @@ class AnnexBParser {
                 startAccessUnit(unit)
             } else {
                 pendingSlices.add(unit)
-                pendingKeyframe = pendingKeyframe || unit.type == 5
+                pendingKeyframe = pendingKeyframe || isKeyframeNal(unit.type)
             }
             return null
         }
-        if (unit.type == 7) {
+        if (isParameterSet(unit.type)) {
             val changed = lastSps != null && !lastSps!!.contentEquals(unit.data)
             lastSps = unit.data.copyOf()
             if (changed) pendingConfigChanged = true
@@ -184,7 +212,7 @@ class AnnexBParser {
 
     private fun startAccessUnit(unit: NalUnit) {
         pendingSlices.add(unit)
-        pendingKeyframe = unit.type == 5
+        pendingKeyframe = isKeyframeNal(unit.type)
     }
 
     private fun assembleAccessUnit(): AccessUnit? {
@@ -211,7 +239,7 @@ class AnnexBParser {
  * configuration the start call fails visibly.
  */
 class H264Decoder(private val context: Context) {
-    data class Config(val width: Int, val height: Int)
+    data class Config(val width: Int, val height: Int, val hevc: Boolean = false)
 
     data class StartStatus(val hardware: Boolean, val decoderName: String)
 
@@ -222,9 +250,10 @@ class H264Decoder(private val context: Context) {
 
     fun start(config: Config, surface: android.view.Surface? = null): StartStatus {
         disposeCodec()
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, config.width, config.height)
+        val mime = if (config.hevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
+        val format = MediaFormat.createVideoFormat(mime, config.width, config.height)
         var candidates = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos
-            .filter { info -> !info.isEncoder && info.supportedTypes.contains(MediaFormat.MIMETYPE_VIDEO_AVC) }
+            .filter { info -> !info.isEncoder && info.supportedTypes.contains(mime) }
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             // Software-only decoding is a visible failure, never a fallback.
             candidates = candidates.filter { !it.isSoftwareOnly }
@@ -239,7 +268,7 @@ class H264Decoder(private val context: Context) {
         codec = mediaCodec
         formatWidth = config.width
         formatHeight = config.height
-        Log.i(tag, "hardware decoder started name=" + chosen.name)
+        Log.i(tag, "hardware decoder started name=" + chosen.name + " hevc=" + config.hevc)
         return StartStatus(hardware = true, decoderName = chosen.name)
     }
 

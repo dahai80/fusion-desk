@@ -30,6 +30,11 @@ struct AccessUnit {
 /// current access unit. A feed returns completed access units only when the
 /// input ended cleanly.
 final class AnnexBParser {
+    init(hevc: Bool = false) {
+        self.hevc = hevc
+    }
+
+    private let hevc: Bool
     private var pendingLeading: [NalUnit] = []
     private var pendingTrailing: [NalUnit] = []
     private var pendingSlices: [NalUnit] = []
@@ -68,7 +73,7 @@ final class AnnexBParser {
             let startCode = Self.matchStartCode(combined, index)
             if startCode > 0 {
                 if nalStart >= 0 {
-                    if let unit = Self.buildNal(combined, nalStart, index, nalStartCodeLength) {
+                    if let unit = buildNal(combined, nalStart, index, nalStartCodeLength) {
                         if let finished = consume(unit) {
                             completed.append(finished)
                         }
@@ -101,7 +106,7 @@ final class AnnexBParser {
                 dirty = true
             }
             if nalStart >= 0 && nalStart < end {
-                if let unit = Self.buildNal(combined, nalStart, end, nalStartCodeLength) {
+                if let unit = buildNal(combined, nalStart, end, nalStartCodeLength) {
                     if let finished = consume(unit) {
                         completed.append(finished)
                     }
@@ -138,15 +143,30 @@ final class AnnexBParser {
         return 0
     }
 
-    private static func buildNal(_ input: Data, _ start: Int, _ end: Int, _ startCodeLength: Int) -> NalUnit? {
+    private func buildNal(_ input: Data, _ start: Int, _ end: Int, _ startCodeLength: Int) -> NalUnit? {
         guard end > start else { return nil }
         let data = input.subdata(in: start..<end)
-        return NalUnit(type: Int(data[0]) & 0x1F, startCodeLength: startCodeLength, data: data)
+        let type = hevc ? (Int(data[0]) >> 1) & 0x3F : Int(data[0]) & 0x1F
+        return NalUnit(type: type, startCodeLength: startCodeLength, data: data)
     }
 
+    private var vclRange: ClosedRange<Int> { hevc ? 0...31 : 1...5 }
+
+    private var keyframeTypes: ClosedRange<Int> { hevc ? 16...21 : 5...5 }
+
+    /// H.264: first_mb_in_slice is the top bit of the first payload byte.
+    /// H.265: the two-byte NAL header precedes the slice header, so the
+    /// first_slice_segment_in_pic_flag is the top bit of the third byte.
+    private func hasFirstSliceFlag(_ data: Data) -> Bool {
+        let index = hevc ? 2 : 1
+        return data.count > index && (data[index] & 0x80) != 0
+    }
+
+    private var parameterSetType: Int { hevc ? 33 : 7 }
+
     private func consume(_ unit: NalUnit) -> AccessUnit? {
-        if (1...5).contains(unit.type) {
-            let firstSlice = unit.data.count > 1 && (unit.data[1] & 0x80) != 0
+        if vclRange.contains(unit.type) {
+            let firstSlice = hasFirstSliceFlag(unit.data)
             if firstSlice && !pendingSlices.isEmpty {
                 let finished = assembleAccessUnit()
                 startAccessUnit(unit)
@@ -156,11 +176,11 @@ final class AnnexBParser {
                 startAccessUnit(unit)
             } else {
                 pendingSlices.append(unit)
-                pendingKeyframe = pendingKeyframe || unit.type == 5
+                pendingKeyframe = pendingKeyframe || keyframeTypes.contains(unit.type)
             }
             return nil
         }
-        if unit.type == 7 {
+        if unit.type == parameterSetType {
             let changed = lastSps != nil && lastSps != unit.data
             lastSps = unit.data
             if changed {
@@ -179,7 +199,7 @@ final class AnnexBParser {
 
     private func startAccessUnit(_ unit: NalUnit) {
         pendingSlices.append(unit)
-        pendingKeyframe = unit.type == 5
+        pendingKeyframe = keyframeTypes.contains(unit.type)
     }
 
     private func assembleAccessUnit() -> AccessUnit? {
