@@ -76,6 +76,43 @@ final class UiStrings {
     String get droppedLabel => _pick('Dropped frames', '丢弃帧');
     String get closeLabel => _pick('Close', '关闭');
 
+    String get settingsTitle => _pick('Settings', '设置');
+    String get settingsServerGroup => _pick('Server', '服务器');
+    String get settingsSessionGroup => _pick('Session', '会话');
+    String get settingsEndpoint => _pick('Gateway URL', '网关地址');
+    String get settingsCert => _pick('Cert SHA-256', '证书指纹');
+    String get settingsDefaultCode => _pick('Default code', '默认会话码');
+    String get settingsDefaultPairing => _pick('Default pairing', '默认配对码');
+    String get settingsVerify => _pick('Verify fingerprint', '验证指纹');
+    String get settingsSave => _pick('Save', '保存');
+    String get settingsSaved => _pick('Saved', '已保存');
+    String get settingsInvalid => _pick(
+        'Invalid server address or certificate fingerprint. Nothing was saved.',
+        '服务器地址或证书指纹无效，未保存。',
+    );
+    String get settingsResetTitle => _pick('Reset stored identity', '重置已存身份');
+    String get settingsResetBody => _pick(
+        'This clears the saved server, certificate, and codes from this device.',
+        '将清除本设备保存的服务器、证书和会话码。',
+    );
+    String get scanQr => _pick('Scan QR', '扫码导入');
+    String get pasteImport => _pick('Paste import link', '粘贴导入链接');
+    String get importedToast => _pick(
+        'Imported — enter your password to connect',
+        '已导入，请输入密码连接',
+    );
+    String get importInvalid => _pick(
+        'The import link is invalid. Ask the Mac operator for a fresh code.',
+        '导入链接无效，请向 Mac 操作者索取新二维码。',
+    );
+    String get scanTitle => _pick('Scan the code on your Mac', '扫描 Mac 上的二维码');
+    String get scanManual => _pick('Enter manually instead', '改为手动输入');
+    String get scanPermissionDenied => _pick(
+        'Camera access is off. Enable it in system settings, or paste the import link instead.',
+        '相机权限未开启。可在系统设置中开启，或改用粘贴链接导入。',
+    );
+    String get notConfigured => _pick('Not configured', '未配置');
+
     String reconnecting(Object attempt, Object seconds) => _pick(
         'Reconnecting (attempt $attempt, next in ${seconds}s)…',
         '重连中（第 $attempt 次，$seconds 秒后重试）…',

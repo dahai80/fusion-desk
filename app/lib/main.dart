@@ -8,12 +8,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 
 import 'src/auth/native_auth_client.dart';
+import 'src/auth/native_auth_models.dart';
 import 'src/input/coordinates.dart';
 import 'src/input/ime_bridge.dart';
 import 'src/input/input_controller.dart';
 import 'src/platform/method_secure_store.dart';
 import 'src/protocol/media_parser.dart';
 import 'src/platform/method_video_channel.dart';
+import 'src/session/connection_settings.dart';
 import 'src/session/console_client.dart';
 import 'src/session/host_identity_store.dart';
 import 'src/session/session_coordinator.dart';
@@ -22,24 +24,34 @@ import 'src/ui/connection_page.dart';
 import 'src/ui/diagnostics_page.dart';
 import 'src/ui/localization.dart';
 import 'src/ui/session_page.dart';
+import 'src/ui/settings_page.dart';
 import 'src/ui/theme.dart';
 import 'src/video/native_video_controller.dart';
 
-void main() {
-    final endpoint = Uri.parse(
+void main() async {
+    WidgetsFlutterBinding.ensureInitialized();
+    final settingsStore = ConnectionSettingsStore(MethodSecureStore());
+    final settings = await settingsStore.load();
+    final fallback = Uri.parse(
         const String.fromEnvironment(
             'FUSION_DESK_WEB',
             defaultValue: 'https://127.0.0.1:11433',
         ),
     );
-    // Acceptance builds pin the gateway certificate by SHA-256 through a
-    // build-time define; operator enrollment stays an explicit input and is
-    // never shipped inside the application.
-    const certSha256 = String.fromEnvironment('FUSION_DESK_CERT_SHA256');
+    // The pinned certificate comes from operator enrollment stored on the
+    // device; the build-time define is only an acceptance-build fallback.
+    const certDefine = String.fromEnvironment('FUSION_DESK_CERT_SHA256');
+    final certSha256 = settings.certSha256.isNotEmpty
+        ? settings.certSha256
+        : certDefine.toLowerCase();
     if (certSha256.isNotEmpty) {
-        HttpOverrides.global = _PinnedOverrides(certSha256.toLowerCase());
+        HttpOverrides.global = _PinnedOverrides(certSha256);
     }
-    runApp(FusionDeskController(endpoint: endpoint));
+    runApp(FusionDeskController(
+        endpoint: settings.endpoint ?? fallback,
+        settingsStore: settingsStore,
+        initialSettings: settings,
+    ));
 }
 
 class _PinnedOverrides extends HttpOverrides {
@@ -59,15 +71,29 @@ class _PinnedOverrides extends HttpOverrides {
 }
 
 final class FusionDeskController extends StatefulWidget {
-    const FusionDeskController({required this.endpoint, super.key});
+    const FusionDeskController({
+        required this.endpoint,
+        required this.settingsStore,
+        this.initialSettings,
+        super.key,
+    });
 
     final Uri endpoint;
+    final ConnectionSettingsStore settingsStore;
+    final ConnectionSettings? initialSettings;
 
     @override
     State<FusionDeskController> createState() => _FusionDeskControllerState();
 }
 
 final class _FusionDeskControllerState extends State<FusionDeskController> {
+    late ConnectionSettings _settings = widget.initialSettings ??
+        const ConnectionSettings(
+            endpoint: null,
+            certSha256: '',
+            defaultCode: '',
+            defaultPairing: '',
+        );
     late final NativeAuthClient _auth = NativeAuthClient(
         endpoint: widget.endpoint,
         httpClient: http.Client(),
@@ -157,6 +183,55 @@ final class _FusionDeskControllerState extends State<FusionDeskController> {
         }
     }
 
+    Future<AuthSession> _onLogin(String password) async {
+        // Apply a saved endpoint change at login time; the pin override for
+        // a new fingerprint takes effect on the next launch.
+        _settings = await widget.settingsStore.load();
+        _auth.endpoint = _settings.endpoint ?? widget.endpoint;
+        return _auth.login(password);
+    }
+
+    Future<String?> _verifyFingerprint() async {
+        // Read the peer certificate from an independent TLS handshake that
+        // never bypasses the global pin.
+        final endpoint = _settings.endpoint ?? widget.endpoint;
+        HttpClient? client;
+        try {
+            client = HttpClient();
+            final request = await client.getUrl(endpoint);
+            final response = await request.close();
+            final cert = response.certificate;
+            await response.drain<void>();
+            if (cert == null) {
+                return null;
+            }
+            return sha256.convert(cert.der).toString();
+        } on Exception catch (error) {
+            debugPrint('settings: fingerprint probe failed $error');
+            return null;
+        } finally {
+            client?.close(force: true);
+        }
+    }
+
+    Future<void> _openSettings(BuildContext context) async {
+        await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+                builder: (pageContext) => SettingsPage(
+                    store: widget.settingsStore,
+                    strings: UiStrings(_locale),
+                    onVerifyFingerprint: _verifyFingerprint,
+                ),
+            ),
+        );
+        final settings = await widget.settingsStore.load();
+        if (mounted) {
+            setState(() {
+                _settings = settings;
+            });
+        }
+    }
+
     void _onConnected(SessionConnected state, BuildContext context) {
         Navigator.of(context).push(
             MaterialPageRoute<void>(
@@ -200,15 +275,18 @@ final class _FusionDeskControllerState extends State<FusionDeskController> {
             darkTheme: fusionTheme(Brightness.dark),
             themeMode: ThemeMode.system,
             locale: _locale == UiLocale.zh ? const Locale('zh') : const Locale('en'),
-            home: ConnectionPage(
-                strings: UiStrings(_locale),
-                coordinator: _coordinator,
-                endpoint: widget.endpoint,
-                onLogin: (password) => _auth.login(password),
-                onHostKeyRecovery: () {
-                    unawaited(_coordinator.logout());
-                },
-                onConnected: (state) => _onConnected(state, context),
+            home: Builder(
+                builder: (context) => ConnectionPage(
+                    strings: UiStrings(_locale),
+                    coordinator: _coordinator,
+                    endpoint: _settings.endpoint ?? widget.endpoint,
+                    onLogin: _onLogin,
+                    onHostKeyRecovery: () {
+                        unawaited(_coordinator.logout());
+                    },
+                    onConnected: (state) => _onConnected(state, context),
+                    onOpenSettings: () => _openSettings(context),
+                ),
             ),
         );
     }

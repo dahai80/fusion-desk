@@ -86,7 +86,7 @@ void main() {
     });
 
     test('rejects oversized input', () {
-        final huge = validLink + '&pad=${'x' * 4096}';
+        final huge = '$validLink&pad=${'x' * 4096}';
         expect(() => parseImportPayload(huge), throwsFormatException);
     });
 

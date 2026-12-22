@@ -23,6 +23,7 @@ final class ConnectionPage extends StatefulWidget {
         this.session,
         this.onHostKeyRecovery,
         this.onConnected,
+        this.onOpenSettings,
         DateTime Function()? now,
         super.key,
     }) : _now = now ?? DateTime.now;
@@ -34,6 +35,7 @@ final class ConnectionPage extends StatefulWidget {
     final Future<AuthSession> Function(String password) onLogin;
     final void Function()? onHostKeyRecovery;
     final void Function(SessionConnected state)? onConnected;
+    final void Function()? onOpenSettings;
     final DateTime Function() _now;
 
     @override
@@ -102,7 +104,16 @@ final class _ConnectionPageState extends State<ConnectionPage> {
     Widget build(BuildContext context) {
         final strings = widget.strings;
         return Scaffold(
-            appBar: AppBar(title: Text(strings.appTitle)),
+            appBar: AppBar(
+                title: Text(strings.appTitle),
+                actions: [
+                    IconButton(
+                        key: const Key('connection.settings'),
+                        icon: const Icon(Icons.settings_outlined),
+                        onPressed: widget.onOpenSettings,
+                    ),
+                ],
+            ),
             body: SafeArea(
                 child: Center(
                     child: ConstrainedBox(
