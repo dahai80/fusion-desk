@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
 
 final class AckCoalescer {
   AckCoalescer(this._send);
@@ -32,6 +33,14 @@ final class AckCoalescer {
   void setSessionId(int sessionId) {
     if (_disposed) {
       return;
+    }
+    if (_sessionId != null && _sessionId != sessionId) {
+      for (final timer in _timers.values) {
+        timer.cancel();
+      }
+      _timers.clear();
+      _latest.clear();
+      debugPrint('ack: session changed, buffered sequences discarded');
     }
     _sessionId = sessionId;
     for (final stream in _latest.keys.toList(growable: false)) {

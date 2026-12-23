@@ -122,6 +122,7 @@ void main() {
             expect(events.whereType<InputEvent>(), isEmpty);
             expect(viewportTransforms, isNotEmpty);
             expect(viewportTransforms.every((transform) => transform.$1 > 1), isTrue);
+            expect(controller.videoRect.width, greaterThan(800));
         });
 
         test('pointer cancel leaves no remote state behind', () {

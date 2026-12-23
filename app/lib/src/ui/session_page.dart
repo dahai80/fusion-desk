@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../input/ime_bridge.dart';
 import '../input/input_controller.dart';
+import '../input/system_ime_client.dart';
 import '../session/session_coordinator.dart';
 import '../session/session_models.dart';
 import '../video/video_statistics.dart';
@@ -18,402 +20,877 @@ import 'theme.dart';
 /// video; a stats micro-pill shows decoder status. Input events flow to the
 /// host through [onInputEvents]; the page holds no transport logic.
 final class SessionPage extends StatefulWidget {
-    const SessionPage({
-        required this.strings,
-        required this.coordinator,
-        required this.input,
-        required this.ime,
-        required this.textureId,
-        required this.readStatistics,
-        required this.onInputEvents,
-        required this.onDisconnect,
-        required this.onLogout,
-        required this.onOpenDiagnostics,
-        this.onToggleFullscreen,
-        super.key,
-    });
+  const SessionPage({
+    required this.strings,
+    required this.coordinator,
+    required this.input,
+    required this.ime,
+    required this.textureId,
+    required this.readStatistics,
+    required this.onInputEvents,
+    required this.onDisconnect,
+    required this.onLogout,
+    required this.onOpenDiagnostics,
+    this.onSelectDisplay,
+    this.onToggleFullscreen,
+    this.onToggleLandscape,
+    super.key,
+  });
 
-    final UiStrings strings;
-    final SessionCoordinator coordinator;
-    final InputController input;
-    final ImeBridge ime;
-    final int? textureId;
-    final VideoStatisticsReader readStatistics;
-    final void Function(List<InputEvent> events) onInputEvents;
-    final void Function() onDisconnect;
-    final void Function() onLogout;
-    final void Function() onOpenDiagnostics;
-    final VoidCallback? onToggleFullscreen;
+  final UiStrings strings;
+  final SessionCoordinator coordinator;
+  final InputController input;
+  final ImeBridge ime;
+  final ValueListenable<int?> textureId;
+  final VideoStatisticsReader readStatistics;
+  final void Function(List<InputEvent> events) onInputEvents;
+  final void Function() onDisconnect;
+  final void Function() onLogout;
+  final void Function() onOpenDiagnostics;
+  final void Function(int index)? onSelectDisplay;
+  final VoidCallback? onToggleFullscreen;
+  final VoidCallback? onToggleLandscape;
 
-    @override
-    State<SessionPage> createState() => _SessionPageState();
+  @override
+  State<SessionPage> createState() => _SessionPageState();
 }
 
 typedef VideoStatisticsReader = VideoStatistics Function();
 
-final class _SessionPageState extends State<SessionPage> {
-    final _imeText = TextEditingController();
-    Timer? _chromeTimer;
-    bool _chromeVisible = true;
-    bool _keyboardVisible = true;
+final class _SessionPageState extends State<SessionPage> with WidgetsBindingObserver {
+  final _hardwareFocus = FocusNode(skipTraversal: true);
+  late final SystemImeClient _imeClient;
+  Timer? _chromeTimer;
+  bool _chromeVisible = true;
+  bool _keyboardVisible = false;
+  bool _systemImeHidden = false;
+  double _lastKeyboardInset = 0;
+  final Set<LogicalKeyboardKey> _latchedModifiers = <LogicalKeyboardKey>{};
+  QualitySettings _quality = const QualitySettings();
 
-    @override
-    void initState() {
-        super.initState();
-        _armChromeTimer();
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _imeClient = SystemImeClient(
+      ime: widget.ime,
+      input: widget.input,
+      onInputEvents: widget.onInputEvents,
+      onClosed: _handleKeyboardClosed,
+    );
+    _armChromeTimer();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _chromeTimer?.cancel();
+    _imeClient.close();
+    _hardwareFocus.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeMetrics() {
+    final inset = View.of(context).viewInsets.bottom;
+    if (_keyboardVisible && _lastKeyboardInset > 0 && inset == 0) {
+      debugPrint('session: system IME hidden; restoring compact chrome');
+      _systemImeHidden = true;
+      _handleKeyboardClosed();
     }
+    _lastKeyboardInset = inset;
+  }
 
-    @override
-    void dispose() {
-        _chromeTimer?.cancel();
-        _imeText.dispose();
-        super.dispose();
+  void _armChromeTimer() {
+    _chromeTimer?.cancel();
+    if (_keyboardVisible) {
+      return;
     }
+    _chromeTimer = Timer(const Duration(seconds: 3), () {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _chromeVisible = false);
+    });
+  }
 
-    void _armChromeTimer() {
-        _chromeTimer?.cancel();
-        _chromeTimer = Timer(const Duration(seconds: 3), () {
-            if (!mounted) {
-                return;
-            }
-            setState(() => _chromeVisible = false);
-        });
+  Future<void> _applyQuality(QualitySettings settings) async {
+    final sent = await widget.coordinator.updateQuality(settings);
+    if (sent && mounted) {
+      setState(() => _quality = settings);
+      debugPrint(
+        'session: quality applied fps=${settings.fps} kbps=${settings.bitrateKbps} '
+        'maxShort=${settings.maxShort} adaptive=${settings.adaptive}',
+      );
     }
+  }
 
-    void _toggleChrome() {
-        setState(() => _chromeVisible = !_chromeVisible);
-        if (_chromeVisible) {
-            _armChromeTimer();
-        } else {
-            _chromeTimer?.cancel();
-        }
-    }
+  void _showQualitySheet() {
+    debugPrint('session: opening quality sheet');
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: StatefulBuilder(
+            builder: (sheetContext, setSheetState) {
+              Widget choiceRow(
+                List<(String?, int)> choices,
+                int current,
+                void Function(int) onPick,
+              ) {
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final (id, value) in choices)
+                      ChoiceChip(
+                        key: Key('quality.res.${id ?? 'native'}'),
+                        label: Text(id ?? 'Native'),
+                        selected: current == value,
+                        onSelected: (_) {
+                          setSheetState(() {});
+                          unawaited(_applyQuality(_quality.copyWith(maxShort: value)));
+                          Navigator.of(sheetContext).pop();
+                        },
+                      ),
+                  ],
+                );
+              }
 
-    void _commitIme() {
-        final committed = widget.ime.commit(_imeText.text);
-        if (committed.isEmpty) {
-            return;
-        }
-        widget.input.applyComposition(widget.ime);
-        widget.onInputEvents(widget.input.flushCommittedText(widget.ime));
-        _imeText.clear();
-        setState(() {});
-    }
-
-    Future<void> _copyRemote() async {
-        final text = widget.coordinator.receiveRemoteText();
-        if (text == null || text.isEmpty) {
-            return;
-        }
-        await Clipboard.setData(ClipboardData(text: text));
-    }
-
-    Future<void> _pasteLocal() async {
-        final data = await Clipboard.getData('text/plain');
-        final text = data?.text;
-        if (text == null || text.isEmpty) {
-            return;
-        }
-        await widget.coordinator.sendLocalText(text);
-    }
-
-    @override
-    Widget build(BuildContext context) {
-        final strings = widget.strings;
-        final stats = widget.readStatistics();
-        final decoderFailed =
-            stats.status == DecoderStatus.failed || stats.terminal;
-        return Scaffold(
-            backgroundColor: Colors.black,
-            body: Stack(
-                children: [
-                    Positioned.fill(child: _videoArea()),
-                    // Single top stack: toolbar row, then status banners below
-                    // it. The stats pill lives inside the toolbar row so no two
-                    // overlays share the same top band or intercept each other.
-                    Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        child: SafeArea(
-                            child: Padding(
-                                padding: const EdgeInsets.all(12),
-                                child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                                    children: [
-                                        Row(
-                                            children: [
-                                                GlassButton(
-                                                    buttonKey:
-                                                        const Key('session.keyboard'),
-                                                    onPressed: () {
-                                                        setState(() =>
-                                                            _keyboardVisible =
-                                                                !_keyboardVisible);
-                                                    },
-                                                    child: const Icon(Icons.keyboard),
-                                                ),
-                                                const SizedBox(width: 12),
-                                                GlassButton(
-                                                    buttonKey:
-                                                        const Key('session.fullscreen'),
-                                                    onPressed: () =>
-                                                        widget.onToggleFullscreen?.call(),
-                                                    child: const Icon(Icons.fullscreen),
-                                                ),
-                                                const SizedBox(width: 12),
-                                                _statsPill(stats),
-                                                const Spacer(),
-                                                GlassButton(
-                                                    buttonKey:
-                                                        const Key('session.diagnostics'),
-                                                    onPressed: widget.onOpenDiagnostics,
-                                                    child: const Icon(Icons.insights),
-                                                ),
-                                                const SizedBox(width: 12),
-                                                GlassButton(
-                                                    buttonKey:
-                                                        const Key('session.logout'),
-                                                    onPressed: widget.onLogout,
-                                                    child: const Icon(Icons.logout),
-                                                ),
-                                            ],
-                                        ),
-                                        StreamBuilder<SessionViewState>(
-                                            stream: widget.coordinator.states,
-                                            initialData: widget.coordinator.currentState ??
-                                                const SessionIdle(),
-                                            builder: (context, snapshot) {
-                                                final state =
-                                                    snapshot.data ?? const SessionIdle();
-                                                final children = <Widget>[];
-                                                if (state is SessionReconnecting) {
-                                                    children.add(StatusBanner(
-                                                        key: const Key('session.reconnecting'),
-                                                        text: strings.reconnecting(
-                                                            state.attempt,
-                                                            state.delay.inSeconds,
-                                                        ),
-                                                        semanticsLabel: strings.reconnecting(
-                                                            state.attempt,
-                                                            state.delay.inSeconds,
-                                                        ),
-                                                    ));
-                                                }
-                                                if (state is SessionWaitingForHost) {
-                                                    children.add(StatusBanner(
-                                                        text: strings.waitingForHost,
-                                                        semanticsLabel: strings.waitingForHost,
-                                                    ));
-                                                }
-                                                if (decoderFailed) {
-                                                    children.add(StatusBanner(
-                                                        key: const Key('session.decoderFailed'),
-                                                        text:
-                                                            '${strings.decoderFailedTitle}: ${strings.decoderFailedBody}',
-                                                        semanticsLabel:
-                                                            strings.decoderFailedTitle,
-                                                        error: true,
-                                                    ));
-                                                }
-                                                if (children.isEmpty) {
-                                                    return const SizedBox.shrink();
-                                                }
-                                                return Padding(
-                                                    padding: const EdgeInsets.only(top: 12),
-                                                    child: Column(
-                                                        mainAxisSize: MainAxisSize.min,
-                                                        children: children,
-                                                    ),
-                                                );
-                                            },
-                                        ),
-                                    ],
-                                ),
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Picture quality', style: Theme.of(sheetContext).textTheme.titleMedium),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final preset in qualityPresets)
+                          ChoiceChip(
+                            key: Key('quality.preset.${preset.id}'),
+                            label: Text(
+                              switch (preset.id) {
+                                'saver' => 'Saver',
+                                'balanced' => 'Balanced',
+                                'smooth' => 'Smooth',
+                                'hd' => 'HD',
+                                _ => 'Native',
+                              },
                             ),
-                        ),
+                            selected:
+                                _quality.fps == preset.settings.fps &&
+                                _quality.bitrateKbps == preset.settings.bitrateKbps &&
+                                _quality.maxShort == preset.settings.maxShort,
+                            onSelected: (_) {
+                              unawaited(_applyQuality(preset.settings));
+                              Navigator.of(sheetContext).pop();
+                            },
+                          ),
+                      ],
                     ),
-                    if (_chromeVisible)
-                        Positioned(
-                            key: const Key('session.chrome'),
-                            bottom: 0,
-                            left: 0,
-                            right: 0,
-                            child: SafeArea(
-                                child: Container(
-                                    decoration: BoxDecoration(
-                                        color: FusionColors.glassFill(
-                                            Theme.of(context).brightness,
-                                        ),
-                                        borderRadius:
-                                            const BorderRadius.vertical(
-                                                top: Radius.circular(20),
-                                            ),
-                                    ),
-                                    padding: const EdgeInsets.all(12),
-                                    child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                            _safetyCard(),
-                                            _clipboardRow(),
-                                            if (_keyboardVisible) _imeArea(),
-                                            Padding(
-                                                padding:
-                                                    const EdgeInsets.only(top: 8),
-                                                child: FilledButton.tonal(
-                                                    key: const Key(
-                                                        'session.disconnect',
-                                                    ),
-                                                    onPressed:
-                                                        widget.onDisconnect,
-                                                    child: Text(
-                                                        strings.disconnect,
-                                                    ),
-                                                ),
-                                            ),
-                                        ],
-                                    ),
-                                ),
-                            ),
-                        ),
-                ],
-            ),
-        );
-    }
-
-    Widget _statsPill(VideoStatistics stats) {
-        final status = switch (stats.status) {
-            DecoderStatus.idle => 'idle',
-            DecoderStatus.hardware => 'HW',
-            DecoderStatus.software => 'SW',
-            DecoderStatus.failed => 'failed',
-        };
-        final ok = stats.status != DecoderStatus.failed;
-        return KeyedSubtree(
-            key: const Key('session.stats'),
-            child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                    color: FusionColors.glassFill(Theme.of(context).brightness),
-                    borderRadius: BorderRadius.circular(20),
+                    const SizedBox(height: 16),
+                    Text('Resolution cap', style: Theme.of(sheetContext).textTheme.titleSmall),
+                    const SizedBox(height: 8),
+                    choiceRow(
+                      <(String?, int)>[
+                        ('720p', 720),
+                        ('1080p', 1080),
+                        ('1440p', 1440),
+                        ('4K', 2160),
+                        (null, 0),
+                      ],
+                      _quality.maxShort,
+                      (_) {},
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      key: const Key('quality.adaptive'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Adaptive bitrate'),
+                      value: _quality.adaptive,
+                      onChanged: (value) {
+                        unawaited(_applyQuality(_quality.copyWith(adaptive: value)));
+                        Navigator.of(sheetContext).pop();
+                      },
+                    ),
+                  ],
                 ),
-                child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                        Icon(
-                            ok ? Icons.videocam : Icons.videocam_off,
-                            size: 16,
-                            color: ok
-                                ? FusionColors.success(
-                                    Theme.of(context).brightness,
-                                )
-                                : FusionColors.destructive(
-                                    Theme.of(context).brightness,
-                                ),
-                        ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  void _toggleKeyboard() {
+    if (_keyboardVisible) {
+      _hideKeyboard();
+      return;
+    }
+    _chromeTimer?.cancel();
+    _systemImeHidden = false;
+    setState(() {
+      _keyboardVisible = true;
+      _chromeVisible = true;
+    });
+    _imeClient.show();
+    setState(() {});
+  }
+
+  void _hideKeyboard() {
+    _chromeTimer?.cancel();
+    _imeClient.close();
+    _latchedModifiers.clear();
+    setState(() {
+      _keyboardVisible = false;
+      _chromeVisible = false;
+    });
+    _send(widget.input.releaseAll());
+  }
+
+  void _handleKeyboardClosed() {
+    if (!mounted || !_keyboardVisible) {
+      return;
+    }
+    _imeClient.close();
+    _chromeTimer?.cancel();
+    _latchedModifiers.clear();
+    _send(widget.input.releaseAll());
+    setState(() {
+      _keyboardVisible = false;
+      _chromeVisible = true;
+    });
+    _armChromeTimer();
+  }
+
+  // Sticky modifier: first tap sends the key down and keeps it held, second
+  // tap releases it. Keyboard close clears the set together with releaseAll.
+  void _toggleLatchedModifier(LogicalKeyboardKey key) {
+    if (_latchedModifiers.remove(key)) {
+      debugPrint('session: key bar released modifier ${key.keyLabel}');
+      _send(widget.input.keyUp(key));
+      return;
+    }
+    _latchedModifiers.add(key);
+    debugPrint('session: key bar latched modifier ${key.keyLabel}');
+    _send(widget.input.keyDown(key));
+  }
+
+  void _tapKey(LogicalKeyboardKey key) {
+    debugPrint('session: key bar tap ${key.keyLabel}');
+    _send(widget.input.keyDown(key));
+    _send(widget.input.keyUp(key));
+  }
+
+  // Shift+Tab as one atomic chord: Claude Code's CLI cycles permission
+  // modes with it, and a latched-shift + tab sequence is two taps to get
+  // wrong. Shift is held only for the duration of the chord.
+  void _tapShiftTab() {
+    debugPrint('session: key bar chord Shift+Tab');
+    _send(widget.input.keyDown(LogicalKeyboardKey.shiftLeft));
+    _send(widget.input.keyDown(LogicalKeyboardKey.tab));
+    _send(widget.input.keyUp(LogicalKeyboardKey.tab));
+    _send(widget.input.keyUp(LogicalKeyboardKey.shiftLeft));
+  }
+
+  void _handleKeyEvent(KeyEvent event) {
+    if (event is KeyDownEvent || event is KeyRepeatEvent) {
+      _send(widget.input.keyDown(event.logicalKey, repeat: event is KeyRepeatEvent));
+    } else if (event is KeyUpEvent) {
+      _send(widget.input.keyUp(event.logicalKey));
+    }
+  }
+
+  // While the system IME is open the platform key pipeline still forwards
+  // raw key events for keys the IME did not turn into text deltas (Baidu
+  // and similar keyboards send Backspace this way). Forwarding the
+  // non-text subset keeps delete and navigation working; text-producing
+  // keys stay ignored so they cannot double-fire with IME deltas.
+  // LogicalKeyboardKey overrides == without primitive equality, so the
+  // passthrough set cannot be const (same constraint as KeyMapper).
+  static final Set<LogicalKeyboardKey> _imePassthroughKeys = <LogicalKeyboardKey>{
+    LogicalKeyboardKey.backspace,
+    LogicalKeyboardKey.delete,
+    LogicalKeyboardKey.escape,
+    LogicalKeyboardKey.tab,
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.home,
+    LogicalKeyboardKey.end,
+    LogicalKeyboardKey.pageUp,
+    LogicalKeyboardKey.pageDown,
+  };
+
+  bool _handleImePassthroughKeyEvent(KeyEvent event) {
+    if (!_imePassthroughKeys.contains(event.logicalKey)) {
+      return false;
+    }
+    debugPrint('session: IME passthrough key ${event.logicalKey.keyLabel}');
+    _handleKeyEvent(event);
+    return true;
+  }
+
+  Future<void> _copyRemote() async {
+    final text = widget.coordinator.receiveRemoteText();
+    if (text == null || text.isEmpty) {
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+  }
+
+  Future<void> _pasteLocal() async {
+    final data = await Clipboard.getData('text/plain');
+    final text = data?.text;
+    if (text == null || text.isEmpty) {
+      return;
+    }
+    await widget.coordinator.sendLocalText(text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stats = widget.readStatistics();
+    final decoderFailed = stats.status == DecoderStatus.failed || stats.terminal;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      resizeToAvoidBottomInset: true,
+      body: Focus(
+        focusNode: _hardwareFocus,
+        autofocus: true,
+        onKeyEvent: (node, event) {
+          if (_keyboardVisible) {
+            return _handleImePassthroughKeyEvent(event)
+                ? KeyEventResult.handled
+                : KeyEventResult.ignored;
+          }
+          _handleKeyEvent(event);
+          return KeyEventResult.handled;
+        },
+        child: SizedBox.expand(
+          child: _keyboardVisible
+              ? Column(
+                  children: [
+                    _toolbar(stats, decoderFailed),
+                    _chrome(),
+                    Expanded(child: _videoArea()),
+                    _keyBar(),
+                  ],
+                )
+              : Stack(
+                  children: [
+                    _videoArea(),
+                    Positioned(top: 0, left: 0, right: 0, child: _toolbar(stats, decoderFailed)),
+                    if (_chromeVisible) _chrome(),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _toolbar(VideoStatistics stats, bool decoderFailed) {
+    if (_keyboardVisible) {
+      return const SizedBox.shrink();
+    }
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) {
+                return Row(
+                  children: [
+                    const Spacer(),
+                    Expanded(child: _statsPill(stats, compact: constraints.maxWidth < 520)),
+                    const SizedBox(width: 12),
+                    GlassButton(
+                      buttonKey: const Key('session.diagnostics'),
+                      semanticsLabel: widget.strings.diagnostics,
+                      onPressed: widget.onOpenDiagnostics,
+                      child: const Icon(Icons.insights),
+                    ),
+                    const SizedBox(width: 12),
+                    GlassButton(
+                      buttonKey: const Key('session.logout'),
+                      semanticsLabel: widget.strings.logout,
+                      onPressed: widget.onLogout,
+                      child: const Icon(Icons.logout),
+                    ),
+                  ],
+                );
+              },
+            ),
+            _statusBanners(decoderFailed),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _statusBanners(bool decoderFailed) {
+    return StreamBuilder<SessionViewState>(
+      stream: widget.coordinator.states,
+      initialData: widget.coordinator.currentState ?? const SessionIdle(),
+      builder: (context, snapshot) {
+        final state = snapshot.data ?? const SessionIdle();
+        final children = <Widget>[];
+        if (state is SessionReconnecting) {
+          children.add(
+            StatusBanner(
+              key: const Key('session.reconnecting'),
+              text: widget.strings.reconnecting(state.attempt, state.delay.inSeconds),
+              semanticsLabel: widget.strings.reconnecting(state.attempt, state.delay.inSeconds),
+            ),
+          );
+        }
+        if (state is SessionWaitingForHost) {
+          children.add(
+            StatusBanner(
+              text: widget.strings.waitingForHost,
+              semanticsLabel: widget.strings.waitingForHost,
+            ),
+          );
+        }
+        if (decoderFailed) {
+          children.add(
+            StatusBanner(
+              key: const Key('session.decoderFailed'),
+              text:
+                  '${widget.strings.decoderFailedTitle}: '
+                  '${widget.strings.decoderFailedBody}',
+              semanticsLabel: widget.strings.decoderFailedTitle,
+              error: true,
+            ),
+          );
+        }
+        if (children.isEmpty) {
+          return const SizedBox.shrink();
+        }
+        return Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Column(mainAxisSize: MainAxisSize.min, children: children),
+        );
+      },
+    );
+  }
+
+  Widget _chrome() {
+    final content = SizedBox(
+      height: 28,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            const SizedBox(width: 8),
+            _displaySelector(),
+            _compactAction(
+              const Key('session.quality'),
+              widget.strings.sessionQuality,
+              _showQualitySheet,
+              Icons.tune,
+            ),
+            _compactAction(
+              const Key('session.keyboard'),
+              widget.strings.sessionKeyboard,
+              _toggleKeyboard,
+              Icons.keyboard,
+            ),
+            const SizedBox(width: 8),
+            if (_keyboardVisible || _systemImeHidden || widget.onToggleLandscape != null) ...[
+              _compactAction(
+                const Key('clipboard.copy'),
+                widget.strings.clipboardCopy,
+                () => unawaited(_copyRemote()),
+                Icons.content_copy,
+              ),
+              const SizedBox(width: 8),
+              _compactAction(
+                const Key('clipboard.paste'),
+                widget.strings.clipboardPaste,
+                () => unawaited(_pasteLocal()),
+                Icons.content_paste,
+              ),
+              const SizedBox(width: 8),
+              _compactAction(
+                const Key('session.disconnect'),
+                widget.strings.disconnect,
+                () {
+                  _send(widget.input.releaseAll());
+                  widget.onDisconnect();
+                },
+                Icons.link_off,
+              ),
+              const SizedBox(width: 8),
+            ],
+            if (!_keyboardVisible && widget.onToggleLandscape != null) ...[
+              _compactAction(
+                const Key('session.landscape'),
+                widget.strings.sessionLandscape,
+                widget.onToggleLandscape!,
+                Icons.screen_rotation,
+              ),
+              const SizedBox(width: 8),
+            ],
+            if (!_keyboardVisible && widget.onToggleFullscreen != null) ...[
+              _compactAction(
+                const Key('session.fullscreen'),
+                widget.strings.sessionFullscreen,
+                widget.onToggleFullscreen!,
+                Icons.fullscreen,
+              ),
+              const SizedBox(width: 8),
+            ],
+          ],
+        ),
+      ),
+    );
+    if (_keyboardVisible) {
+      return KeyedSubtree(
+        key: const Key('session.chrome'),
+        child: SafeArea(top: true, bottom: false, child: content),
+      );
+    }
+    return Positioned(
+      key: const Key('session.chrome'),
+      bottom: 0,
+      left: 0,
+      right: 0,
+      child: SafeArea(child: content),
+    );
+  }
+
+  Widget _displaySelector() {
+    final onSelectDisplay = widget.onSelectDisplay;
+    if (onSelectDisplay == null) {
+      return const SizedBox.shrink();
+    }
+    return StreamBuilder<RemoteDisplays?>(
+      stream: widget.coordinator.displays,
+      initialData: widget.coordinator.currentDisplays,
+      builder: (context, snapshot) {
+        final displays = snapshot.data;
+        if (displays == null || displays.displays.length < 2) {
+          return const SizedBox.shrink();
+        }
+        return Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: SizedBox(
+            width: 28,
+            height: 28,
+            child: Material(
+              color: FusionColors.glassFill(Theme.of(context).brightness),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              child: PopupMenuButton<int>(
+                key: const Key('session.displays'),
+                tooltip: widget.strings.sessionDisplays,
+                icon: const Icon(Icons.monitor, size: 20),
+                padding: EdgeInsets.zero,
+                onSelected: onSelectDisplay,
+                itemBuilder: (context) => displays.displays.map((display) {
+                  return PopupMenuItem<int>(
+                    key: Key('session.display.${display.index}'),
+                    value: display.index,
+                    child: Row(
+                      children: [
+                        if (display.index == displays.current)
+                          const Icon(Icons.check, size: 16)
+                        else
+                          const SizedBox(width: 16),
                         const SizedBox(width: 8),
-                        Text(
-                            '$status ${stats.decoded}',
-                            style: Theme.of(context).textTheme.labelSmall,
-                        ),
-                    ],
-                ),
+                        Text(widget.strings.displayName(display.index + 1)),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
             ),
+          ),
         );
+      },
+    );
+  }
+
+  Widget _compactAction(Key key, String label, VoidCallback onPressed, IconData icon) {
+    return Semantics(
+      label: label,
+      button: true,
+      child: SizedBox(
+        key: key,
+        width: 28,
+        height: 28,
+        child: Material(
+          color: FusionColors.glassFill(Theme.of(context).brightness),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          child: InkWell(
+            onTap: onPressed,
+            borderRadius: BorderRadius.circular(8),
+            child: Icon(icon, size: 20),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _keyBar() {
+    final brightness = Theme.of(context).brightness;
+    Widget keyCap(
+      Key key,
+      String label,
+      VoidCallback onPressed, {
+      bool latched = false,
+    }) {
+      return Padding(
+        key: key,
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: SizedBox(
+          width: 44,
+          height: 36,
+          child: Material(
+            color: latched
+                ? FusionColors.success(brightness).withValues(alpha: 0.28)
+                : FusionColors.glassFill(brightness),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            child: InkWell(
+              onTap: onPressed,
+              borderRadius: BorderRadius.circular(8),
+              child: Center(
+                child: Text(
+                  label,
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
     }
 
-    Widget _videoArea() {
-        final textureId = widget.textureId;
-        final child = textureId == null
-            ? Container(
-                  color: Colors.black,
-                  alignment: Alignment.center,
-                  child: Text(
-                      widget.strings.sessionTitle,
-                      style: const TextStyle(color: Colors.white),
-                  ),
-              )
-            : Texture(textureId: textureId);
-        return GestureDetector(
+    Widget iconCap(Key key, IconData icon, VoidCallback onPressed) {
+      return Padding(
+        key: key,
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: SizedBox(
+          width: 36,
+          height: 36,
+          child: Material(
+            color: FusionColors.glassFill(brightness),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            child: InkWell(
+              onTap: onPressed,
+              borderRadius: BorderRadius.circular(8),
+              child: Icon(icon, size: 18),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return SafeArea(
+      top: false,
+      child: Container(
+        key: const Key('session.keybar'),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              keyCap(
+                const Key('session.keybar.escape'),
+                'Esc',
+                () => _tapKey(LogicalKeyboardKey.escape),
+              ),
+              keyCap(
+                const Key('session.keybar.tab'),
+                'Tab',
+                () => _tapKey(LogicalKeyboardKey.tab),
+              ),
+              keyCap(
+                const Key('session.keybar.shiftTab'),
+                '⇧Tab',
+                _tapShiftTab,
+              ),
+              keyCap(
+                const Key('session.keybar.ctrl'),
+                'Ctrl',
+                () => _toggleLatchedModifier(LogicalKeyboardKey.controlLeft),
+                latched: _latchedModifiers.contains(LogicalKeyboardKey.controlLeft),
+              ),
+              keyCap(
+                const Key('session.keybar.alt'),
+                'Alt',
+                () => _toggleLatchedModifier(LogicalKeyboardKey.altLeft),
+                latched: _latchedModifiers.contains(LogicalKeyboardKey.altLeft),
+              ),
+              keyCap(
+                const Key('session.keybar.cmd'),
+                'Cmd',
+                () => _toggleLatchedModifier(LogicalKeyboardKey.metaLeft),
+                latched: _latchedModifiers.contains(LogicalKeyboardKey.metaLeft),
+              ),
+              const SizedBox(width: 12),
+              iconCap(
+                const Key('session.keybar.arrowLeft'),
+                Icons.arrow_left,
+                () => _tapKey(LogicalKeyboardKey.arrowLeft),
+              ),
+              iconCap(
+                const Key('session.keybar.arrowUp'),
+                Icons.arrow_drop_up,
+                () => _tapKey(LogicalKeyboardKey.arrowUp),
+              ),
+              iconCap(
+                const Key('session.keybar.arrowDown'),
+                Icons.arrow_drop_down,
+                () => _tapKey(LogicalKeyboardKey.arrowDown),
+              ),
+              iconCap(
+                const Key('session.keybar.arrowRight'),
+                Icons.arrow_right,
+                () => _tapKey(LogicalKeyboardKey.arrowRight),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _statsPill(VideoStatistics stats, {bool compact = false}) {
+    final status = switch (stats.status) {
+      DecoderStatus.idle => 'idle',
+      DecoderStatus.hardware => 'HW',
+      DecoderStatus.software => 'SW',
+      DecoderStatus.failed => 'failed',
+    };
+    final ok = stats.status != DecoderStatus.failed;
+    return KeyedSubtree(
+      key: const Key('session.stats'),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: FusionColors.glassFill(Theme.of(context).brightness),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              ok ? Icons.videocam : Icons.videocam_off,
+              size: 16,
+              color: ok
+                  ? FusionColors.success(Theme.of(context).brightness)
+                  : FusionColors.destructive(Theme.of(context).brightness),
+            ),
+            if (!compact) ...[
+              const SizedBox(width: 8),
+              Text('$status ${stats.decoded}', style: Theme.of(context).textTheme.labelSmall),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _videoArea() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        widget.input.layout(constraints.biggest);
+        return Semantics(
+          container: true,
+          label: 'Remote desktop video',
+          child: Listener(
             key: const Key('session.videoTap'),
             behavior: HitTestBehavior.opaque,
-            onTap: _toggleChrome,
-            child: child,
-        );
-    }
-
-    Widget _safetyCard() {
-        final state = widget.coordinator.currentState;
-        final safety = state is SessionConnected ? state.info.safety : null;
-        if (safety == null || safety.isEmpty) {
-            return const SizedBox.shrink();
-        }
-        return Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                    Text(
-                        '${widget.strings.safetyCodeLabel}: $safety',
-                        style: Theme.of(context).textTheme.bodyMedium,
+            onPointerDown: (event) {
+              _chromeTimer?.cancel();
+              setState(() {
+                _chromeVisible = true;
+                _armChromeTimer();
+              });
+              _send(
+                widget.input.pointerDown(
+                  event.pointer,
+                  event.localPosition,
+                  event.timeStamp.inMilliseconds,
+                ),
+              );
+            },
+            onPointerMove: (event) {
+              _send(
+                widget.input.pointerMove(
+                  event.pointer,
+                  event.localPosition,
+                  event.timeStamp.inMilliseconds,
+                ),
+              );
+            },
+            onPointerUp: (event) {
+              _send(
+                widget.input.pointerUp(
+                  event.pointer,
+                  event.localPosition,
+                  event.timeStamp.inMilliseconds,
+                ),
+              );
+              _armChromeTimer();
+            },
+            onPointerCancel: (event) {
+              _send(widget.input.pointerCancel(event.pointer));
+              _armChromeTimer();
+            },
+            child: ValueListenableBuilder<int?>(
+              valueListenable: widget.textureId,
+              builder: (context, textureId, child) {
+                if (textureId == null) {
+                  return Container(
+                    color: Colors.black,
+                    alignment: Alignment.center,
+                    child: Text(
+                      widget.strings.sessionTitle,
+                      style: const TextStyle(color: Colors.white),
                     ),
-                ],
+                  );
+                }
+                final rect = widget.input.videoRect;
+                return Stack(
+                  clipBehavior: Clip.hardEdge,
+                  children: [
+                    Positioned(
+                      left: rect.left,
+                      top: rect.top,
+                      width: rect.width,
+                      height: rect.height,
+                      child: Texture(key: const Key('session.texture'), textureId: textureId),
+                    ),
+                  ],
+                );
+              },
             ),
+          ),
         );
-    }
+      },
+    );
+  }
 
-    Widget _clipboardRow() {
-        final strings = widget.strings;
-        return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-                children: [
-                    Expanded(
-                        child: OutlinedButton(
-                            key: const Key('clipboard.copy'),
-                            onPressed: _copyRemote,
-                            child: Text(strings.clipboardCopy),
-                        ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                        child: OutlinedButton(
-                            key: const Key('clipboard.paste'),
-                            onPressed: _pasteLocal,
-                            child: Text(strings.clipboardPaste),
-                        ),
-                    ),
-                ],
-            ),
-        );
+  void _send(List<InputEvent> events) {
+    if (events.isNotEmpty) {
+      widget.onInputEvents(events);
     }
+    if (mounted) {
+      setState(() {});
+    }
+  }
 
-    Widget _imeArea() {
-        final strings = widget.strings;
-        return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-                children: [
-                    Expanded(
-                        child: TextField(
-                            key: const Key('session.ime'),
-                            controller: _imeText,
-                            decoration: InputDecoration(hintText: strings.imeHint),
-                            onChanged: (text) {
-                                widget.ime.updateComposition(text);
-                            },
-                        ),
-                    ),
-                    const SizedBox(width: 12),
-                    FilledButton(
-                        key: const Key('session.imeCommit'),
-                        onPressed: _commitIme,
-                        child: Text(strings.imeCommit),
-                    ),
-                ],
-            ),
-        );
-    }
 }

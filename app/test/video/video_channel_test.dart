@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui';
 
@@ -14,6 +15,8 @@ final class FakeVideoChannel implements VideoChannel {
     int? nextTextureId = 7;
     DecoderStatus startStatus = DecoderStatus.hardware;
     bool decodeResult = true;
+    Completer<int?>? textureGate;
+    Completer<DecoderStatus>? startGate;
     final List<VideoFrame> decoded = <VideoFrame>[];
     final List<H264Config> started = <H264Config>[];
     final List<int> destroyed = <int>[];
@@ -21,12 +24,18 @@ final class FakeVideoChannel implements VideoChannel {
 
     @override
     Future<int?> createTexture() async {
+        if (textureGate != null) {
+            return textureGate!.future;
+        }
         return nextTextureId;
     }
 
     @override
     Future<DecoderStatus> start(H264Config config) async {
         started.add(config);
+        if (startGate != null) {
+            return startGate!.future;
+        }
         return startStatus;
     }
 
@@ -106,6 +115,36 @@ void main() {
             expect(controller.statistics.status, DecoderStatus.idle);
         });
 
+        test('dispose during a pending texture creation does not record the texture', () async {
+            final gate = Completer<int?>();
+            channel.textureGate = gate;
+            final preparing = controller.prepare(const Size(800, 450));
+            await Future<void>.delayed(Duration.zero);
+            await controller.dispose();
+            gate.complete(7);
+            await preparing;
+            expect(controller.statistics.textureId, isNull);
+        });
+
+        test('dispose during a pending native start leaves decoder state untouched', () async {
+            final gate = Completer<DecoderStatus>();
+            channel.startGate = gate;
+            final starting = controller.start(const H264Config(width: 1920, height: 1080));
+            await Future<void>.delayed(Duration.zero);
+            await controller.dispose();
+            gate.complete(DecoderStatus.hardware);
+            await starting;
+            expect(controller.statistics.status, DecoderStatus.idle);
+            final admission = await controller.submit(
+                sequence: 1,
+                captureUs: 1000,
+                annexB: Uint8List.fromList(idrAnnexb),
+                generation: 1,
+            );
+            expect(admission.accepted, isFalse);
+            expect(admission.reason, 'closed');
+        });
+
         test('a failed texture creation fails visibly', () async {
             channel.nextTextureId = null;
             expect(await controller.prepare(const Size(800, 450)), isNull);
@@ -179,6 +218,17 @@ void main() {
             await controller.resize(const Size(1920, 1080));
             expect(channel.started, hasLength(1));
             expect((await submit(2)).accepted, isTrue);
+        });
+
+        test('restart reuses the texture and requires a keyframe at the same size', () async {
+            expect((await submit(1, bytes: idrAnnexb)).accepted, isTrue);
+            await controller.restart();
+            expect(channel.started, hasLength(2));
+            expect(channel.destroyed, isEmpty);
+            expect(controller.statistics.textureId, 7);
+            expect((await submit(2)).accepted, isFalse);
+            expect((await submit(3, bytes: idrAnnexb)).accepted, isTrue);
+            expect(channel.decoded, hasLength(2));
         });
 
         test('an oversize packet closes the controller visibly', () async {

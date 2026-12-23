@@ -4,19 +4,28 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fusion_desk/src/platform/secure_store.dart';
+import 'package:fusion_desk/src/protocol/ack_coalescer.dart';
+import 'package:fusion_desk/src/protocol/media_parser.dart';
 import 'package:fusion_desk/src/session/console_client.dart';
 import 'package:fusion_desk/src/session/host_identity_store.dart';
 import 'package:fusion_desk/src/session/session_coordinator.dart';
 import 'package:fusion_desk/src/session/session_models.dart';
+import 'package:fusion_desk/src/input/input_controller.dart';
+import 'package:fusion_desk/src/input/ime_bridge.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 final class FakeStore implements SecureStore {
     final values = <String, String>{};
+    Completer<void>? writeGate;
 
     @override
     Future<String?> read(String key) async => values[key];
 
     @override
     Future<void> write(String key, String value) async {
+        if (writeGate != null) {
+            await writeGate!.future;
+        }
         values[key] = value;
     }
 
@@ -83,6 +92,13 @@ final class FakeLink implements ConsoleLink {
 
     void fail(String kind) {
         pending.removeFirst().completeError(ConsoleReplyError(kind));
+    }
+
+    final sentBinary = <Uint8List>[];
+
+    @override
+    void sendBinary(Uint8List bytes) {
+        sentBinary.add(Uint8List.fromList(bytes));
     }
 
     @override
@@ -190,6 +206,28 @@ void main() {
     });
 
     group('pairing and identity', () {
+        test('stale connect reply after disconnect does not resurrect the session', () async {
+            store.writeGate = Completer<void>();
+            final connecting = coordinator.connect('123456');
+            await settle();
+            links.single.succeed(<String, Object>{
+                'sid': 7,
+                'safety': '482',
+                'hostName': 'mac-studio',
+                'hostKey': 'new-key',
+                'resume': <int>[1, 2, 3],
+            });
+            await settle();
+            // _onSessionInfo is suspended inside the gated identity write.
+            await coordinator.disconnect();
+            store.writeGate!.complete();
+            await connecting;
+            await settle();
+
+            expect(states.whereType<SessionConnected>(), isEmpty);
+            expect(states.last, isA<SessionEnded>());
+        });
+
         test('first connect sends connect options and stores identity', () async {
             await runConnect('ok');
 
@@ -278,6 +316,301 @@ void main() {
             expect(last, isA<SessionFailed>());
             expect((last as SessionFailed).kind, 'peerIncompatible');
             expect(timers, isEmpty);
+        });
+    });
+
+    group('remote displays', () {
+        test('display updates notify independently of connection lifecycle', () async {
+            await runConnect('ok');
+            final displayUpdates = <RemoteDisplays?>[];
+            coordinator.displays.listen(displayUpdates.add);
+            links.single.emit(<String, dynamic>{
+                'type': 'event',
+                'event': <String, dynamic>{
+                    'type': 'hello',
+                    'displays': <Object>[
+                        <String, Object>{'index': 0, 'name': 'Main', 'width': 2560, 'height': 1440},
+                        <String, Object>{'index': 1, 'name': 'Second', 'width': 1920, 'height': 1080},
+                    ],
+                    'current': 0,
+                    'shown': <int>[0],
+                },
+            });
+            await settle();
+            links.single.emit(<String, dynamic>{
+                'type': 'event',
+                'event': <String, dynamic>{
+                    'type': 'displays',
+                    'displays': <Object>[
+                        <String, Object>{'index': 0, 'name': 'Main', 'width': 2560, 'height': 1440},
+                        <String, Object>{'index': 1, 'name': 'Second', 'width': 1920, 'height': 1080},
+                    ],
+                    'current': 1,
+                    'shown': <int>[1],
+                },
+            });
+            await settle();
+
+            expect(displayUpdates, hasLength(2));
+            expect(displayUpdates.last!.current, 1);
+            expect(displayUpdates.last!.shown, <int>[1]);
+            expect(states.whereType<SessionConnected>(), hasLength(1));
+            await coordinator.disconnect();
+            await settle();
+            expect(displayUpdates.last, isNull);
+        });
+
+        test('selecting display two releases input and replaces stream zero view', () async {
+            await runConnect('ok');
+            links.single.emit(<String, dynamic>{
+                'type': 'event',
+                'event': <String, dynamic>{
+                    'type': 'hello',
+                    'displays': <Object>[
+                        <String, Object>{'index': 0, 'name': 'Main', 'width': 2560, 'height': 1440},
+                        <String, Object>{'index': 1, 'name': 'Second', 'width': 1920, 'height': 1080},
+                    ],
+                    'current': 0,
+                    'shown': <int>[0],
+                },
+            });
+            await settle();
+            links.single.commands.clear();
+            final input = InputController();
+            expect(input.keyDown(LogicalKeyboardKey.keyA), isNotEmpty);
+
+            final selected = coordinator.selectDisplay(1, input: input);
+            await settle();
+            links.single.succeed();
+            await settle();
+            links.single.succeed();
+            await settle();
+
+            expect(await selected, isTrue);
+            expect(links.single.commands, <Map<String, Object>>[
+                <String, Object>{
+                    'cmd': 'input',
+                    'sid': 7,
+                    'events': <Object>[
+                        <String, Object>{'type': 'releaseAll'},
+                    ],
+                },
+                <String, Object>{
+                    'cmd': 'view',
+                    'sid': 7,
+                    'streams': <Object>[
+                        <String, Object>{'display': 1, 'maxShort': 0},
+                    ],
+                },
+            ]);
+            expect(await coordinator.selectDisplay(2, input: input), isFalse);
+            expect(links.single.commands, hasLength(2));
+            expect(states.whereType<SessionConnected>(), hasLength(1));
+        });
+
+        test('quality update sends the settings command for the active session', () async {
+            await runConnect('ok');
+            links.single.commands.clear();
+
+            final sent = coordinator.updateQuality(
+                const QualitySettings(fps: 30, bitrateKbps: 4000, maxShort: 1080),
+            );
+            await settle();
+            links.single.succeed();
+            await settle();
+
+            expect(await sent, isTrue);
+            expect(links.single.commands, <Map<String, Object>>[
+                <String, Object>{
+                    'cmd': 'settings',
+                    'sid': 7,
+                    'settings': <String, Object>{
+                        'fps': 30,
+                        'bitrateKbps': 4000,
+                        'maxShort': 1080,
+                        'adaptive': true,
+                        'codec': 'h264',
+                    },
+                },
+            ]);
+        });
+
+        test('quality update without a session reports false and sends nothing', () async {
+            links.clear();
+            coordinator = build();
+            subscription = coordinator.states.listen(states.add);
+            expect(await coordinator.updateQuality(const QualitySettings()), isFalse);
+            expect(links, isEmpty);
+        });
+
+        test('rapid display selections serialize so the last request reaches the host last', () async {
+            await runConnect('ok');
+            links.single.emit(<String, dynamic>{
+                'type': 'event',
+                'event': <String, dynamic>{
+                    'type': 'hello',
+                    'displays': <Object>[
+                        <String, Object>{'index': 0, 'name': 'Main', 'width': 2560, 'height': 1440},
+                        <String, Object>{'index': 1, 'name': 'Second', 'width': 1920, 'height': 1080},
+                    ],
+                    'current': 0,
+                    'shown': <int>[0],
+                },
+            });
+            await settle();
+            links.single.commands.clear();
+            final input = InputController();
+
+            final first = coordinator.selectDisplay(1, input: input);
+            final second = coordinator.selectDisplay(1, input: input);
+            await settle();
+
+            // The second selection must wait for the first to finish its
+            // releaseAll + view round trip; concurrent views could otherwise
+            // reach the host out of order.
+            expect(links.single.commands, <Map<String, Object>>[
+                <String, Object>{
+                    'cmd': 'input',
+                    'sid': 7,
+                    'events': <Object>[
+                        <String, Object>{'type': 'releaseAll'},
+                    ],
+                },
+            ]);
+
+            links.single.succeed();
+            await settle();
+            links.single.succeed();
+            await settle();
+            links.single.succeed();
+            await settle();
+            links.single.succeed();
+            await settle();
+
+            expect(await first, isTrue);
+            expect(await second, isTrue);
+            expect(links.single.commands.map((command) => command['cmd']).toList(), [
+                'input',
+                'view',
+                'input',
+                'view',
+            ]);
+        });
+
+        test('selecting display cancels local IME composition before releasing input', () async {
+            await runConnect('ok');
+            links.single.emit(<String, dynamic>{
+                'type': 'event',
+                'event': <String, dynamic>{
+                    'type': 'hello',
+                    'displays': <Object>[
+                        <String, Object>{'index': 0, 'name': 'Main', 'width': 2560, 'height': 1440},
+                        <String, Object>{'index': 1, 'name': 'Second', 'width': 1920, 'height': 1080},
+                    ],
+                    'current': 0,
+                    'shown': <int>[0],
+                },
+            });
+            await settle();
+            final input = InputController();
+            final ime = ImeBridge();
+            input.applyComposition(ime);
+            ime.updateComposition('ni');
+
+            final selected = coordinator.selectDisplay(1, input: input);
+            await settle();
+
+            expect(ime.composing, isFalse);
+            expect(input.flushCommittedText(ime), isEmpty);
+            links.single.succeed();
+            await settle();
+            links.single.succeed();
+            await settle();
+            expect(await selected, isTrue);
+        });
+
+        test('transient link close clears remote display metadata', () async {
+            await runConnect('ok');
+            final displayUpdates = <RemoteDisplays?>[];
+            coordinator.displays.listen(displayUpdates.add);
+            links.single.emit(<String, dynamic>{
+                'type': 'event',
+                'event': <String, dynamic>{
+                    'type': 'hello',
+                    'displays': <Object>[
+                        <String, Object>{'index': 0, 'name': 'Main', 'width': 2560, 'height': 1440},
+                    ],
+                    'current': 0,
+                    'shown': <int>[0],
+                },
+            });
+            await settle();
+            expect(coordinator.currentDisplays, isNotNull);
+
+            links.single.drop();
+            await settle();
+
+            expect(coordinator.currentDisplays, isNull);
+            expect(displayUpdates.last, isNull);
+            expect(states.last, isA<SessionReconnecting>());
+        });
+
+        test('terminal session close clears remote display metadata', () async {
+            await runConnect('ok');
+            final displayUpdates = <RemoteDisplays?>[];
+            coordinator.displays.listen(displayUpdates.add);
+            links.single.emit(<String, dynamic>{
+                'type': 'event',
+                'event': <String, dynamic>{
+                    'type': 'hello',
+                    'displays': <Object>[
+                        <String, Object>{'index': 0, 'name': 'Main', 'width': 2560, 'height': 1440},
+                    ],
+                    'current': 0,
+                    'shown': <int>[0],
+                },
+            });
+            await settle();
+            expect(coordinator.currentDisplays, isNotNull);
+
+            links.single.emit(<String, dynamic>{
+                'type': 'closed',
+                'reason': <String, dynamic>{'kind': 'hostEnded'},
+                'retry': false,
+            });
+            await settle();
+
+            expect(coordinator.currentDisplays, isNull);
+            expect(displayUpdates.last, isNull);
+        });
+
+        test('terminal reconnect failure clears remote display metadata', () async {
+            await runConnect('ok');
+            final displayUpdates = <RemoteDisplays?>[];
+            coordinator.displays.listen(displayUpdates.add);
+            links.single.emit(<String, dynamic>{
+                'type': 'event',
+                'event': <String, dynamic>{
+                    'type': 'hello',
+                    'displays': <Object>[
+                        <String, Object>{'index': 0, 'name': 'Main', 'width': 2560, 'height': 1440},
+                    ],
+                    'current': 0,
+                    'shown': <int>[0],
+                },
+            });
+            await settle();
+            expect(coordinator.currentDisplays, isNotNull);
+
+            links.single.emit(<String, dynamic>{
+                'type': 'closed',
+                'reason': <String, dynamic>{'kind': 'kicked'},
+                'retry': false,
+            });
+            await settle();
+
+            expect(coordinator.currentDisplays, isNull);
+            expect(displayUpdates.last, isNull);
         });
     });
 
@@ -456,6 +789,21 @@ void main() {
             });
         });
 
+        test('sendInput sends protocol events for the active session', () async {
+            await runConnect('ok');
+
+            await coordinator.sendInput(const <InputEvent>[
+                TextInput(text: 'hello'),
+            ]);
+            expect(links.single.commands.last, <String, Object>{
+                'cmd': 'input',
+                'sid': 7,
+                'events': <Map<String, Object>>[
+                    <String, Object>{'type': 'text', 'text': 'hello'},
+                ],
+            });
+        });
+
         test('sendLocalText without a session is a no-op', () async {
             await coordinator.sendLocalText('local text');
             expect(links, isEmpty);
@@ -543,6 +891,84 @@ void main() {
     });
 
     group('media', () {
+        Uint8List videoPacket({required int sequence, required int stream}) {
+            final bytes = Uint8List(28);
+            final data = ByteData.sublistView(bytes);
+            data.setUint32(0, 7, Endian.little);
+            bytes[4] = videoMediaKind;
+            bytes[7] = minimumMediaHeaderBytes;
+            data.setUint32(8, sequence, Endian.little);
+            data.setUint16(12, 1920, Endian.little);
+            data.setUint16(14, 1080, Endian.little);
+            bytes[16] = stream;
+            return bytes;
+        }
+
+        test('video frames acknowledge the active session on its link', () async {
+            final frames = <Uint8List>[];
+            final sub = coordinator.media.listen(frames.add);
+            addTearDown(sub.cancel);
+            await runConnect('ok');
+
+            links.single.emitBinary(videoPacket(sequence: 41, stream: 0));
+            links.single.emitBinary(videoPacket(sequence: 42, stream: 0));
+            links.single.emitBinary(videoPacket(sequence: 9, stream: 1));
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+
+            expect(frames, hasLength(3));
+            expect(links.single.sentBinary, unorderedEquals(<Uint8List>[
+                encodeAck(7, 42, 0),
+                encodeAck(7, 9, 1),
+            ]));
+        });
+
+        test('a video frame arriving before the session reply is acknowledged', () async {
+            final connecting = coordinator.connect('123456');
+            await settle();
+            links.single.emitBinary(videoPacket(sequence: 12, stream: 0));
+            links.single.succeed(sessionInfo(sid: 81));
+            await connecting;
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+
+            expect(links.single.sentBinary, <Uint8List>[encodeAck(81, 12, 0)]);
+        });
+
+        test('an old link cannot acknowledge into a reconnected session', () async {
+            await runConnect('ok');
+            final staleLink = links.single;
+            staleLink.drop();
+            await settle();
+            timers.last.fire();
+            await settle();
+            links.last.succeed(sessionInfo(sid: 99));
+            await settle();
+            links.last.sentBinary.clear();
+
+            staleLink.emitBinary(videoPacket(sequence: 4, stream: 0));
+            links.last.emitBinary(videoPacket(sequence: 8, stream: 0));
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+
+            expect(staleLink.sentBinary, isEmpty);
+            expect(links.last.sentBinary, <Uint8List>[encodeAck(99, 8, 0)]);
+        });
+
+        test('dispose cancels pending video acknowledgements', () async {
+            await runConnect('ok');
+            links.single.emitBinary(videoPacket(sequence: 13, stream: 0));
+            await coordinator.dispose();
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+
+            expect(links.single.sentBinary, isEmpty);
+        });
+
+        test('malformed binary is never acknowledged', () async {
+            await runConnect('ok');
+            links.single.emitBinary(Uint8List.fromList(<int>[1, 2, 3]));
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+
+            expect(links.single.sentBinary, isEmpty);
+        });
+
         test('binary frames from the active link reach the media stream', () async {
             final frames = <Uint8List>[];
             final sub = coordinator.media.listen(frames.add);

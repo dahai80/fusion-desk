@@ -114,7 +114,12 @@ final class UiStrings {
         '相机权限未开启。可在系统设置中开启，或改用粘贴链接导入。',
     );
     String get notConfigured => _pick('Not configured', '未配置');
-    String get sessionKeyboard => _pick('Keyboard', '键盘');
+    String get sessionQuality => _pick('Picture quality', '画质');
+String get sessionKeyboard => _pick('Keyboard', '键盘');
+    String get sessionDisplays => _pick('Switch display', '切换显示器');
+    String displayName(int number) => _pick('Display $number', '显示器 $number');
+
+    String get sessionLandscape => _pick('Rotate', '旋转');
     String get sessionFullscreen => _pick('Fullscreen', '全屏');
     String get diagnosticsLog => _pick('Log', '日志');
 

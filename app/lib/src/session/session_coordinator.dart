@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import '../protocol/models.dart';
+import '../input/input_controller.dart';
+import '../protocol/ack_coalescer.dart';
+import '../protocol/media_parser.dart';
 import 'console_client.dart';
 import 'host_identity_store.dart';
 import 'reconnect_policy.dart';
@@ -20,6 +22,8 @@ abstract interface class ConsoleLink {
     Stream<void> get closed;
 
     Future<Object?> sendCommand(Map<String, Object> command, {Duration? timeout});
+
+    void sendBinary(Uint8List bytes);
 
     Future<void> close();
 }
@@ -75,6 +79,11 @@ final class ConsoleClientLink implements ConsoleLink {
     }
 
     @override
+    void sendBinary(Uint8List bytes) {
+        _client.sendBinary(bytes);
+    }
+
+    @override
     Future<void> close() {
         return _client.dispose();
     }
@@ -94,6 +103,7 @@ final class SessionCoordinator {
         _linkFactory = linkFactory;
         _identity = identity;
         _timerFactory = timerFactory;
+        _acks = AckCoalescer((bytes) => _link?.sendBinary(bytes));
     }
 
     static const int connectChannel = 0;
@@ -104,6 +114,8 @@ final class SessionCoordinator {
     late final HostIdentityStore _identity;
     late final SessionTimerFactory _timerFactory;
     final ReconnectPolicy _policy;
+    late final AckCoalescer _acks;
+    Future<void> _selectionQueue = Future<void>.value();
     final RemoteClipboardCache _clipboard = RemoteClipboardCache();
     final StreamController<SessionViewState> _states =
         StreamController<SessionViewState>.broadcast();
@@ -111,6 +123,8 @@ final class SessionCoordinator {
         StreamController<String>.broadcast(sync: true);
     final StreamController<Uint8List> _media =
         StreamController<Uint8List>.broadcast(sync: true);
+    final StreamController<RemoteDisplays?> _displays =
+        StreamController<RemoteDisplays?>.broadcast(sync: true);
 
     int _generation = 0;
     String? _code;
@@ -126,6 +140,11 @@ final class SessionCoordinator {
     bool _disposed = false;
 
     SessionViewState? _latestState;
+    RemoteDisplays? _currentDisplays;
+
+    RemoteDisplays? get currentDisplays => _currentDisplays;
+
+    Stream<RemoteDisplays?> get displays => _displays.stream;
 
     /// Most recent state, for widgets that need the value synchronously.
     /// Null before the first transition; use [states] to observe changes.
@@ -177,6 +196,7 @@ final class SessionCoordinator {
         }
         _sessionId = 0;
         _connected = false;
+        _clearDisplays();
         _clipboard.clear();
         final code = _code;
         if (code != null) {
@@ -195,6 +215,7 @@ final class SessionCoordinator {
         _cancelTimer();
         _sessionId = 0;
         _connected = false;
+        _clearDisplays();
         _clipboard.clear();
         final code = _code;
         if (code != null) {
@@ -216,6 +237,101 @@ final class SessionCoordinator {
                 .then(
                     (_) {},
                     onError: (Object error) => _diag('clipboard send failed: $error'),
+                ),
+        );
+    }
+
+    /// Serializes display selections: each switch completes its releaseAll +
+    /// view round trip before the next one starts, so concurrent selections
+    /// cannot reach the host in an order other than the user's tap order.
+    Future<bool> selectDisplay(int index, {required InputController input}) {
+        final task = _selectionQueue.then(
+            (_) => _selectDisplayQueued(index, input: input),
+        );
+        _selectionQueue = task.then<void>((_) {}, onError: (Object error) {});
+        return task;
+    }
+
+    /// Live quality update for the active session; reports false when no
+    /// session is up so the caller can keep its local draft state.
+    Future<bool> updateQuality(QualitySettings settings) async {
+        final sid = _sessionId;
+        final link = _link;
+        if (sid == 0 || link == null || !link.open) {
+            _diag('quality update dropped: no active session');
+            return false;
+        }
+        _diag(
+            'updating quality fps=${settings.fps} kbps=${settings.bitrateKbps} '
+            'maxShort=${settings.maxShort} adaptive=${settings.adaptive} codec=${settings.codec}',
+        );
+        try {
+            await link.sendCommand(<String, Object>{
+                'cmd': 'settings',
+                'sid': sid,
+                'settings': settings.toJson(),
+            });
+            return true;
+        } on Object catch (error) {
+            _diag('quality update failed: $error');
+            return false;
+        }
+    }
+
+    Future<bool> _selectDisplayQueued(int index, {required InputController input}) async {
+        final sid = _sessionId;
+        final link = _link;
+        final displays = _currentDisplays;
+        if (sid == 0 || link == null || !link.open || displays == null) {
+            return false;
+        }
+        if (!displays.displays.any((display) => display.index == index)) {
+            _diag('display switch rejected: unknown display $index');
+            return false;
+        }
+        if (displays.current == index && displays.shown.length == 1 && displays.shown.single == index) {
+            return false;
+        }
+        final events = input.releaseAll();
+        _diag('selecting remote display $index on stream 0');
+        try {
+            if (events.isNotEmpty) {
+                await link.sendCommand(<String, Object>{
+                    'cmd': 'input',
+                    'sid': sid,
+                    'events': events.map((event) => event.toJson()).toList(),
+                });
+            }
+            await link.sendCommand(<String, Object>{
+                'cmd': 'view',
+                'sid': sid,
+                'streams': <Object>[
+                    <String, Object>{'display': index, 'maxShort': 0},
+                ],
+            });
+            return true;
+        } on Object catch (error) {
+            _diag('display switch failed: $error');
+            return false;
+        }
+    }
+
+    Future<void> sendInput(List<InputEvent> events) async {
+        final sid = _sessionId;
+        final link = _link;
+        if (events.isEmpty || sid == 0 || link == null || !link.open) {
+            return;
+        }
+        unawaited(
+            link
+                .sendCommand(<String, Object>{
+                    'cmd': 'input',
+                    'sid': sid,
+                    'events': events.map((event) => event.toJson()).toList(),
+                })
+                .then(
+                    (_) {},
+                    onError: (Object error) => _diag('input send failed: $error'),
                 ),
         );
     }
@@ -242,6 +358,7 @@ final class SessionCoordinator {
         _disposed = true;
         _generation++;
         _cancelTimer();
+        _acks.dispose();
         await _eventSub?.cancel();
         _eventSub = null;
         await _mediaSub?.cancel();
@@ -252,6 +369,7 @@ final class SessionCoordinator {
         _link = null;
         await link?.close();
         await _states.close();
+        await _displays.close();
         await _diagnostics.close();
     }
 
@@ -262,6 +380,7 @@ final class SessionCoordinator {
         final gen = ++_generation;
         _cancelTimer();
         _connected = false;
+        _clearDisplays();
         _clipboard.clear();
         ConsoleLink? link = _link;
         if (link == null || !link.open) {
@@ -289,7 +408,7 @@ final class SessionCoordinator {
         final oldMedia = _mediaSub;
         _eventSub = link.events.listen((event) => _onEvent(gen, event));
         _closedSub = link.closed.listen((_) => _onLinkClosed(gen));
-        _mediaSub = link.binary.listen(_media.add);
+        _mediaSub = link.binary.listen((bytes) => _onMedia(gen, bytes));
         unawaited(oldEvents?.cancel());
         unawaited(oldClosed?.cancel());
         unawaited(oldMedia?.cancel());
@@ -342,12 +461,23 @@ final class SessionCoordinator {
         final resume = ok['resume'];
         if (hostKey is String && hostKey.isNotEmpty) {
             await _identity.saveHostKey(code, hostKey);
+            // The identity writes await platform channels; the session may
+            // have been disconnected or superseded meanwhile.
+            if (_generation != gen || _disposed) {
+                _diag('connect reply for session $gen arrived after generation change; discarded');
+                return;
+            }
         }
         if (resume is List) {
             await _identity.saveResumeToken(code, resume.whereType<int>().toList());
+            if (_generation != gen || _disposed) {
+                _diag('connect reply for session $gen arrived after generation change; discarded');
+                return;
+            }
         }
         _pairing = null;
         _sessionId = sid;
+        _acks.setSessionId(sid);
         _connected = true;
         _policy.reset();
         _diag('session $gen connected, sid $sid');
@@ -381,6 +511,7 @@ final class SessionCoordinator {
             case ReconnectAction.giveUp:
                 _sessionId = 0;
                 _connected = false;
+                _clearDisplays();
                 _setState(SessionFailed(kind: kind));
             case ReconnectAction.waitForHost:
                 _connected = false;
@@ -420,7 +551,20 @@ final class SessionCoordinator {
         _link = null;
         _generation++;
         unawaited(stale?.close());
+        _clearDisplays();
         _handleFailure(_generation, 'consoleLost');
+    }
+
+    void _onMedia(int gen, Uint8List bytes) {
+        if (_generation != gen || _disposed) {
+            return;
+        }
+        // Transport acknowledgement means the console received the frame,
+        // regardless of decoder admission or whether it can be painted.
+        if (parseConsoleBinary(bytes) case VideoMediaPacket(:final sequence, :final stream)) {
+            _acks.receive(sequence: sequence, stream: stream);
+        }
+        _media.add(bytes);
     }
 
     void _onEvent(int gen, Map<String, dynamic> event) {
@@ -457,9 +601,41 @@ final class SessionCoordinator {
         if (_generation != gen || _disposed) {
             return;
         }
+        if (event['type'] == 'hello' || event['type'] == 'displays') {
+            _updateDisplays(event);
+            return;
+        }
         if (event['type'] == 'clipboard') {
             _onRemoteText(gen, event['text']);
         }
+    }
+
+    void _clearDisplays() {
+        _currentDisplays = null;
+        _displays.add(null);
+    }
+
+    void _updateDisplays(Map<String, dynamic> event) {
+        final rawDisplays = event['displays'];
+        final current = event['current'];
+        final rawShown = event['shown'];
+        if (rawDisplays is! List || current is! int || rawShown is! List) {
+            _diag('display metadata rejected: missing displays, current, or shown');
+            return;
+        }
+        final displays = rawDisplays.map(RemoteDisplayInfo.fromMap).whereType<RemoteDisplayInfo>().toList();
+        if (displays.length != rawDisplays.length || displays.isEmpty) {
+            _diag('display metadata rejected: invalid display entry');
+            return;
+        }
+        final shown = rawShown.whereType<int>().toList();
+        if (shown.length != rawShown.length) {
+            _diag('display metadata rejected: invalid shown entry');
+            return;
+        }
+        _currentDisplays = RemoteDisplays(displays: displays, current: current, shown: shown);
+        _displays.add(_currentDisplays);
+        _diag('remote displays updated: count=${displays.length}, current=$current, shown=$shown');
     }
 
     void _onRemoteText(int gen, Object? text) {
@@ -484,6 +660,7 @@ final class SessionCoordinator {
         if (kind == 'hostEnded' || kind == 'sessionEnded' || kind == 'codeChanged') {
             _sessionId = 0;
             _connected = false;
+            _clearDisplays();
             _diag('session closed by host: $kind');
             _setState(SessionEnded(kind: kind));
             return;

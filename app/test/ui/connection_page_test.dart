@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fusion_desk/src/auth/native_auth_models.dart';
@@ -125,6 +127,29 @@ void main() {
         expect(find.byKey(const Key('connect.code')), findsNothing);
     });
 
+    testWidgets('login shows progress and disables the button while pending', (tester) async {
+        coordinator = await buildCoordinator(link);
+        final completer = Completer<AuthSession>();
+        final pending = ConnectionPage(
+            strings: UiStrings(UiLocale.en),
+            coordinator: coordinator!,
+            endpoint: endpoint,
+            now: () => now,
+            onLogin: (password) => completer.future,
+        );
+        await tester.pumpWidget(MaterialApp(theme: fusionTheme(Brightness.light), home: pending));
+        await tester.enterText(find.byKey(const Key('login.password')), 'secret');
+        await tester.tap(find.byKey(const Key('login.submit')));
+        await tester.pump();
+        expect(find.byKey(const Key('login.progress')), findsOneWidget);
+        final button = tester.widget<FilledButton>(find.byKey(const Key('login.submit')));
+        expect(button.onPressed, isNull, reason: 'double-submit must be blocked while pending');
+        completer.complete(freshSession());
+        await tester.pump();
+        await tester.pump();
+        expect(find.byKey(const Key('login.progress')), findsNothing);
+    });
+
     testWidgets('an expired session returns to the login prompt', (tester) async {
         coordinator = await buildCoordinator(link);
         final expired = AuthSession(
@@ -204,6 +229,26 @@ void main() {
         await tester.pump();
         expect(connected, isNotNull);
         expect(connected!.info.safety, '482');
+    });
+
+    testWidgets('connected handoff runs once across page rebuilds', (tester) async {
+        coordinator = await buildCoordinator(link);
+        var handoffs = 0;
+        await loginAs(tester, page(onConnected: (state) => handoffs++));
+        await connectAs(tester);
+        link.succeed();
+        await tester.pump();
+        await tester.pump();
+        expect(handoffs, 1);
+
+        await tester.pumpWidget(
+            MaterialApp(
+                theme: fusionTheme(Brightness.light),
+                home: page(onConnected: (state) => handoffs++),
+            ),
+        );
+        await tester.pump();
+        expect(handoffs, 1);
     });
 
     testWidgets('connect stays disabled without a configured endpoint', (tester) async {

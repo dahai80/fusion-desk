@@ -260,12 +260,16 @@ final class PrimaryButton extends StatelessWidget {
         required this.label,
         required this.onPressed,
         this.buttonKey,
+        this.busy = false,
+        this.progressKey,
         super.key,
     });
 
     final String label;
     final VoidCallback? onPressed;
     final Key? buttonKey;
+    final bool busy;
+    final Key? progressKey;
 
     @override
     Widget build(BuildContext context) {
@@ -273,14 +277,24 @@ final class PrimaryButton extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: FilledButton(
                 key: buttonKey,
-                onPressed: onPressed,
+                onPressed: busy ? null : onPressed,
                 style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(50),
                 ),
-                child: Text(
-                    label,
-                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-                ),
+                child: busy
+                    ? SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                              key: progressKey,
+                              strokeWidth: 2.4,
+                              color: Theme.of(context).colorScheme.onPrimary,
+                          ),
+                      )
+                    : Text(
+                          label,
+                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                      ),
             ),
         );
     }
@@ -291,31 +305,44 @@ final class GlassButton extends StatelessWidget {
         required this.child,
         required this.onPressed,
         this.buttonKey,
+        this.semanticsLabel,
         super.key,
     });
 
     final Widget child;
     final VoidCallback onPressed;
     final Key? buttonKey;
+    final String? semanticsLabel;
 
     @override
     Widget build(BuildContext context) {
         final brightness = Theme.of(context).brightness;
-        return GestureDetector(
-            key: buttonKey,
-            onTap: onPressed,
+        final radius = BorderRadius.circular(20);
+        return Semantics(
+            label: semanticsLabel,
+            button: true,
             child: Container(
+                key: buttonKey,
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
                     color: FusionColors.glassFill(brightness),
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: radius,
                     border: Border.all(
                         color: FusionColors.separator(brightness),
                         width: 0.5,
                     ),
                 ),
-                child: Center(child: child),
+                child: Material(
+                    color: Colors.transparent,
+                    borderRadius: radius,
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                        borderRadius: radius,
+                        onTap: onPressed,
+                        child: Center(child: child),
+                    ),
+                ),
             ),
         );
     }

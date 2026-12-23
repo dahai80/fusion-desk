@@ -119,6 +119,27 @@ class H264DecoderInstrumentedTest {
     }
 
     @Test
+    fun paddedDecoderOutputPreservesVisibleFrameSize() {
+        val visibleWidth = 322
+        val visibleHeight = 242
+        val paddedWidth = 336
+        val paddedHeight = 256
+        val encoded = encodeFrames(width = paddedWidth, height = paddedHeight, frames = 5)
+        val decoder = H264Decoder(InstrumentationRegistry.getInstrumentation().targetContext)
+        try {
+            decoder.start(H264Decoder.Config(width = visibleWidth, height = visibleHeight))
+            var format: Pair<Int, Int>? = null
+            for (frame in encoded) {
+                decoder.submit(frame)
+                format = decoder.drain() ?: format
+            }
+            assertEquals(Pair(visibleWidth, visibleHeight), format)
+        } finally {
+            decoder.dispose()
+        }
+    }
+
+    @Test
     fun disposeIsIdempotentAndDropsRetainedBuffers() {
         val decoder = H264Decoder(InstrumentationRegistry.getInstrumentation().targetContext)
         decoder.start(H264Decoder.Config(width = 64, height = 64))

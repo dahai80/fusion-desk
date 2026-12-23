@@ -35,6 +35,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Instrumentation uninstalls its target debug package. Keep that
+            // lifecycle separate from the installed release controller.
+            applicationIdSuffix = ".testhost"
+        }
         release {
             // Signing inputs are supplied externally (key.properties written
             // by the build wrapper from environment variables). Without them

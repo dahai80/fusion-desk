@@ -59,8 +59,13 @@ class VideoPlugin private constructor(
                         return
                     }
                     var accepted = false
+                    var accessUnits = 0
                     for (unit in parser.feed(bytes)) {
+                        accessUnits++
                         if (decoder.submit(accessUnitBytes(unit))) accepted = true
+                    }
+                    if (accessUnits == 0) {
+                        Log.w(tag, "input packet produced no complete access unit")
                     }
                     val format = decoder.drain()
                     if (format != null) {
@@ -91,16 +96,5 @@ class VideoPlugin private constructor(
         }
     }
 
-    /** Re-emits one access unit byte-for-byte from its NAL units. */
-    private fun accessUnitBytes(unit: AccessUnit): ByteArray {
-        var size = 0
-        for (nal in unit.nals) size += nal.data.size
-        val out = ByteArray(size)
-        var offset = 0
-        for (nal in unit.nals) {
-            nal.data.copyInto(out, offset)
-            offset += nal.data.size
-        }
-        return out
-    }
 }
+

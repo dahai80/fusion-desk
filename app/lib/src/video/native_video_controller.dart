@@ -89,6 +89,9 @@ final class NativeVideoController {
             return null;
         }
         final textureId = await _channel.createTexture();
+        if (_disposed) {
+            return null;
+        }
         if (textureId == null) {
             _stats.status = DecoderStatus.failed;
             _diag('video texture creation failed');
@@ -109,6 +112,9 @@ final class NativeVideoController {
             return;
         }
         final status = await _channel.start(config);
+        if (_disposed) {
+            return;
+        }
         if (status == DecoderStatus.software) {
             _stats.status = DecoderStatus.failed;
             _stats.terminal = true;
@@ -134,15 +140,34 @@ final class NativeVideoController {
     }
 
     /// Applies a resolution change. A different size restarts the decoder.
-    Future<void> resize(Size size) async {
+    Future<void> resize(Size size, {VideoCodec codec = VideoCodec.h264}) async {
         if (_disposed || _stats.terminal) {
             return;
         }
-        final config = H264Config(width: size.width.round(), height: size.height.round());
-        if (_config != null && config.width == _config!.width && config.height == _config!.height) {
+        final config = H264Config(
+            width: size.width.round(),
+            height: size.height.round(),
+            codec: codec,
+        );
+        if (_config != null &&
+            config.width == _config!.width &&
+            config.height == _config!.height &&
+            config.codec == _config!.codec) {
             return;
         }
         await _applyStart(config, expectKeyframe: true);
+    }
+
+    Future<void> restart({VideoCodec? codec}) async {
+        final config = _config;
+        if (_disposed || _stats.terminal || config == null) {
+            return;
+        }
+        final next = codec == null || codec == config.codec
+            ? config
+            : H264Config(width: config.width, height: config.height, codec: codec);
+        reset();
+        await _applyStart(next, expectKeyframe: true);
     }
 
     Future<FrameAdmission> submit({

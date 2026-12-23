@@ -27,6 +27,8 @@ class VideoTexture private constructor(
             }
             val st = entry.surfaceTexture()
             val surface = Surface(st)
+            // Flutter owns the frame-available callback installed by the registry
+            // entry. Replacing it prevents markDirty and scheduleEngineFrame.
             android.util.Log.i(logTag, "render texture created id=" + entry.id())
             return VideoTexture(entry.id(), entry, st, surface)
         }
@@ -45,8 +47,8 @@ class VideoTexture private constructor(
         surface?.release()
         surface = null
         texture.release()
-        surfaceTexture.setOnFrameAvailableListener(null)
-        surfaceTexture.release()
+        // The registry entry releases its SurfaceTexture; releasing it twice
+        // can invalidate a texture still referenced by the Flutter renderer.
         android.util.Log.i("VideoTexture", "render texture released id=$id")
     }
 }
