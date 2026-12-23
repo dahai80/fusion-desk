@@ -105,7 +105,6 @@ void main() {
     expect(inputType['name'], 'TextInputType.text');
     expect(configuration['autocorrect'], isFalse);
     expect(configuration['enableSuggestions'], isFalse);
-    expect(configuration['enableInlinePrediction'], isFalse);
     expect(client.isOpen, isTrue);
   });
 

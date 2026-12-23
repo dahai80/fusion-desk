@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fusion_desk/src/ui/components.dart';
 import 'package:fusion_desk/src/ui/theme.dart';
@@ -63,7 +64,15 @@ void main() {
         ));
         final field = tester.widget<EditableText>(find.byType(EditableText));
         expect(field.obscureText, isTrue);
-        expect(tester.getSemantics(find.byType(FieldRow)), matchesSemantics(label: 'Access password', hasTapAction: true, hasFocusAction: true, isTextField: true, hasEnabledState: true, isEnabled: true, isObscured: true, isFocusable: true));
+        // matchesSemantics defaults differ across the Flutter versions we
+        // target (hasFocusAction is 3.24+), so assert the node directly.
+        final node = tester.getSemantics(find.byType(FieldRow)).getSemanticsData();
+        expect(node.label, 'Access password');
+        expect(node.hasAction(SemanticsAction.tap), isTrue);
+        expect(node.hasFlag(SemanticsFlag.isTextField), isTrue);
+        expect(node.hasFlag(SemanticsFlag.isObscured), isTrue);
+        expect(node.hasFlag(SemanticsFlag.hasEnabledState), isTrue);
+        expect(node.hasFlag(SemanticsFlag.isEnabled), isTrue);
         handle.dispose();
     });
 

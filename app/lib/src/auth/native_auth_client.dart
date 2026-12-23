@@ -16,8 +16,8 @@ abstract interface class AuthClient {
 final class NativeAuthClient implements AuthClient {
   NativeAuthClient({
     required Uri endpoint,
-    required this._httpClient,
-    required this._secureStore,
+    required this.httpClient,
+    required this.secureStore,
     this.allowInsecureLoopback = false,
     DateTime Function()? now,
   }) : endpoint = endpoint,
@@ -31,8 +31,8 @@ final class NativeAuthClient implements AuthClient {
 
   @override
   Uri endpoint;
-  final http.Client _httpClient;
-  final SecureStore _secureStore;
+  final http.Client httpClient;
+  final SecureStore secureStore;
   final bool allowInsecureLoopback;
   final DateTime Function() _now;
 
@@ -42,7 +42,7 @@ final class NativeAuthClient implements AuthClient {
     final uri = endpoint.resolve('/api/native/v1/login');
     final http.Response response;
     try {
-      response = await _httpClient
+      response = await httpClient
           .post(
             uri,
             headers: const <String, String>{
@@ -82,7 +82,7 @@ final class NativeAuthClient implements AuthClient {
       if (session.isExpired(_now())) {
         throw const AuthFailure(AuthFailureCategory.expired);
       }
-      await _secureStore.write(nativeTokenStorageKey, token);
+      await secureStore.write(nativeTokenStorageKey, token);
       return session;
     } on AuthFailure {
       rethrow;
@@ -99,7 +99,7 @@ final class NativeAuthClient implements AuthClient {
       }
       _requireTls(session.endpoint);
       try {
-        final response = await _httpClient
+        final response = await httpClient
             .post(
               session.endpoint.resolve('/api/native/v1/logout'),
               headers: <String, String>{'authorization': 'Bearer ${session.token}'},
@@ -114,7 +114,7 @@ final class NativeAuthClient implements AuthClient {
         throw const AuthFailure(AuthFailureCategory.network);
       }
     } finally {
-      await _secureStore.delete(nativeTokenStorageKey);
+      await secureStore.delete(nativeTokenStorageKey);
     }
   }
 

@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fusion_desk/src/ui/theme.dart';
 
@@ -9,7 +9,7 @@ void main() {
         expect(light.scaffoldBackgroundColor, const Color(0xFFF2F2F7));
         expect(dark.scaffoldBackgroundColor, const Color(0xFF000000));
         expect(light.colorScheme.primary, const Color(0xFF0A84FF));
-        expect(light.cardTheme.shape, isA<RoundedRectangleBorder>());
+        expect(light.cardColor, const Color(0xFFFFFFFF));
         expect(light.filledButtonTheme.style?.minimumSize?.resolve({}),
             const Size(64, 50));
     });

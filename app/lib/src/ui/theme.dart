@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 final class FusionColors {
     const FusionColors._();
@@ -81,13 +81,6 @@ ThemeData fusionTheme(Brightness brightness) {
         scaffoldBackgroundColor: background,
         cardColor: card,
         dividerColor: FusionColors.separator(brightness),
-        cardTheme: CardThemeData(
-            elevation: 0,
-            color: card,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-            ),
-        ),
         filledButtonTheme: FilledButtonThemeData(
             style: FilledButton.styleFrom(
                 minimumSize: const Size(64, 50),
