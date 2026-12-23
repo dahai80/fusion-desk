@@ -1,15 +1,19 @@
 # HarmonyOS Flutter feasibility spike
 
-Status: BLOCKED — and harder than first recorded. The only
+Status: self-fork track in progress (owner decision 2026-12-23: fork
+Flutter at the Dart 3.4 level ourselves and add HarmonyOS support,
+rather than waiting for the SIG or falling back to a web controller).
+Phase A (toolchain reconnaissance on the SIG 3.7.12 fork) completed its
+build-side proof on 2026-12-23: a generated ohos project builds to an
+unsigned hap with DevEco 26.0.1 tooling — see "Phase A record" below.
+The constraint that started this spike still holds: the only
 ohos-patched Flutter fork is `3.7.12-ohos-1.0.4` (Flutter 3.7.12 /
 Dart 2.19). The `3.22.1-ohos-0.1.0` branch on the SIG repo is an empty
 stub: its tip is the unmodified upstream 3.22.0 cherry-picks commit and
 it carries no `flutter_tools/lib/src/ohos` tooling. The shared `app/`
 code uses Dart 3.0+ language features (record destructuring, object
 patterns in switch, `final class`), so it cannot compile on Dart 2.19
-without rewriting core input/IME paths. Tasks 15-16 (HarmonyOS
-implementation) remain stopped per the plan's gate rule. No WebView or
-software-decoder substitution is proposed inside the Flutter app.
+without rewriting core input/IME paths.
 
 ## Engine provenance and maintenance
 
@@ -60,52 +64,101 @@ bit-identical to upstream at that commit):
   ships no OHOS native implementation, so camera QR capture could not
   work on HarmonyOS; paste import stays the path there.
 
-## What the gate requires that is not available
+## Phase A record: toolchain bring-up and hap build (2026-12-23)
 
-1. Toolchain: DevEco Studio and the HarmonyOS SDK are not installed on the
-   development machine; the spike could not generate, build, or launch an
-   `app/ohos/` proof project, so no build commands or project layout were
-   recorded from execution.
-2. Physical device: Steps 2-3 of the task mandate a physical HarmonyOS NEXT
-   device for hardware decode through the selected texture registry,
-   reset/dispose survival, strict private-CA HTTPS/WSS with Authorization
-   headers, secure storage round-trip, external signing, install/launch/
-   uninstall, and background/foreground behavior. No such device is
-   attached; none of this evidence exists.
-3. Native vertical path: hardware H.264 decode on HarmonyOS would use the
-   AVPlayer/CodecClient (OH_AVCodec) surface bound to a Flutter external
-   texture. The fork's external-texture support for OH_NativeXComponent
-   pixel upload exists in the SIG tree but its zero-copy status and
-   per-frame cost were not measured here; zero-copy is explicitly not
-   assumed.
-4. Secure storage and private CA: HarmonyOS asset-store and network-stack
-   behavior with a private CA chain, hostname/validity/key-usage checks,
-   and Authorization headers were not executed and remain unverified.
+Goal: prove the SIG 3.7.12 fork can generate and build an ohos app with
+the installed DevEco Studio 26.0.1, and record every wall crossed so
+Phase B (our own Dart 3.4 fork) inherits the working recipe instead of
+rediscovering it.
 
-## Gate decision
+Environment as brought up:
 
-HarmonyOS (native Flutter controller) is BLOCKED for implementation. The
-block lifts only when all of the following are true:
+- DevEco Studio 26.0.1 at `/Applications/DevEco-Studio.app` (11 GB,
+  installed via hdiutil + ditto; codesign verify clean). Its bundled
+  SDK at `Contents/sdk/default/{hms,openharmony}/{ets,js,native,
+  previewer,toolchains}` (SDK 26.0.1.130, apiVersion 26) is what hvigor
+  consumes; the separately downloaded OpenHarmony SDK 26.0.0 at
+  `~/Library/OpenHarmony/Sdk` is kept only for `hdc` (device install).
+- DevEco's bundled `jbr` supplies Java 25 for the signing/packaging
+  tools (hap-sign-tool runs from `JAVA_HOME`).
+- The SIG fork at `.tooling/flutter-ohos-37` (3.7.12-ohos-1.0.4,
+  Dart 2.19.6), bootstrapped, ohos engine artifacts downloaded from the
+  SIG mirror; `flutter config --enable-ohos --ohos-sdk ~/Library/OpenHarmony/Sdk`.
+- Shell env (persisted in `~/.zshrc`): `JAVA_HOME`,
+  `DEVECO_SDK_HOME=/Applications/DevEco-Studio.app/Contents/sdk`,
+  PATH adds jbr, ohpm, hvigor, node, SDK toolchains.
 
-- an ohos-patched `flutter_flutter` revision at Dart 3.4 level or newer —
-  NOT available: the only ohos-patched fork is 3.7.12 / Dart 2.19, and the
-  3.22.1 branch is an empty stub (verified 2026-12-23). An upstream
-  inquiry has been filed with the SIG.
-- DevEco Studio plus the HarmonyOS SDK on a build machine — installer
-  downloaded; only needed if the fork gate above opens (or for the
-  CrossDesk web controller as a PWA, which does not depend on Flutter).
-- a physical HarmonyOS NEXT device for the decode/texture/TLS/storage/
-  signing/installation proof — pending (Mate 80 Pro Max).
+Walls crossed, root causes recorded:
 
-The 3.22 API-surface readiness work (gate 1) is kept: if the SIG ships a
-Dart 3.4 ohos fork, the shared source already compiles and passes its
-suite on that level, and this spike can resume from there. A Dart 2.19
-port is rejected: it would rewrite the record/pattern-based IME and
-gesture input paths that device debugging just stabilized, for a fork
-generation the SIG itself has moved past. Until the fork gate opens, the
-controller story on HarmonyOS is the CrossDesk web controller in the
-device browser; a native ArkTS client is a separate product decision, not
-this spike.
+1. `flutter doctor` "HarmonyOS Sdk not found" — the fork's SDK probe
+   reads `sdk-pkg.json` (`data.apiVersion`) from each child directory
+   of the configured SDK path; the downloaded SDK 26.0.0 ships only
+   `oh-uni-package.json` per component. Fix: wrote data-wrapped
+   `sdk-pkg.json` files derived from each component's real
+   `oh-uni-package.json` (no SDK bytes changed).
+2. hvigor 26 "Invalid value of DEVECO_SDK_HOME" — hvigor ignores
+   `local.properties` for HarmonyOS projects (`runtimeOS: HarmonyOS`
+   template) and requires the `DEVECO_SDK_HOME` environment variable.
+3. hvigor 26 "Cannot find the corresponding SDK version" / "Missing
+   SDK components" — hvigor 26's SDK scan expects the layout
+   `<DEVECO_SDK_HOME>/default/{hms,openharmony}/<component>` with a
+   version-declaring `sdk-pkg.json` at the version-directory root, and
+   hard-requires `platformVersion` to equal its bundled latest
+   (26.0.1). The bundled DevEco SDK already satisfies this; pointing
+   `DEVECO_SDK_HOME` at it is the whole fix. (The downloaded 26.0.0
+   SDK cannot satisfy hvigor 26 without metadata shims; it stays only
+   as the `hdc` provider.)
+4. PackageHap "Unable to locate a Java Runtime" — packaging/signing
+   tools are jars; `JAVA_HOME` must point at DevEco's `jbr`.
 
-Re-run this spike when the fork gate opens; do not resume Tasks 15-16
-from this document.
+Result: `flutter build hap --debug` exits 0 and produces
+`entry-default-unsigned.hap` (114 MB, debug; includes engine `.so`)
+in `/tmp/fd_ohos_app` — a `flutter create --platforms ohos` scaffold
+app generated by the fork (template: `runtimeOS: HarmonyOS`,
+`compatibleSdkVersion: "5.0.0(12)"`, hvigor modelVersion 5.0.0). Logs:
+`/tmp/fd-f37-buildhap*.log` (attempt 8 = success).
+
+Not yet proven (Phase A remainder):
+
+- Signing: the hap is unsigned; on-device install requires a debug
+  signing chain (Huawei account automatic signing in DevEco Studio —
+  an owner GUI step — or a manually generated debug cert/profile).
+- Physical device: Mate 80 Pro Max was attached and `hdc` visible
+  earlier today; it dropped off the bus before the install step. The
+  device-side proof (install, launch, render, input, TLS to relay)
+  remains open and is the actual gate for Phase A closure.
+- The downloaded SDK metadata shims are local-machine state, not repo
+  artifacts; if the SDK is re-downloaded they must be re-applied.
+
+## Gate decision (updated 2026-12-23: self-fork track)
+
+Owner decision: we fork Flutter ourselves at the Dart 3.4 baseline
+(stock 3.22.1) and port the SIG's ohos tooling onto it, in three
+phases, instead of waiting for the SIG or shipping a web-controller
+fallback as the HarmonyOS answer.
+
+- Phase A (reconnaissance — this document): drive the SIG 3.7.12 fork
+  end-to-end against DevEco 26.0.1 to prove the build chain and collect
+  the recipe. Build side is proven (see Phase A record); device side
+  (signing, install, launch, render/input/TLS behavior) still needs the
+  physical device.
+- Phase B (framework fork, days): fork stock Flutter 3.22.1, port the
+  12 ohos Dart tool files from `flutter_tools/lib/src/ohos` plus the
+  ohos app templates, and adapt them to the 3.22 tool internals. The
+  shared source already passes 348/348 on stock 3.22.1 (gate 1 above),
+  so apps compile against it immediately.
+- Phase C (engine port, weeks-months, gated on Phase A device data):
+  the SIG ohos engine shell is ~35k lines of C++/ArkTS (83 C++ files
+  /14.7k lines + 200 ArkTS files /20.7k lines, measured on the SIG dev
+  branch); it must be adapted from the 3.7 engine generation to the
+  3.22 engine (Skia moved 2022-12 to 2024-05 across that gap). This
+  phase is a separate owner decision taken with Phase A device data in
+  hand.
+
+Unchanged from the original spike: a Dart 2.19 port of the shared
+controller source is rejected — it would rewrite the record/
+pattern-based IME and gesture input paths that device debugging just
+stabilized, for a fork generation the SIG itself has moved past. The
+upstream SIG inquiry remains filed; if the SIG ships a Dart 3.4 fork
+first, Phase B/C collapse into adopting it, keeping this work as
+leverage either way.
