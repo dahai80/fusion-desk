@@ -188,12 +188,14 @@ at `1ea1f00`, conflicts resolved `cdcecfa`, fixes `fceb642`).
   the e2e scaffold app at `/tmp/fd-ohos-e2e/ohos_e2e`, and `flutter
   test` runs the fusion-desk app suite: 348/348 pass with the app
   sources analyzed clean (6 pre-existing lint infos only).
-- Known mismatch to decide: the app pins `sdk: "3.14.3"`
-  (`.tooling/flutter` shim era) while the ohos fork is Dart 3.4.0. The
-  app sources resolve, analyze, and pass 348/348 on Dart 3.4 in a
-  scratch copy with the constraint relaxed to `>=3.4.0 <4.0.0`; the
-  real app pubspec change is left as the owner's call since it also
-  affects the iOS/Android dev flow.
+- Known mismatch resolved: the app pinned `sdk: "3.14.3"`
+  (`.tooling/flutter` shim era) while the ohos fork is Dart 3.4.0.
+  Owner approved relaxing the app constraint to `>=3.4.0 <4.0.0`
+  (superset of both); the app then resolved, analyzed clean, passed
+  348/348 on the fork, and the real fusion-desk app builds its own
+  debug HAP (127.7 MB unsigned, `app/ohos/entry/build/default/outputs/
+  default/entry-default-unsigned.hap`) after `flutter create
+  --platforms ohos` added the `app/ohos/` scaffold.
 
 Unchanged from the original spike: a Dart 2.19 port of the shared
 controller source is rejected — it would rewrite the record/
