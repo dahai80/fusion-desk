@@ -20,6 +20,21 @@ The native authentication client uses pinned `http` `1.6.0` and `web_socket_chan
 
 Android builds run through `scripts/build-mobile-android.sh` (analyze, shared tests, Android unit tests, APK/AAB). iOS builds run through `scripts/build-mobile-ios.sh` (analyze, shared tests, then either a signed `flutter build ipa` with externally supplied `FUSION_DESK_IOS_TEAM_ID`/`FUSION_DESK_IOS_EXPORT_METHOD`/optional `FUSION_DESK_IOS_PROFILE_SPECIFIER`, or an unsigned device build labeled as development output). Unsigned output is development evidence only; signing inputs are supplied externally through environment variables and are never downloaded or stored in the repository.
 
+## Signing in and controlling the desktop
+
+**Remember password** is off by default. Turn it on before a successful HTTPS sign-in to save one password in the device's secure store. The controller fills the masked field only for the same origin and enrolled certificate fingerprint. Sign-in still requires a tap. Signing out revokes the session. Turn the switch off on the sign-in screen or reset connection settings to forget the saved password.
+
+| Touch | Result |
+| --- | --- |
+| Tap the desktop | Click at the touched position, including while zoomed |
+| Pinch | Zoom around the fingers, up to 8×. Lift to keep the view or pinch inward to return to fit |
+| Drag one finger | Pan the enlarged image. At fit, move the remote pointer |
+| Hold for half a second and release | Double-click to select a word in apps that support it |
+| Hold for half a second, then drag | Select a range with the remote left button held |
+| Tap or scroll with two fingers | Right-click or scroll on the remote Mac |
+
+The hide-keyboard button stays at the right edge of the shortcut row above the keyboard.
+
 ## Protocol
 
 `app/lib/src/protocol` parses the existing console JSON and media protocol. Media acknowledgement is receipt-time behavior: a structurally valid video packet is acknowledged even when its codec is unsupported, without waiting for native decoder admission, decoding, or painting. A session identifier is required before acknowledgement can be sent; only the latest sequence per stream is retained beforehand.

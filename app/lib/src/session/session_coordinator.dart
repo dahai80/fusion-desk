@@ -218,6 +218,15 @@ final class SessionCoordinator {
         _clearDisplays();
         _clipboard.clear();
         final code = _code;
+        _code = null;
+        _pairing = null;
+        final link = _link;
+        _link = null;
+        try {
+            await link?.close();
+        } on Object {
+            _diag('console link close failed during logout');
+        }
         if (code != null) {
             await _identity.forget(code);
         }

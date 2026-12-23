@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'coordinates.dart';
@@ -93,7 +94,7 @@ final class ReleaseAllInput extends InputEvent {
 /// Owns remote input state: viewport mapping, gestures, keyboard, and IME
 /// routing. Handlers return the protocol events to send; local-only
 /// transforms (pinch/pan) go through the onViewportTransform callback.
-final class InputController {
+final class InputController extends ChangeNotifier {
     InputController({
         ViewportMapper? mapper,
         GestureEngine? gestures,
@@ -114,39 +115,56 @@ final class InputController {
     final ViewportMapper _mapper;
     Size _viewSize = Size.zero;
     double _zoom = 1;
-    Offset _pan = Offset.zero;
+    RemotePoint _focus = const RemotePoint(0.5, 0.5);
+    bool _selecting = false;
     final GestureEngine _gestures;
     ImeBridge? _ime;
     final double wheelScale;
     final void Function(double scaleDelta, Offset panDelta)? onViewportTransform;
-    void Function()? onViewportChanged;
 
     int _generation = 0;
     final Set<String> _pressed = <String>{};
-    Offset? _panOrigin;
 
     VideoRect get videoRect => _mapper.videoRect;
+    bool get selecting => _selecting;
+    Duration get longPressDelay => Duration(milliseconds: _gestures.longPressMs);
+    bool armLongPress(int pointer) => _gestures.armLongPress(pointer);
 
     int get generation => _generation;
 
     Set<String> get pressedCodes => Set.unmodifiable(_pressed);
 
     void layout(Size viewSize) {
+        if (_viewSize == viewSize) return;
         _viewSize = viewSize;
         _layoutMapper();
     }
 
     /// Updates the remote video size the coordinate mapper maps into.
     void updateVideoSize(double width, double height) {
-        _mapper.updateVideoSize(width, height);
-        onViewportChanged?.call();
+        if (_mapper.updateVideoSize(width, height)) {
+            notifyListeners();
+        }
     }
 
-    void applyViewportTransform(double scaleDelta, Offset panDelta) {
-        _zoom = (_zoom * scaleDelta).clamp(1.0, 8.0);
-        _pan = _panOrigin = (_panOrigin ?? Offset.zero) + panDelta;
+    void applyViewportTransform(double scaleDelta, Offset panDelta, {Offset? focalPoint}) {
+        final rect = videoRect;
+        if (rect.width <= 0 || rect.height <= 0) return;
+        final center = _viewSize.center(Offset.zero);
+        final focal = focalPoint ?? center;
+        final nextZoom = (_zoom * scaleDelta).clamp(1.0, 8.0);
+        final ratio = nextZoom / _zoom;
+        // Keep the same remote point under the fingers. Use the actual,
+        // clamped rectangle so a drag reverses immediately at an edge.
+        final previous = focal - panDelta;
+        _focus = RemotePoint(
+            (previous.dx - rect.left + (center.dx - focal.dx) / ratio) / rect.width,
+            (previous.dy - rect.top + (center.dy - focal.dy) / ratio) / rect.height,
+        );
+        _zoom = nextZoom;
         _layoutMapper();
-        onViewportChanged?.call();
+        _focus = _mapper.toRemoteClamped(center);
+        notifyListeners();
     }
 
     void _layoutMapper() {
@@ -154,8 +172,7 @@ final class InputController {
             viewWidth: _viewSize.width,
             viewHeight: _viewSize.height,
             zoom: _zoom,
-            panX: _pan.dx,
-            panY: _pan.dy,
+            focus: _focus,
         );
     }
 
@@ -249,6 +266,7 @@ final class InputController {
     List<InputEvent> releaseAll() {
         _ime?.cancelComposition();
         _pressed.clear();
+        _selecting = false;
         _gestures.reset();
         return const <InputEvent>[ReleaseAllInput()];
     }
@@ -265,6 +283,13 @@ final class InputController {
         _generation++;
         _ime?.cancelComposition();
         return releaseAll();
+    }
+
+    void resetViewport() {
+        _zoom = 1;
+        _focus = const RemotePoint(0.5, 0.5);
+        _layoutMapper();
+        notifyListeners();
     }
 
     List<InputEvent> _translate(List<GestureOutput> outputs) {
@@ -293,13 +318,39 @@ final class InputController {
                       ..add(MouseMoveInput(x: remote.x, y: remote.y))
                       ..add(const MouseButtonInput(button: 'right', down: true))
                       ..add(const MouseButtonInput(button: 'right', down: false));
-                case GestureMove(:final position):
+                case GestureSelectWord(:final position):
+                    final remote = _mapper.toRemote(position);
+                    if (remote == null) break;
+                    events.add(MouseMoveInput(x: remote.x, y: remote.y));
+                    for (var i = 0; i < 2; i++) {
+                        events
+                          ..add(const MouseButtonInput(button: 'left', down: true))
+                          ..add(const MouseButtonInput(button: 'left', down: false));
+                    }
+                case GestureSelectionStart(:final position):
+                    final remote = _mapper.toRemote(position);
+                    if (remote == null) break;
+                    _selecting = true;
+                    events
+                      ..add(MouseMoveInput(x: remote.x, y: remote.y))
+                      ..add(const MouseButtonInput(button: 'left', down: true));
+                case GestureSelectionEnd():
+                    if (_selecting) {
+                        _selecting = false;
+                        events.add(const MouseButtonInput(button: 'left', down: false));
+                    }
+                case GestureMove(:final position, :final delta):
+                    if (_zoom > 1 && !_selecting) {
+                        applyViewportTransform(1, delta);
+                        onViewportTransform?.call(1, delta);
+                        break;
+                    }
                     final remote = _mapper.toRemoteClamped(position);
                     events.add(MouseMoveInput(x: remote.x, y: remote.y));
                 case GestureScroll(:final dx, :final dy):
                     events.add(WheelInput(dx: dx * wheelScale, dy: dy * wheelScale));
-                case GesturePinch(:final scaleDelta, :final panDelta):
-                    applyViewportTransform(scaleDelta, panDelta);
+                case GesturePinch(:final scaleDelta, :final panDelta, :final focalPoint):
+                    applyViewportTransform(scaleDelta, panDelta, focalPoint: focalPoint);
                     onViewportTransform?.call(scaleDelta, panDelta);
             }
         }

@@ -61,6 +61,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   final _hardwareFocus = FocusNode(skipTraversal: true);
   late final SystemImeClient _imeClient;
   Timer? _chromeTimer;
+  Timer? _holdTimer;
   bool _chromeVisible = true;
   bool _keyboardVisible = false;
   bool _systemImeHidden = false;
@@ -85,7 +86,11 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _chromeTimer?.cancel();
+    _holdTimer?.cancel();
     _imeClient.close();
+    if (widget.input.selecting) {
+      widget.onInputEvents(widget.input.releaseAll());
+    }
     _hardwareFocus.dispose();
     super.dispose();
   }
@@ -126,6 +131,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   }
 
   void _showQualitySheet() {
+    if (widget.input.selecting) _send(widget.input.releaseAll());
     debugPrint('session: opening quality sheet');
     showModalBottomSheet<void>(
       context: context,
@@ -239,13 +245,15 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
       _keyboardVisible = true;
       _chromeVisible = true;
     });
+    _hardwareFocus.requestFocus();
     _imeClient.show();
-    setState(() {});
   }
 
   void _hideKeyboard() {
+    if (!_keyboardVisible) return;
     _chromeTimer?.cancel();
     _imeClient.close();
+    _hardwareFocus.requestFocus();
     _latchedModifiers.clear();
     setState(() {
       _keyboardVisible = false;
@@ -272,12 +280,19 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   // Sticky modifier: first tap sends the key down and keeps it held, second
   // tap releases it. Keyboard close clears the set together with releaseAll.
   void _toggleLatchedModifier(LogicalKeyboardKey key) {
-    if (_latchedModifiers.remove(key)) {
+    final release = _latchedModifiers.contains(key);
+    setState(() {
+      if (release) {
+        _latchedModifiers.remove(key);
+      } else {
+        _latchedModifiers.add(key);
+      }
+    });
+    if (release) {
       debugPrint('session: key bar released modifier ${key.keyLabel}');
       _send(widget.input.keyUp(key));
       return;
     }
-    _latchedModifiers.add(key);
     debugPrint('session: key bar latched modifier ${key.keyLabel}');
     _send(widget.input.keyDown(key));
   }
@@ -417,14 +432,20 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                     GlassButton(
                       buttonKey: const Key('session.diagnostics'),
                       semanticsLabel: widget.strings.diagnostics,
-                      onPressed: widget.onOpenDiagnostics,
+                      onPressed: () {
+                        if (widget.input.selecting) _send(widget.input.releaseAll());
+                        widget.onOpenDiagnostics();
+                      },
                       child: const Icon(Icons.insights),
                     ),
                     const SizedBox(width: 12),
                     GlassButton(
                       buttonKey: const Key('session.logout'),
                       semanticsLabel: widget.strings.logout,
-                      onPressed: widget.onLogout,
+                      onPressed: () {
+                        _send(widget.input.releaseAll());
+                        widget.onLogout();
+                      },
                       child: const Icon(Icons.logout),
                     ),
                   ],
@@ -502,9 +523,9 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
             ),
             _compactAction(
               const Key('session.keyboard'),
-              widget.strings.sessionKeyboard,
+              _keyboardVisible ? widget.strings.hideKeyboard : widget.strings.sessionKeyboard,
               _toggleKeyboard,
-              Icons.keyboard,
+              _keyboardVisible ? Icons.keyboard_hide : Icons.keyboard,
             ),
             const SizedBox(width: 8),
             if (_keyboardVisible || _systemImeHidden || widget.onToggleLandscape != null) ...[
@@ -696,72 +717,77 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
       );
     }
 
+    final shortcuts = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          keyCap(
+            const Key('session.keybar.escape'),
+            'Esc',
+            () => _tapKey(LogicalKeyboardKey.escape),
+          ),
+          keyCap(const Key('session.keybar.tab'), 'Tab', () => _tapKey(LogicalKeyboardKey.tab)),
+          keyCap(const Key('session.keybar.shiftTab'), '⇧Tab', _tapShiftTab),
+          keyCap(
+            const Key('session.keybar.ctrl'),
+            'Ctrl',
+            () => _toggleLatchedModifier(LogicalKeyboardKey.controlLeft),
+            latched: _latchedModifiers.contains(LogicalKeyboardKey.controlLeft),
+          ),
+          keyCap(
+            const Key('session.keybar.alt'),
+            'Alt',
+            () => _toggleLatchedModifier(LogicalKeyboardKey.altLeft),
+            latched: _latchedModifiers.contains(LogicalKeyboardKey.altLeft),
+          ),
+          keyCap(
+            const Key('session.keybar.cmd'),
+            'Cmd',
+            () => _toggleLatchedModifier(LogicalKeyboardKey.metaLeft),
+            latched: _latchedModifiers.contains(LogicalKeyboardKey.metaLeft),
+          ),
+          const SizedBox(width: 12),
+          iconCap(
+            const Key('session.keybar.arrowLeft'),
+            Icons.arrow_left,
+            () => _tapKey(LogicalKeyboardKey.arrowLeft),
+          ),
+          iconCap(
+            const Key('session.keybar.arrowUp'),
+            Icons.arrow_drop_up,
+            () => _tapKey(LogicalKeyboardKey.arrowUp),
+          ),
+          iconCap(
+            const Key('session.keybar.arrowDown'),
+            Icons.arrow_drop_down,
+            () => _tapKey(LogicalKeyboardKey.arrowDown),
+          ),
+          iconCap(
+            const Key('session.keybar.arrowRight'),
+            Icons.arrow_right,
+            () => _tapKey(LogicalKeyboardKey.arrowRight),
+          ),
+        ],
+      ),
+    );
     return SafeArea(
       top: false,
       child: Container(
         key: const Key('session.keybar'),
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              keyCap(
-                const Key('session.keybar.escape'),
-                'Esc',
-                () => _tapKey(LogicalKeyboardKey.escape),
-              ),
-              keyCap(
-                const Key('session.keybar.tab'),
-                'Tab',
-                () => _tapKey(LogicalKeyboardKey.tab),
-              ),
-              keyCap(
-                const Key('session.keybar.shiftTab'),
-                '⇧Tab',
-                _tapShiftTab,
-              ),
-              keyCap(
-                const Key('session.keybar.ctrl'),
-                'Ctrl',
-                () => _toggleLatchedModifier(LogicalKeyboardKey.controlLeft),
-                latched: _latchedModifiers.contains(LogicalKeyboardKey.controlLeft),
-              ),
-              keyCap(
-                const Key('session.keybar.alt'),
-                'Alt',
-                () => _toggleLatchedModifier(LogicalKeyboardKey.altLeft),
-                latched: _latchedModifiers.contains(LogicalKeyboardKey.altLeft),
-              ),
-              keyCap(
-                const Key('session.keybar.cmd'),
-                'Cmd',
-                () => _toggleLatchedModifier(LogicalKeyboardKey.metaLeft),
-                latched: _latchedModifiers.contains(LogicalKeyboardKey.metaLeft),
-              ),
-              const SizedBox(width: 12),
-              iconCap(
-                const Key('session.keybar.arrowLeft'),
-                Icons.arrow_left,
-                () => _tapKey(LogicalKeyboardKey.arrowLeft),
-              ),
-              iconCap(
-                const Key('session.keybar.arrowUp'),
-                Icons.arrow_drop_up,
-                () => _tapKey(LogicalKeyboardKey.arrowUp),
-              ),
-              iconCap(
-                const Key('session.keybar.arrowDown'),
-                Icons.arrow_drop_down,
-                () => _tapKey(LogicalKeyboardKey.arrowDown),
-              ),
-              iconCap(
-                const Key('session.keybar.arrowRight'),
-                Icons.arrow_right,
-                () => _tapKey(LogicalKeyboardKey.arrowRight),
-              ),
-            ],
-          ),
+        child: Row(
+          children: [
+            Expanded(child: shortcuts),
+            IconButton(
+              key: const Key('session.hideKeyboard'),
+              tooltip: widget.strings.hideKeyboard,
+              onPressed: _hideKeyboard,
+              color: Colors.white,
+              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+              icon: const Icon(Icons.keyboard_hide),
+            ),
+          ],
         ),
       ),
     );
@@ -815,10 +841,15 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
             behavior: HitTestBehavior.opaque,
             onPointerDown: (event) {
               _chromeTimer?.cancel();
-              setState(() {
-                _chromeVisible = true;
-                _armChromeTimer();
-              });
+              _holdTimer?.cancel();
+              if (widget.input.videoRect.contains(event.localPosition)) {
+                _holdTimer = Timer(widget.input.longPressDelay, () {
+                  if (widget.input.armLongPress(event.pointer)) {
+                    unawaited(HapticFeedback.selectionClick());
+                  }
+                });
+              }
+              if (!_chromeVisible) setState(() => _chromeVisible = true);
               _send(
                 widget.input.pointerDown(
                   event.pointer,
@@ -837,6 +868,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
               );
             },
             onPointerUp: (event) {
+              _holdTimer?.cancel();
               _send(
                 widget.input.pointerUp(
                   event.pointer,
@@ -847,12 +879,14 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
               _armChromeTimer();
             },
             onPointerCancel: (event) {
+              _holdTimer?.cancel();
               _send(widget.input.pointerCancel(event.pointer));
               _armChromeTimer();
             },
-            child: ValueListenableBuilder<int?>(
-              valueListenable: widget.textureId,
-              builder: (context, textureId, child) {
+            child: ListenableBuilder(
+              listenable: Listenable.merge([widget.textureId, widget.input]),
+              builder: (context, child) {
+                final textureId = widget.textureId.value;
                 if (textureId == null) {
                   return Container(
                     color: Colors.black,
@@ -887,9 +921,6 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   void _send(List<InputEvent> events) {
     if (events.isNotEmpty) {
       widget.onInputEvents(events);
-    }
-    if (mounted) {
-      setState(() {});
     }
   }
 

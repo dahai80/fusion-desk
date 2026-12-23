@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import '../platform/secure_store.dart';
@@ -37,8 +39,36 @@ final class ConnectionSettingsStore {
     static const certKey = 'settings.web_cert_sha256';
     static const codeKey = 'settings.default_code';
     static const pairingKey = 'settings.default_pairing';
+    static const _passwordKey = 'auth.remembered_password.v1';
 
     final SecureStore _store;
+
+    // A single protected item keeps the password and its trust scope atomic.
+    // Never put the password in ConnectionSettings, import links or log keys.
+    Future<String?> readPassword(Uri endpoint, String pin) async {
+        if (endpoint.scheme != 'https') return null;
+        final raw = await _store.read(_passwordKey);
+        if (raw == null) return null;
+        final record = jsonDecode(raw);
+        if (record is! Map<String, dynamic> ||
+            record['origin'] != endpoint.origin ||
+            record['pin'] != pin.toLowerCase()) {
+            return null;
+        }
+        final password = record['password'];
+        return password is String && password.isNotEmpty ? password : null;
+    }
+
+    Future<void> rememberPassword(Uri endpoint, String pin, String password) async {
+        if (endpoint.scheme != 'https' || password.isEmpty) return;
+        await _store.write(_passwordKey, jsonEncode({
+            'origin': endpoint.origin,
+            'pin': pin.toLowerCase(),
+            'password': password,
+        }));
+    }
+
+    Future<void> forgetPassword() => _store.delete(_passwordKey);
 
     Future<ConnectionSettings> load() async {
         final rawEndpoint = await _store.read(endpointKey);
@@ -82,6 +112,7 @@ final class ConnectionSettingsStore {
     }
 
     Future<void> reset() async {
+        await forgetPassword();
         await _store.delete(endpointKey);
         await _store.delete(certKey);
         await _store.delete(codeKey);

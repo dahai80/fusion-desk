@@ -177,6 +177,8 @@ final class FieldRow extends StatelessWidget {
                                     key: fieldKey,
                                     controller: controller,
                                     obscureText: obscure,
+                                    autocorrect: !obscure,
+                                    enableSuggestions: !obscure,
                                     keyboardType: keyboardType,
                                     onSubmitted: onSubmitted,
                                     style: theme.textTheme.bodyLarge,

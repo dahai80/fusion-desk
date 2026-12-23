@@ -136,6 +136,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         );
     late final HostIdentityStore _identity = HostIdentityStore(MethodSecureStore());
     AuthSession? _session;
+    int _loginRevision = 0;
     late final SessionCoordinator _coordinator = SessionCoordinator(
         linkFactory: () async {
             final factory = widget.linkFactory;
@@ -162,11 +163,11 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     late final InputController _input = InputController(
         mapper: ViewportMapper(videoWidth: 1920, videoHeight: 1080),
         ime: _ime,
-    )..onViewportChanged = _onViewportChanged;
+    );
     late final NativeVideoController _video = NativeVideoController(
         channel: MethodVideoChannel(
             onFormatChange: (size) {
-                _input.updateVideoSize(size.width, size.height);
+                if (mounted) _input.updateVideoSize(size.width, size.height);
             },
         ),
         onDiagnostic: (message) {
@@ -223,6 +224,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         unawaited(_coordinator.dispose());
         unawaited(_video.dispose());
         _textureId.dispose();
+        _input.dispose();
         super.dispose();
     }
 
@@ -288,6 +290,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         final generation = _coordinator.generation;
         if (_sessionGeneration != generation) {
             _sessionGeneration = generation;
+            _input.newGeneration();
             _displayConfirmationTimer?.cancel();
             _mediaEpoch++;
             _pendingDisplay = null;
@@ -322,12 +325,6 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         _restartDecoder = true;
         _video.reset();
         debugPrint('video: display switch confirmed display=$pending epoch=$_mediaEpoch');
-    }
-
-    void _onViewportChanged() {
-        if (mounted) {
-            setState(() {});
-        }
     }
 
     Future<void> _sendInput(List<InputEvent> events) async {
@@ -380,6 +377,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
                 _resumeKeyframeRequired = false;
                 _video.reset();
             }
+            final previousSize = _decodedSize;
             await _ensureDecoder(header);
             if (!mounted || epoch != _mediaEpoch || _pendingDisplay != null) {
                 return;
@@ -387,6 +385,11 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             if (_restartDecoder) {
                 debugPrint('video: non-keyframe dropped while display decoder restarts');
                 return;
+            }
+            // The iOS decoder acknowledges frames with a bool, without a
+            // size report. Fit and hit-test against the accepted stream.
+            if (previousSize != _decodedSize) {
+                _input.updateVideoSize(header.width.toDouble(), header.height.toDouble());
             }
             final admission = await _video.submit(
                 sequence: packet.sequence,
@@ -448,9 +451,8 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     }
 
     Future<AuthSession> _onLogin(String password) async {
-        // Apply a saved endpoint/cert change at login time so an edited
-        // fingerprint takes effect immediately, not only on next launch.
-        _settings = await widget.settingsStore.load();
+        // Only submit to the gateway shown when the password was filled.
+        // Settings and imports refresh this snapshot before returning.
         _auth.endpoint = _settings.endpoint ?? widget.endpoint;
         final cert = _settings.certSha256;
         HttpOverrides.global = cert.isNotEmpty ? _PinnedOverrides(cert) : null;
@@ -493,6 +495,9 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             ),
         );
         final settings = await widget.settingsStore.load();
+        if (settings.endpoint != _settings.endpoint || settings.certSha256 != _settings.certSha256) {
+            await _clearLogin();
+        }
         if (mounted) {
             setState(() {
                 _settings = settings;
@@ -501,6 +506,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     }
 
     void _onConnected(SessionConnected state, BuildContext context) {
+        _input.resetViewport();
         Navigator.of(context).push(
             MaterialPageRoute<void>(
                 builder: (pageContext) => SessionPage(
@@ -520,10 +526,13 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
                         unawaited(_coordinator.disconnect());
                         Navigator.of(pageContext).maybePop();
                     },
-                    onLogout: () {
+                    onLogout: () async {
                         _restoreSessionOrientation();
-                        unawaited(_coordinator.logout());
-                        Navigator.of(pageContext).popUntil((route) => route.isFirst);
+                        await _clearLogin();
+                        if (mounted) setState(() {});
+                        if (pageContext.mounted) {
+                            Navigator.of(pageContext).popUntil((route) => route.isFirst);
+                        }
                     },
                     onOpenDiagnostics: () {
                         Navigator.of(pageContext).push(
@@ -553,20 +562,22 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         ).whenComplete(_restoreSessionOrientation);
     }
 
-    Future<void> _applyImport(ImportPayload payload) async {
-        // Importing a new gateway invalidates the previous session: tear down
-        // the live link, drop the held session, and remove the stored token so
-        // a stale bearer is never sent to the new endpoint.
+    Future<void> _clearLogin() async {
         final previous = _session;
         _session = null;
+        _loginRevision++;
+        await _coordinator.logout();
         if (previous != null) {
             try {
                 await _auth.logout(previous);
-            } catch (error) {
-                debugPrint('import: logout of previous session failed: $error');
+            } on Object {
+                debugPrint('login: previous session could not be revoked remotely');
             }
         }
-        await _coordinator.logout();
+    }
+
+    Future<void> _applyImport(ImportPayload payload) async {
+        await _clearLogin();
         final merged = ConnectionSettings(
             endpoint: payload.endpoint,
             certSha256: payload.certSha256,
@@ -625,14 +636,13 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             locale: _locale == UiLocale.zh ? const Locale('zh') : const Locale('en'),
             home: Builder(
                 builder: (context) => ConnectionPage(
-                    // Keying by the active endpoint resets page-local session
-                    // state after an import, so a stale session on the old
-                    // gateway never survives the switch.
-                    key: ValueKey(_settings.endpoint ?? widget.endpoint),
+                    // Even a same-address import can change the certificate.
+                    key: ValueKey(_loginRevision),
                     strings: UiStrings(_locale),
                     coordinator: _coordinator,
                     endpoint: _settings.endpoint ?? widget.endpoint,
                     settings: _settings,
+                    settingsStore: widget.settingsStore,
                     session: _session,
                     onLogin: _onLogin,
                     onHostKeyRecovery: () {

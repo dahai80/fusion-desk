@@ -41,7 +41,23 @@ void main() {
             expect(loaded.certSha256, 'ab' * 32);
         });
 
-        test('reset deletes all four keys', () async {
+        test('password autofill is restricted to the enrolled HTTPS origin and pin', () async {
+            final backing = FakeStore();
+            final store = ConnectionSettingsStore(backing);
+            final endpoint = Uri.parse('https://desk.example:18443');
+            final pin = 'ab' * 32;
+            await store.rememberPassword(endpoint, pin, 'example');
+            expect(await store.readPassword(endpoint, pin.toUpperCase()), 'example');
+            expect(await store.readPassword(endpoint, 'cd' * 32), isNull);
+            expect(await store.readPassword(Uri.parse('https://desk.example'), pin), isNull);
+            expect(await store.readPassword(Uri.parse('https://elsewhere.example:18443'), pin), isNull);
+            expect(await store.readPassword(Uri.parse('http://localhost:18443'), pin), isNull);
+            expect(backing.values.keys.single, isNot(contains('example')));
+            await store.forgetPassword();
+            expect(backing.values, isEmpty);
+        });
+
+        test('reset deletes connection settings and the saved password', () async {
             final backing = FakeStore();
             final store = ConnectionSettingsStore(backing);
             await store.save(ConnectionSettings(
@@ -50,6 +66,7 @@ void main() {
                 defaultCode: '1',
                 defaultPairing: '2',
             ));
+            await store.rememberPassword(Uri.parse('https://host:8443'), 'a' * 64, 'example');
             expect(backing.values, isNotEmpty);
             await store.reset();
             expect(backing.values, isEmpty);

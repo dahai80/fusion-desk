@@ -1342,7 +1342,8 @@ void main() {
         expect(find.byType(SessionPage), findsOneWidget);
         expect(find.byKey(const Key('session.texture'), skipOffstage: false), findsNothing);
 
-        link.emitBinary(videoPacket());
+        // iOS returns only a boolean decode acknowledgement.
+        link.emitBinary(videoPacket(width: 1670, height: 1080));
         await tester.runAsync(() async {
             final deadline = DateTime.now().add(const Duration(seconds: 2));
             while (link.sentBinary.isEmpty && DateTime.now().isBefore(deadline)) {
@@ -1360,7 +1361,38 @@ void main() {
         expect(calls.where((method) => method == 'decode'), hasLength(1));
         expect(textureFinder, findsOneWidget);
         expect(tester.widget<Texture>(textureFinder).textureId, 17);
+        expect(tester.getSize(textureFinder).aspectRatio, closeTo(1670 / 1080, 0.001));
         await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('sign out drops the live link and returns to a masked login', (tester) async {
+        final link = await connect(tester);
+        await tester.tap(find.byKey(const Key('session.logout')));
+        await tester.pumpAndSettle();
+        expect(link.open, isFalse);
+        expect(find.byKey(const Key('login.password')), findsOneWidget);
+        expect(find.byKey(const Key('connect.submit')), findsNothing);
+    });
+
+    testWidgets('an import with a new pin discards autofill even at the same address', (tester) async {
+        final store = ConnectionSettingsStore(FakeStore());
+        await store.rememberPassword(endpoint, '', 'previous');
+        await tester.pumpWidget(FusionDeskController(
+            endpoint: endpoint,
+            settingsStore: store,
+            initialSettings: settings(),
+            secureStore: FakeStore(),
+        ));
+        await tester.pumpAndSettle();
+        final field = find.byKey(const Key('login.password'));
+        expect(tester.widget<TextField>(field).controller!.text, 'previous');
+        final link = 'fusiondesk://connect?v=1&endpoint='
+            '${Uri.encodeQueryComponent(endpoint.toString())}&code=42&cert=${'a' * 64}';
+        final state = tester.state(find.byType(FusionDeskController));
+        await (state as dynamic).debugImportText(link);
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+        expect(tester.widget<Switch>(find.byKey(const Key('login.rememberPassword'))).value, isFalse);
     });
 
     testWidgets('import clears the previous session and stored token', (tester) async {
