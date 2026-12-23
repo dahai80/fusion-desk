@@ -8,15 +8,15 @@ import 'input_controller.dart';
 
 final class SystemImeClient implements services.DeltaTextInputClient {
   SystemImeClient({
-    required this._ime,
-    required this._input,
-    required this._onInputEvents,
+    required this.ime,
+    required this.input,
+    required this.onInputEvents,
     required this.onClosed,
   });
 
-  final ImeBridge _ime;
-  final InputController _input;
-  final void Function(List<InputEvent> events) _onInputEvents;
+  final ImeBridge ime;
+  final InputController input;
+  final void Function(List<InputEvent> events) onInputEvents;
   final void Function() onClosed;
   services.TextInputConnection? _connection;
   services.TextEditingValue _value = services.TextEditingValue.empty;
@@ -35,7 +35,7 @@ final class SystemImeClient implements services.DeltaTextInputClient {
       return;
     }
     _value = services.TextEditingValue.empty;
-    _ime.cancelComposition();
+    ime.cancelComposition();
     debugPrint('ime: attaching delta text input client');
     final connection = services.TextInput.attach(
       this,
@@ -44,7 +44,6 @@ final class SystemImeClient implements services.DeltaTextInputClient {
         enableDeltaModel: true,
         autocorrect: false,
         enableSuggestions: false,
-        enableInlinePrediction: false,
       ),
     );
     _connection = connection;
@@ -61,7 +60,7 @@ final class SystemImeClient implements services.DeltaTextInputClient {
     debugPrint('ime: closing system keyboard client');
     _connection = null;
     _value = services.TextEditingValue.empty;
-    _ime.cancelComposition();
+    ime.cancelComposition();
     connection.close();
   }
 
@@ -108,7 +107,7 @@ final class SystemImeClient implements services.DeltaTextInputClient {
       value = next;
     }
     _value = value;
-    _ime.updateComposition(_compositionOf(value));
+    ime.updateComposition(_compositionOf(value));
   }
 
   String _compositionOf(services.TextEditingValue value) {
@@ -120,15 +119,15 @@ final class SystemImeClient implements services.DeltaTextInputClient {
   }
 
   void _commit(String text) {
-    _ime.commit(text);
-    _input.applyComposition(_ime);
-    final events = _input.flushCommittedText(_ime);
+    ime.commit(text);
+    input.applyComposition(ime);
+    final events = input.flushCommittedText(ime);
     debugPrint('ime: committing text emittedEvents=${events.length}');
-    _onInputEvents(events);
+    onInputEvents(events);
   }
 
   void _key(services.LogicalKeyboardKey key) {
-    _onInputEvents(<InputEvent>[..._input.keyDown(key), ..._input.keyUp(key)]);
+    onInputEvents(<InputEvent>[...input.keyDown(key), ...input.keyUp(key)]);
   }
 
   @override
@@ -140,7 +139,7 @@ final class SystemImeClient implements services.DeltaTextInputClient {
   void connectionClosed() {
     _connection = null;
     _value = services.TextEditingValue.empty;
-    _ime.cancelComposition();
+    ime.cancelComposition();
     debugPrint('ime: system keyboard connection closed');
     onClosed();
   }
@@ -172,7 +171,6 @@ final class SystemImeClient implements services.DeltaTextInputClient {
   @override
   void performSelector(String selectorName) {}
 
-  @override
   bool onFocusReceived() {
     debugPrint('ime: native focus received; attached=$isOpen');
     return true;

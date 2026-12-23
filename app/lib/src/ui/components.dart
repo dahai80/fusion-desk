@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import 'theme.dart';
 
@@ -225,7 +225,7 @@ final class StatusPill extends StatelessWidget {
             child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.12),
+                    color: color.withOpacity( 0.12),
                     borderRadius: BorderRadius.circular(10),
                 ),
                 child: ExcludeSemantics(
@@ -478,8 +478,15 @@ final class InfoCard extends StatelessWidget {
 
     @override
     Widget build(BuildContext context) {
+        // CardTheme differs across Flutter versions we target (3.22 ohos /
+        // 3.50), so card chrome is applied inline to keep one source of truth.
         return Card(
             key: cardKey,
+            elevation: 0,
+            color: Theme.of(context).cardColor,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+            ),
             child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
