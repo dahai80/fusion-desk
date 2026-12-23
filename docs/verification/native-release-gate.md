@@ -14,27 +14,40 @@ web-security contracts, web-ui build/tests, and the shared Flutter suite.
 
 ## Per-platform gate decisions
 
-### Android — UNAVAILABLE
+### Android — UNAVAILABLE (signed release pipeline in place)
 
-- Executable gates passed: shared suite, JVM unit tests (Annex-B parser),
-  unsigned development build through `scripts/build-mobile-android.sh`.
-- Blocked gates: physical scenario matrix (no device attached), signed
-  release build (no keystore inputs supplied), instrumented decoder tests,
-  reconnect sampling, external-observer latency, memory/CPU/battery
-  baselines, 72-hour soak.
+- Executable gates passed: shared suite (348 Flutter tests), JVM unit
+  tests (Annex-B parser), development builds, signed release APK
+  (64.4 MB) and AAB (57.9 MB) signed with the external release key
+  (`CN=Fusion Desk Controller`, SHA-256 `43a5f6b5…`; keystore and
+  credentials live outside the repo under `~/.fusion-desk-signing/`).
+- Device evidence against the macOS 0.3.0 host: first frame with correct
+  letterbox, dual-display switch (host capture screen 0↔1, decoder
+  restart, no stale frames), remote input after Accessibility grant,
+  system-IME text commit, key bar, and quality presets verified on one
+  physical Huawei device.
+- Blocked gates: full physical scenario matrix (single device only),
+  instrumented decoder tests, reconnect sampling, external-observer
+  latency, memory/CPU/battery baselines, 72-hour soak.
 - Rollout/rollback plan for the eventual release: signed APK/AAB installed
   by the operator from a recorded release artifact; rollback is reinstall
   of the previous signed artifact; identity and enrollment survive
   upgrades under the platform secure store.
 
-### iOS — UNAVAILABLE
+### iOS — UNAVAILABLE (device install path verified)
 
 - Executable gates passed: simulator Annex-B parser and VideoToolbox
-  format/sample tests, unsigned device build through
-  `scripts/build-mobile-ios.sh`.
-- Blocked gates: physical scenario matrix (no iPhone/iPad attached), signed
-  IPA/TestFlight distribution (no signing inputs supplied), device Keychain/
-  texture/decoder evidence, reconnect sampling, external-observer latency,
+  format/sample tests; simulator build reaches the sign-in UI; device
+  debug and profile builds codesign with a personal development team and
+  install via `devicectl` on one physical iPhone (iOS 27.2.1, Developer
+  Mode + developer-profile trust).
+- Known device finding: debug-mode launches white-screen because LLDB
+  does not attach on this machine (JIT waits for the debugger); the
+  profile (AOT) build renders normally, so the finding is a debugger
+  attach limitation, not an app defect.
+- Blocked gates: session/connect evidence on device, physical scenario
+  matrix, signed TestFlight distribution, device Keychain/texture/
+  decoder evidence, reconnect sampling, external-observer latency,
   72-hour soak.
 - Rollout/rollback plan for the eventual release: signed IPA distributed to
   the operator's enrolled devices; rollback is reinstall of the previous
