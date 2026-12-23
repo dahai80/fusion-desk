@@ -55,6 +55,60 @@ final class SessionEnded extends SessionViewState {
     final String? kind;
 }
 
+final class RemoteDisplayInfo {
+    const RemoteDisplayInfo({
+        required this.index,
+        required this.name,
+        required this.x,
+        required this.y,
+        required this.width,
+        required this.height,
+        required this.primary,
+    });
+
+    final int index;
+    final String name;
+    final int x;
+    final int y;
+    final int width;
+    final int height;
+    final bool primary;
+
+    static RemoteDisplayInfo? fromMap(Object? value) {
+        if (value is! Map) {
+            return null;
+        }
+        final index = value['index'];
+        final name = value['name'];
+        final width = value['width'];
+        final height = value['height'];
+        if (index is! int || name is! String || width is! int || height is! int) {
+            return null;
+        }
+        return RemoteDisplayInfo(
+            index: index,
+            name: name,
+            x: value['x'] is int ? value['x'] as int : 0,
+            y: value['y'] is int ? value['y'] as int : 0,
+            width: width,
+            height: height,
+            primary: value['primary'] == true,
+        );
+    }
+}
+
+final class RemoteDisplays {
+    const RemoteDisplays({
+        required this.displays,
+        required this.current,
+        required this.shown,
+    });
+
+    final List<RemoteDisplayInfo> displays;
+    final int current;
+    final List<int> shown;
+}
+
 final class RemoteSessionInfo {
     const RemoteSessionInfo({
         required this.sessionId,

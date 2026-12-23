@@ -16,6 +16,15 @@ class AnnexBParserTest {
     private fun types(unit: List<NalUnit>): List<Int> = unit.map { it.type }
 
     @Test
+    fun accessUnitRoundTripPreservesThreeAndFourByteStartCodes() {
+        val parser = AnnexBParser()
+        val stream = startCode(nal(7)) + startCode(nal(8), four = true) + startCode(nal(5), four = true)
+        val units = parser.feed(stream)
+        assertEquals(1, units.size)
+        assertTrue(stream.contentEquals(accessUnitBytes(units[0])))
+    }
+
+    @Test
     fun threeByteStartCodesSplitNals() {
         val parser = AnnexBParser()
         val stream = startCode(nal(7)) + startCode(nal(8))

@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fusion_desk/src/input/coordinates.dart';
 import 'package:fusion_desk/src/input/ime_bridge.dart';
@@ -17,264 +17,622 @@ import '../support/session_fakes.dart';
 
 // testWidgets bodies run in FakeAsync: plain Future.delayed never elapses
 // there, so the connect flow is drained with tester.pump() microtask runs.
-Future<SessionCoordinator> buildConnectedCoordinator(
-    WidgetTester tester,
-    FakeLink link,
-) async {
-    final identity = HostIdentityStore(FakeStore());
-    final coordinator = SessionCoordinator(
-        linkFactory: () async => link,
-        identity: identity,
-        timerFactory: (delay, action) => FakeTimer(delay, action),
-    );
-    unawaited(coordinator.connect('123456'));
-    await tester.pump();
-    link.succeed();
-    await tester.pump();
-    await tester.pump();
-    return coordinator;
+Future<SessionCoordinator> buildConnectedCoordinator(WidgetTester tester, FakeLink link) async {
+  final identity = HostIdentityStore(FakeStore());
+  final coordinator = SessionCoordinator(
+    linkFactory: () async => link,
+    identity: identity,
+    timerFactory: (delay, action) => FakeTimer(delay, action),
+  );
+  unawaited(coordinator.connect('123456'));
+  await tester.pump();
+  link.succeed();
+  await tester.pump();
+  await tester.pump();
+  return coordinator;
 }
 
 final class MockClipboard {
-    String? text = 'pasted-text';
+  String? text = 'pasted-text';
 }
 
 MockClipboard mockClipboard() {
-    final state = MockClipboard();
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
-            if (call.method == 'Clipboard.setData') {
-                state.text = (call.arguments as Map<Object, Object?>)['text'] as String?;
-                return null;
-            }
-            if (call.method == 'Clipboard.getData') {
-                return {'text': state.text};
-            }
-            return null;
-        });
-    return state;
+  final state = MockClipboard();
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+    SystemChannels.platform,
+    (call) async {
+      if (call.method == 'Clipboard.setData') {
+        state.text = (call.arguments as Map<Object, Object?>)['text'] as String?;
+        return null;
+      }
+      if (call.method == 'Clipboard.getData') {
+        return {'text': state.text};
+      }
+      return null;
+    },
+  );
+  return state;
 }
 
 void main() {
-    late FakeLink link;
-    late SessionCoordinator coordinator;
-    late ImeBridge ime;
-    late InputController input;
-    final sent = <Map<String, Object>>[];
-    var statistics = VideoStatistics(status: DecoderStatus.hardware);
+  late FakeLink link;
+  late SessionCoordinator coordinator;
+  late ImeBridge ime;
+  late InputController input;
+  late ValueNotifier<int?> textureId;
+  final sent = <Map<String, Object>>[];
+  var statistics = VideoStatistics(status: DecoderStatus.hardware);
 
-    Future<void> pumpPage(
-        WidgetTester tester, {
-            void Function()? onDisconnect,
-            void Function()? onLogout,
-            void Function()? onOpenDiagnostics,
-        }) async {
-        await tester.pumpWidget(
-            MaterialApp(
-                theme: fusionTheme(Brightness.light),
-                home: SessionPage(
-                    strings: UiStrings(UiLocale.en),
-                    coordinator: coordinator,
-                    input: input,
-                    ime: ime,
-                    textureId: 3,
-                    readStatistics: () => statistics,
-                    onInputEvents: (events) {
-                        for (final event in events) {
-                            sent.add(event.toJson());
-                        }
-                    },
-                    onDisconnect: onDisconnect ?? () {},
-                    onLogout: onLogout ?? () {},
-                    onOpenDiagnostics: onOpenDiagnostics ?? () {},
-                ),
-            ),
-        );
-        await tester.pump();
+  Future<void> pumpPage(
+    WidgetTester tester, {
+    void Function()? onDisconnect,
+    void Function()? onLogout,
+    void Function()? onOpenDiagnostics,
+    void Function(int index)? onSelectDisplay,
+    void Function()? onToggleLandscape,
+  }) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: fusionTheme(Brightness.light),
+        home: SessionPage(
+          strings: UiStrings(UiLocale.en),
+          coordinator: coordinator,
+          input: input,
+          ime: ime,
+          textureId: textureId,
+          readStatistics: () => statistics,
+          onInputEvents: (events) {
+            for (final event in events) {
+              sent.add(event.toJson());
+            }
+          },
+          onSelectDisplay: onSelectDisplay,
+          onDisconnect: onDisconnect ?? () {},
+          onLogout: onLogout ?? () {},
+          onOpenDiagnostics: onOpenDiagnostics ?? () {},
+          onToggleLandscape: onToggleLandscape,
+        ),
+      ),
+    );
+    await tester.pump();
+  }
+
+  setUp(() {
+    link = FakeLink();
+    ime = ImeBridge();
+    sent.clear();
+    statistics = VideoStatistics(status: DecoderStatus.hardware);
+    textureId = ValueNotifier<int?>(3);
+    input = InputController(mapper: ViewportMapper(videoWidth: 1920, videoHeight: 1080), ime: ime);
+  });
+
+  testWidgets('phone portrait and unfolded layouts preserve remote aspect ratio', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    for (final viewSize in <Size>[const Size(400, 800), const Size(800, 500)]) {
+      await tester.binding.setSurfaceSize(viewSize);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await pumpPage(tester);
+      final texture = tester.getRect(find.byKey(const Key('session.texture')));
+      expect(
+        texture.width / texture.height,
+        closeTo(16 / 9, 0.001),
+        reason: 'stretched texture for $viewSize: $texture',
+      );
+      expect(texture.width, lessThanOrEqualTo(viewSize.width));
+      expect(texture.height, lessThanOrEqualTo(viewSize.height));
+    }
+  });
+
+  testWidgets('pinch zooms the video and preserves remote coordinate mapping', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await tester.binding.setSurfaceSize(const Size(400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await pumpPage(tester);
+    final start1 = const Offset(180, 400);
+    final start2 = const Offset(220, 400);
+    final gesture1 = await tester.startGesture(start1);
+    final gesture2 = await tester.startGesture(start2);
+    await gesture1.moveTo(const Offset(100, 400));
+    await gesture2.moveTo(const Offset(300, 400));
+    await tester.pump();
+    final texture = tester.getRect(find.byKey(const Key('session.texture')));
+    expect(texture.width, greaterThan(400), reason: 'pinch did not zoom the viewport');
+    sent.clear();
+    await gesture1.up();
+    await gesture2.up();
+    final tap = await tester.startGesture(texture.center);
+    await tap.up();
+    await tester.pump();
+    final move = sent.where((event) => event['type'] == 'mouseMove').single;
+    expect(move['x'], closeTo(0.5, 0.001));
+    expect(move['y'], closeTo(0.5, 0.001));
+  });
+
+  testWidgets('video input surface exposes its remote viewport accessibility label', (
+    tester,
+  ) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    final semantics = tester.ensureSemantics();
+    await pumpPage(tester);
+    expect(
+      tester.getSemantics(find.byKey(const Key('session.videoTap'))),
+      matchesSemantics(label: 'Remote desktop video'),
+    );
+    semantics.dispose();
+  });
+
+  testWidgets('keyboard button requests the system text input', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.textInput,
+      (call) async {
+        calls.add(call);
+        return null;
+      },
+    );
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.textInput,
+        null,
+      );
+    });
+    await pumpPage(tester);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    expect(calls.map((call) => call.method).toList(), <String>[
+      'TextInput.setClient',
+      'TextInput.setEditingState',
+      'TextInput.show',
+    ]);
+    final arguments = calls.first.arguments as List<Object?>;
+    final configuration = arguments[1]! as Map<Object?, Object?>;
+    expect(configuration['enableDeltaModel'], isTrue);
+    expect(find.byKey(const Key('session.ime')), findsNothing);
+    expect(find.byKey(const Key('session.imeCommit')), findsNothing);
+  });
+
+  testWidgets('portrait phone offers a landscape presentation control', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await tester.binding.setSurfaceSize(const Size(400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var rotations = 0;
+    await pumpPage(tester, onToggleLandscape: () => rotations++);
+    await tester.tap(find.byKey(const Key('session.landscape')));
+    await tester.pump();
+    expect(rotations, 1);
+  });
+
+  testWidgets('keyboard stays visible while focused and keeps its aspect ratio', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await tester.binding.setSurfaceSize(const Size(400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await pumpPage(tester);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump(const Duration(seconds: 4));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pump();
+    expect(find.byKey(const Key('session.ime')), findsNothing);
+    expect(find.byKey(const Key('session.chrome')), findsOneWidget);
+    expect(tester.view.viewInsets.bottom, greaterThan(0));
+    final texture = tester.getRect(find.byKey(const Key('session.texture')));
+    expect(texture.width / texture.height, closeTo(16 / 9, 0.001));
+    expect(texture.bottom, lessThanOrEqualTo(800 - tester.view.viewInsets.bottom));
+  });
+
+  testWidgets('hardware keyboard reaches the remote input channel', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyA);
+    expect(sent.where((event) => event['type'] == 'key').toList(), <Map<String, Object>>[
+      <String, Object>{'type': 'key', 'code': 'KeyA', 'down': true},
+      <String, Object>{'type': 'key', 'code': 'KeyA', 'down': false},
+    ]);
+  });
+
+  testWidgets('disconnect releases held remote input', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    sent.clear();
+    await tester.tap(find.byKey(const Key('session.disconnect')));
+    await tester.pump();
+    expect(sent.where((event) => event['type'] == 'releaseAll'), hasLength(1));
+  });
+
+  testWidgets('late texture readiness replaces the session placeholder', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    textureId.value = null;
+    await pumpPage(tester);
+    expect(find.text('Remote session'), findsOneWidget);
+    expect(find.byKey(const Key('session.texture')), findsNothing);
+
+    textureId.value = 9;
+    await tester.pump();
+
+    expect(find.byKey(const Key('session.texture')), findsOneWidget);
+    expect(tester.widget<Texture>(find.byKey(const Key('session.texture'))).textureId, 9);
+    expect(find.text('Remote session'), findsNothing);
+  });
+
+  testWidgets('safety code stays out of the video overlay', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    expect(find.textContaining('482'), findsNothing);
+  });
+
+  testWidgets('reconnect status is announced', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    link.drop();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const Key('session.reconnecting')), findsOneWidget);
+  });
+
+  testWidgets('keyboard owns one compact action row with disconnect', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.byKey(const Key('session.disconnect')), findsNothing);
+    await tester.tap(find.byKey(const Key('session.videoTap')));
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+
+    final keyboard = tester.getRect(find.byKey(const Key('session.keyboard')));
+    for (final key in <String>[
+      'clipboard.copy',
+      'clipboard.paste',
+      'session.disconnect',
+    ]) {
+      final action = tester.getRect(find.byKey(Key(key)));
+      expect(action.top, keyboard.top);
+      expect(action.height, keyboard.height);
+      expect(action.width, 28);
+    }
+    expect(tester.getSize(find.byKey(const Key('session.chrome'))).height, 28);
+  });
+
+  testWidgets('clipboard copy exposes the cached remote text', (tester) async {
+    mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.byKey(const Key('clipboard.copy')), findsNothing);
+    await tester.tap(find.byKey(const Key('session.videoTap')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'remote secret'});
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('clipboard.copy')));
+    await tester.pump();
+    final data = await Clipboard.getData('text/plain');
+    expect(data?.text, 'remote secret');
+  });
+
+  testWidgets('clipboard paste sends the local text to the session', (tester) async {
+    mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('clipboard.paste')));
+    await tester.pump();
+    await tester.pump();
+    final clipboards = link.commands.where((command) => command['cmd'] == 'clipboard').toList();
+    expect(clipboards, isNotEmpty);
+    expect(clipboards.last['text'], 'pasted-text');
+  });
+
+  testWidgets('reconnect banner does not overlap the toolbar', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    link.drop();
+    await tester.pump();
+    await tester.pump();
+    final banner = tester.getRect(find.byKey(const Key('session.reconnecting')));
+    final logout = tester.getRect(find.byKey(const Key('session.logout')));
+    // The banner must sit below the toolbar, not underneath it.
+    expect(
+      banner.top >= logout.bottom,
+      isTrue,
+      reason: 'banner $banner overlaps toolbar button $logout',
+    );
+  });
+
+  testWidgets('decoder failure surfaces an actionable banner', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    statistics = VideoStatistics(
+      status: DecoderStatus.failed,
+      terminal: true,
+      closeReason: 'decodeFailed',
+    );
+    await pumpPage(tester);
+    expect(find.byKey(const Key('session.decoderFailed')), findsOneWidget);
+  });
+
+  testWidgets('system IME commit sends text without a local input panel', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    expect(find.byKey(const Key('session.ime')), findsNothing);
+    expect(find.byKey(const Key('session.imeCommit')), findsNothing);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    final message = const JSONMessageCodec().encodeMessage(<String, Object?>{
+      'method': 'TextInputClient.updateEditingStateWithDeltas',
+      'args': <Object?>[
+        -1,
+        <String, Object?>{
+          'deltas': <Object?>[
+            <String, Object?>{
+              'oldText': '',
+              'deltaText': 'hello',
+              'deltaStart': 0,
+              'deltaEnd': 0,
+              'selectionBase': 5,
+              'selectionExtent': 5,
+              'selectionAffinity': 'TextAffinity.downstream',
+              'selectionIsDirectional': false,
+              'composingBase': -1,
+              'composingExtent': -1,
+            },
+          ],
+        },
+      ],
+    });
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
+      SystemChannels.textInput.name,
+      message,
+      (_) {},
+    );
+    await tester.pump();
+    expect(sent.where((event) => event['type'] == 'text').toList(), [
+      <String, Object>{'type': 'text', 'text': 'hello'},
+    ]);
+  });
+
+  testWidgets('session chrome auto-hides after 3s idle', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    expect(find.byKey(const Key('session.chrome')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.byKey(const Key('session.chrome')), findsNothing);
+  });
+
+  testWidgets('mapper and rendered video share the fitted viewport', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await tester.binding.setSurfaceSize(const Size(400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await pumpPage(tester);
+    final page = tester.widget<SessionPage>(find.byType(SessionPage));
+    final texture = tester.getRect(find.byKey(const Key('session.texture')));
+    expect(page.input.videoRect.left, closeTo(texture.left, 0.001));
+    expect(page.input.videoRect.top, closeTo(texture.top, 0.001));
+    expect(page.input.videoRect.width, closeTo(texture.width, 0.001));
+    expect(page.input.videoRect.height, closeTo(texture.height, 0.001));
+  });
+
+  testWidgets('tap on session toggles chrome back on', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.byKey(const Key('session.chrome')), findsNothing);
+    await tester.tap(find.byKey(const Key('session.videoTap')));
+    await tester.pump();
+    expect(find.byKey(const Key('session.chrome')), findsOneWidget);
+  });
+
+  testWidgets('stats micro-pill shows decoder status', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    statistics = VideoStatistics(status: DecoderStatus.hardware, decoded: 42);
+    await pumpPage(tester);
+    expect(find.byKey(const Key('session.stats')), findsOneWidget);
+  });
+
+  testWidgets('keyboard glass button opens a direct system IME connection', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    expect(find.byKey(const Key('session.keyboard')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    expect(find.byKey(const Key('session.ime')), findsNothing);
+    expect(find.byKey(const Key('session.imeCommit')), findsNothing);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    expect(find.byKey(const Key('session.chrome')), findsNothing);
+  });
+
+  testWidgets('display selector appears only for multiple remote displays', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    var selected = -1;
+    await pumpPage(tester, onSelectDisplay: (index) => selected = index);
+    expect(find.byKey(const Key('session.displays')), findsNothing);
+    link.emit(<String, dynamic>{
+      'type': 'event',
+      'event': <String, dynamic>{
+        'type': 'hello',
+        'displays': <Object>[
+          <String, Object>{'index': 0, 'name': 'Main', 'width': 1920, 'height': 1080},
+        ],
+        'current': 0,
+        'shown': <int>[0],
+      },
+    });
+    await tester.pump();
+    expect(find.byKey(const Key('session.displays')), findsNothing);
+    link.emit(<String, dynamic>{
+      'type': 'event',
+      'event': <String, dynamic>{
+        'type': 'displays',
+        'displays': <Object>[
+          <String, Object>{'index': 0, 'name': 'Main', 'width': 1920, 'height': 1080},
+          <String, Object>{'index': 1, 'name': 'Second', 'width': 1920, 'height': 1080},
+        ],
+        'current': 0,
+        'shown': <int>[0],
+      },
+    });
+    await tester.pump();
+    expect(find.byKey(const Key('session.displays')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('session.displays')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('session.display.1')).last);
+    await tester.pumpAndSettle();
+    expect(selected, 1);
+  });
+
+  testWidgets('system keyboard dismissal restores session chrome', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('session.videoTap')));
+    await tester.pump();
+    final message = const JSONMessageCodec().encodeMessage(<String, Object?>{
+      'method': 'TextInputClient.onConnectionClosed',
+      'args': <Object?>[-1],
+    });
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
+      SystemChannels.textInput.name,
+      message,
+      (_) {},
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('session.videoTap')));
+    await tester.pump();
+
+    expect(find.byKey(const Key('session.keyboard')), findsOneWidget);
+    expect(find.byKey(const Key('clipboard.copy')), findsNothing);
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.byKey(const Key('session.chrome')), findsNothing);
+    expect(find.byKey(const Key('session.keyboard')), findsNothing);
+  });
+
+  testWidgets('system IME hide keeps compact session actions reachable', (tester) async {
+    final clipboard = mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await tester.binding.setSurfaceSize(const Size(400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await pumpPage(tester, onToggleLandscape: () {});
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pump();
+    link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'remote after hide'});
+    await tester.pump();
+
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byKey(const Key('session.landscape')), findsOneWidget);
+    expect(tester.getSize(find.byKey(const Key('session.chrome'))).height, 28);
+    for (final key in <Key>[
+      const Key('clipboard.copy'),
+      const Key('clipboard.paste'),
+      const Key('session.disconnect'),
+    ]) {
+      expect(tester.getRect(find.byKey(key)).height, 28);
+      expect(tester.getRect(find.byKey(key)).width, 28);
     }
 
-    setUp(() {
-        link = FakeLink();
-        ime = ImeBridge();
-        sent.clear();
-        statistics = VideoStatistics(status: DecoderStatus.hardware);
-        input = InputController(
-            mapper: ViewportMapper(videoWidth: 1920, videoHeight: 1080),
-            ime: ime,
-        );
-    });
+    await tester.tap(find.byKey(const Key('clipboard.copy')));
+    await tester.pump();
+    expect(clipboard.text, 'remote after hide');
+    clipboard.text = 'local after hide';
+    await tester.tap(find.byKey(const Key('clipboard.paste')));
+    await tester.pump();
+    await tester.pump();
+    final clipboards = link.commands.where((command) => command['cmd'] == 'clipboard').toList();
+    expect(clipboards.last['text'], 'local after hide');
 
-    testWidgets('safety code is displayed once connected', (tester) async {
-        coordinator = await buildConnectedCoordinator(tester, link);
-        await pumpPage(tester);
-        expect(find.textContaining('482'), findsOneWidget);
-    });
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    await tester.pump();
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pump();
+    await tester.pump();
 
-    testWidgets('reconnect status is announced', (tester) async {
-        coordinator = await buildConnectedCoordinator(tester, link);
-        await pumpPage(tester);
-        link.drop();
-        await tester.pump();
-        await tester.pump();
-        expect(find.byKey(const Key('session.reconnecting')), findsOneWidget);
-    });
+    var disconnects = 0;
+    final page = tester.widget<SessionPage>(find.byType(SessionPage));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: fusionTheme(Brightness.light),
+        home: SessionPage(
+          key: const Key('replacement-session'),
+          strings: page.strings,
+          coordinator: page.coordinator,
+          input: page.input,
+          ime: page.ime,
+          textureId: page.textureId,
+          readStatistics: page.readStatistics,
+          onInputEvents: page.onInputEvents,
+          onDisconnect: () => disconnects++,
+          onLogout: page.onLogout,
+          onOpenDiagnostics: page.onOpenDiagnostics,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('session.disconnect')));
+    await tester.pump();
+    expect(disconnects, 1);
+    expect(sent.where((event) => event['type'] == 'releaseAll'), isNotEmpty);
+  });
 
-    testWidgets('clipboard copy exposes the cached remote text', (tester) async {
-        final clipboard = mockClipboard();
-        clipboard.text = null;
-        coordinator = await buildConnectedCoordinator(tester, link);
-        await pumpPage(tester);
-        link.emit(<String, dynamic>{
-            'type': 'clipboard',
-            'text': 'remote secret',
-        });
-        await tester.pump();
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('clipboard.copy')));
-        await tester.pump();
-        final data = await Clipboard.getData('text/plain');
-        expect(data?.text, 'remote secret');
-    });
+  testWidgets('fullscreen glass button invokes callback', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    var toggled = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: fusionTheme(Brightness.light),
+        home: SessionPage(
+          strings: UiStrings(UiLocale.en),
+          coordinator: coordinator,
+          input: input,
+          ime: ime,
+          textureId: textureId,
+          readStatistics: () => statistics,
+          onInputEvents: (events) {},
+          onDisconnect: () {},
+          onLogout: () {},
+          onOpenDiagnostics: () {},
+          onToggleFullscreen: () => toggled++,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('session.fullscreen')));
+    await tester.pump();
+    expect(toggled, 1);
+  });
 
-    testWidgets('clipboard paste sends the local text to the session', (tester) async {
-        mockClipboard();
-        coordinator = await buildConnectedCoordinator(tester, link);
-        await pumpPage(tester);
-        await tester.tap(find.byKey(const Key('clipboard.paste')));
-        await tester.pump();
-        await tester.pump();
-        final clipboards = link.commands
-            .where((command) => command['cmd'] == 'clipboard')
-            .toList();
-        expect(clipboards, isNotEmpty);
-        expect(clipboards.last['text'], 'pasted-text');
-    });
-
-    testWidgets('reconnect banner does not overlap the toolbar', (tester) async {
-        coordinator = await buildConnectedCoordinator(tester, link);
-        await pumpPage(tester);
-        link.drop();
-        await tester.pump();
-        await tester.pump();
-        final banner = tester.getRect(find.byKey(const Key('session.reconnecting')));
-        final logout = tester.getRect(find.byKey(const Key('session.logout')));
-        // The banner must sit below the toolbar, not underneath it.
-        expect(
-            banner.top >= logout.bottom,
-            isTrue,
-            reason: 'banner $banner overlaps toolbar button $logout',
-        );
-    });
-
-    testWidgets('decoder failure surfaces an actionable banner', (tester) async {
-        coordinator = await buildConnectedCoordinator(tester, link);
-        statistics = VideoStatistics(
-            status: DecoderStatus.failed,
-            terminal: true,
-            closeReason: 'decodeFailed',
-        );
-        await pumpPage(tester);
-        expect(find.byKey(const Key('session.decoderFailed')), findsOneWidget);
-    });
-
-    testWidgets('IME composition stays local and commit sends text once', (tester) async {
-        coordinator = await buildConnectedCoordinator(tester, link);
-        await pumpPage(tester);
-        await tester.enterText(find.byKey(const Key('session.ime')), 'ni');
-        await tester.pump();
-        expect(ime.composing, isTrue);
-        expect(ime.composition, 'ni');
-        expect(sent.where((event) => event['type'] == 'text'), isEmpty);
-        await tester.enterText(find.byKey(const Key('session.ime')), 'nihao');
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('session.imeCommit')));
-        await tester.pump();
-        final texts = sent
-            .where((event) => event['type'] == 'text')
-            .map((event) => event['text'])
-            .toList();
-        expect(texts, <Object>['nihao']);
-        expect(ime.composing, isFalse);
-    });
-
-    testWidgets('session chrome auto-hides after 3s idle', (tester) async {
-        coordinator = await buildConnectedCoordinator(tester, link);
-        await pumpPage(tester);
-        expect(find.byKey(const Key('session.chrome')), findsOneWidget);
-        await tester.pump(const Duration(seconds: 4));
-        expect(find.byKey(const Key('session.chrome')), findsNothing);
-    });
-
-    testWidgets('tap on session toggles chrome back on', (tester) async {
-        coordinator = await buildConnectedCoordinator(tester, link);
-        await pumpPage(tester);
-        await tester.pump(const Duration(seconds: 4));
-        expect(find.byKey(const Key('session.chrome')), findsNothing);
-        await tester.tap(find.byKey(const Key('session.videoTap')));
-        await tester.pump();
-        expect(find.byKey(const Key('session.chrome')), findsOneWidget);
-    });
-
-    testWidgets('stats micro-pill shows decoder status', (tester) async {
-        coordinator = await buildConnectedCoordinator(tester, link);
-        statistics = VideoStatistics(status: DecoderStatus.hardware, decoded: 42);
-        await pumpPage(tester);
-        expect(find.byKey(const Key('session.stats')), findsOneWidget);
-    });
-
-    testWidgets('keyboard glass button toggles IME row', (tester) async {
-        coordinator = await buildConnectedCoordinator(tester, link);
-        await pumpPage(tester);
-        expect(find.byKey(const Key('session.keyboard')), findsOneWidget);
-        await tester.tap(find.byKey(const Key('session.keyboard')));
-        await tester.pump();
-        expect(find.byKey(const Key('session.ime')), findsNothing);
-        await tester.tap(find.byKey(const Key('session.keyboard')));
-        await tester.pump();
-        expect(find.byKey(const Key('session.ime')), findsOneWidget);
-    });
-
-    testWidgets('fullscreen glass button invokes callback', (tester) async {
-        coordinator = await buildConnectedCoordinator(tester, link);
-        var toggled = 0;
-        await tester.pumpWidget(
-            MaterialApp(
-                theme: fusionTheme(Brightness.light),
-                home: SessionPage(
-                    strings: UiStrings(UiLocale.en),
-                    coordinator: coordinator,
-                    input: input,
-                    ime: ime,
-                    textureId: 3,
-                    readStatistics: () => statistics,
-                    onInputEvents: (events) {},
-                    onDisconnect: () {},
-                    onLogout: () {},
-                    onOpenDiagnostics: () {},
-                    onToggleFullscreen: () => toggled++,
-                ),
-            ),
-        );
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('session.fullscreen')));
-        await tester.pump();
-        expect(toggled, 1);
-    });
-
-    testWidgets('disconnect and diagnostics buttons are wired', (tester) async {
-        coordinator = await buildConnectedCoordinator(tester, link);
-        var disconnected = 0;
-        var opened = 0;
-        await pumpPage(
-            tester,
-            onDisconnect: () => disconnected++,
-            onOpenDiagnostics: () => opened++,
-        );
-        await tester.tap(find.byKey(const Key('session.disconnect')));
-        await tester.pump();
-        expect(disconnected, 1);
-        await tester.tap(find.byKey(const Key('session.diagnostics')));
-        await tester.pump();
-        expect(opened, 1);
-    });
+  testWidgets('disconnect and diagnostics buttons are wired', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    var disconnected = 0;
+    var opened = 0;
+    await pumpPage(tester, onDisconnect: () => disconnected++, onOpenDiagnostics: () => opened++);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('session.disconnect')));
+    await tester.pump();
+    expect(disconnected, 1);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('session.diagnostics')));
+    await tester.pump();
+    expect(opened, 1);
+  });
 }

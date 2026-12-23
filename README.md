@@ -56,6 +56,19 @@ endpoint, session code, and certificate fingerprint travel. Settings can
 also be edited by hand under **Settings** (gateway URL, certificate
 SHA-256, default session and pairing codes).
 
+In a development session, tap the toolbar's keyboard button to open the
+system IME. Candidate text stays local; committed text is sent as remote
+input. The video preserves the remote aspect ratio in the space remaining
+above the keyboard. Pinch uses whole-gesture intent recognition so gradual
+zooms are not turned into remote scrolling. On a host with multiple displays,
+the session toolbar offers Display 1, Display 2, and so on; selecting one
+replaces the single remote view through the existing host `view` command,
+without opening another connection. These code paths are covered by
+Flutter tests. The iOS Simulator has passed the sign-in keyboard UI test;
+the SessionPage system-keyboard path still has open input-delivery and
+keyboard-rendering evidence. Physical Huawei X5 and iOS acceptance remain
+open; no production release is claimed.
+
 ## Installation
 
 ### Option A — macOS installer (recommended)

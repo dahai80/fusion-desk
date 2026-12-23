@@ -70,6 +70,11 @@ final class _LoggingLink implements ConsoleLink {
     }
 
     @override
+    void sendBinary(Uint8List bytes) {
+        _inner.sendBinary(bytes);
+    }
+
+    @override
     Future<void> close() => _inner.close();
 }
 

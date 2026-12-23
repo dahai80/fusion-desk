@@ -128,6 +128,29 @@ void main() {
         expect(outputs.whereType<GestureMove>(), isEmpty);
     });
 
+    test('small incremental pinch zooms without remote scrolling', () {
+        final outputs = <GestureOutput>[
+            ...engine.down(1, 160, 400, 0),
+            ...engine.down(2, 240, 400, 10),
+        ];
+        for (var step = 1; step <= 10; step++) {
+            final halfSpan = (40 + step * 4).toDouble();
+            outputs.addAll(engine.move(1, 200 - halfSpan, 400, 20 + step * 10));
+            outputs.addAll(engine.move(2, 200 + halfSpan, 400, 20 + step * 10));
+        }
+        final pinches = outputs.whereType<GesturePinch>().toList();
+        expect(pinches, isNotEmpty);
+        expect(pinches.every((pinch) => pinch.scaleDelta > 1), isTrue);
+        expect(
+            pinches.fold<double>(1, (scale, pinch) => scale * pinch.scaleDelta),
+            closeTo(2, 1e-9),
+        );
+        expect(outputs.whereType<GestureScroll>(), isEmpty);
+        expect(outputs.whereType<GestureMove>(), isEmpty);
+        expect(outputs.whereType<GestureTap>(), isEmpty);
+        expect(outputs.whereType<GestureRightTap>(), isEmpty);
+    });
+
     test('explicit cancel resets without emitting anything', () {
         final outputs = <GestureOutput>[
             ...engine.down(1, 100, 200, 0),

@@ -37,6 +37,23 @@ data class AccessUnit(
  * ended cleanly; trailing partial start-code bytes hold the pending access
  * unit back so it can be finished on the next call.
  */
+internal fun accessUnitBytes(unit: AccessUnit): ByteArray {
+    var size = 0
+    for (nal in unit.nals) size += nal.startCodeLength + nal.data.size
+    val out = ByteArray(size)
+    var offset = 0
+    for (nal in unit.nals) {
+        out[offset] = 0
+        out[offset + 1] = 0
+        offset += 2
+        if (nal.startCodeLength == 4) out[offset++] = 0
+        out[offset++] = 1
+        nal.data.copyInto(out, offset)
+        offset += nal.data.size
+    }
+    return out
+}
+
 class AnnexBParser(private val hevc: Boolean = false) {
     private val pendingLeading = mutableListOf<NalUnit>()
     private val pendingTrailing = mutableListOf<NalUnit>()
@@ -245,6 +262,11 @@ class H264Decoder(private val context: Context) {
 
     private var codec: MediaCodec? = null
     private var retained = 0
+    private var submittedAccessUnits = 0L
+    private var lastInputBytes = 0
+    private var rejectedAccessUnits = 0L
+    private var outputBuffers = 0L
+    private var renderedFrames = 0L
     private var formatWidth = 0
     private var formatHeight = 0
 
@@ -278,23 +300,31 @@ class H264Decoder(private val context: Context) {
      * no content-derived detail belongs in the diagnostic.
      */
     fun submit(accessUnit: ByteArray): Boolean {
-        val mediaCodec = codec ?: return false
+        val mediaCodec = codec ?: run {
+            rejectedAccessUnits++
+            return false
+        }
         return try {
             val index = mediaCodec.dequeueInputBuffer(10_000)
             if (index < 0) {
                 retained++
+                rejectedAccessUnits++
                 false
             } else {
                 val buffer = mediaCodec.getInputBuffer(index)!!
                 buffer.clear()
                 buffer.put(accessUnit)
                 mediaCodec.queueInputBuffer(index, 0, accessUnit.size, monotonicTimestampUs(), 0)
+                submittedAccessUnits++
+                lastInputBytes = accessUnit.size
                 true
             }
         } catch (error: IllegalStateException) {
+            rejectedAccessUnits++
             Log.w(tag, "decoder rejected input while active")
             false
         } catch (error: BufferOverflowException) {
+            rejectedAccessUnits++
             Log.w(tag, "decoder input buffer too small for submitted frame")
             false
         }
@@ -312,7 +342,16 @@ class H264Decoder(private val context: Context) {
                     format = mediaCodec.outputFormat
                 }
                 index >= 0 -> {
+                    outputBuffers++
                     mediaCodec.releaseOutputBuffer(index, true)
+                    renderedFrames++
+                    if (renderedFrames == 1L || renderedFrames % 120L == 0L) {
+                        Log.i(
+                            tag,
+                            "decoder progress input=$submittedAccessUnits rejected=$rejectedAccessUnits " +
+                                "output=$outputBuffers rendered=$renderedFrames",
+                        )
+                    }
                 }
                 else -> break
             }
@@ -322,6 +361,9 @@ class H264Decoder(private val context: Context) {
             formatHeight = format.getInteger(MediaFormat.KEY_HEIGHT)
             Log.i(tag, "decoder output format width=$formatWidth height=$formatHeight")
             return Pair(formatWidth, formatHeight)
+        }
+        if (submittedAccessUnits == 1L) {
+            Log.i(tag, "first access unit accepted bytes=$lastInputBytes")
         }
         return null
     }

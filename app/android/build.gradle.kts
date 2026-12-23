@@ -1,6 +1,9 @@
 allprojects {
     repositories {
         google()
+        // Mirror first: Maven Central rate-limits (HTTP 429) bulk CI/dev
+        // downloads on this network; the mirror serves the same artifacts.
+        maven("https://maven.aliyun.com/repository/public")
         mavenCentral()
     }
 }

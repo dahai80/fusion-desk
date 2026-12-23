@@ -123,6 +123,19 @@ void main() {
         handle.dispose();
     });
 
+    testWidgets('GlassButton exposes its accessibility label', (tester) async {
+        final handle = tester.binding.ensureSemantics();
+        await tester.pumpWidget(wrap(
+            GlassButton(
+                semanticsLabel: 'Keyboard',
+                onPressed: () {},
+                child: const Icon(Icons.keyboard),
+            ),
+        ));
+        expect(find.bySemanticsLabel('Keyboard'), findsOneWidget);
+        handle.dispose();
+    });
+
     testWidgets('GlassButton uses translucent fill and fires', (tester) async {
         var pressed = 0;
         await tester.pumpWidget(wrap(
@@ -143,6 +156,23 @@ void main() {
         expect(decoration.borderRadius, BorderRadius.circular(20));
         await tester.tap(find.byType(GlassButton));
         expect(pressed, 1);
+    });
+
+    testWidgets('GlassButton shows ink feedback on touch', (tester) async {
+        await tester.pumpWidget(wrap(
+            GlassButton(
+                onPressed: () {},
+                child: const Icon(Icons.keyboard),
+            ),
+        ));
+        expect(
+            find.descendant(
+                of: find.byType(GlassButton),
+                matching: find.byType(InkWell),
+            ),
+            findsOneWidget,
+            reason: 'touch must ripple; a bare GestureDetector gives no feedback',
+        );
     });
 
     testWidgets('StatRow renders tabular figures', (tester) async {

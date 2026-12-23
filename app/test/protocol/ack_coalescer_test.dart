@@ -41,6 +41,20 @@ void main() {
     coalescer.dispose();
   });
 
+  test('changing SID discards buffered ACK sequences from the old session', () async {
+    final sent = <List<int>>[];
+    final coalescer = AckCoalescer((bytes) => sent.add(bytes));
+    coalescer.setSessionId(3);
+    coalescer.receive(sequence: 42, stream: 0);
+    coalescer.setSessionId(4);
+    await Future<void>.delayed(const Duration(milliseconds: 12));
+    expect(sent, isEmpty);
+    coalescer.receive(sequence: 1, stream: 0);
+    await Future<void>.delayed(const Duration(milliseconds: 12));
+    expect(sent.single, encodeAck(4, 1, 0));
+    coalescer.dispose();
+  });
+
   test('coalesces to eight milliseconds and never sends after dispose', () async {
     final sent = <List<int>>[];
     final coalescer = AckCoalescer((bytes) => sent.add(bytes));

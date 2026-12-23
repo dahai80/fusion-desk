@@ -82,6 +82,13 @@ final class FakeLink implements ConsoleLink {
         pending.removeFirst().completeError(ConsoleReplyError(kind));
     }
 
+    final sentBinary = <Uint8List>[];
+
+    @override
+    void sendBinary(Uint8List bytes) {
+        sentBinary.add(Uint8List.fromList(bytes));
+    }
+
     @override
     Future<Object?> sendCommand(
         Map<String, Object> command, {

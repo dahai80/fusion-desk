@@ -63,8 +63,12 @@ final class GestureEngine {
     final Map<int, Offset> _two = <int, Offset>{};
     int? _twoStartTime;
     Offset? _twoCentroid;
+    Offset? _twoInitialCentroid;
     double? _twoSpan;
+    double? _twoInitialSpan;
     bool _twoMoved = false;
+    bool _twoIntentLocked = false;
+    bool _twoPinching = false;
 
     List<GestureOutput> down(int pointer, double x, double y, int timeMs) {
         if (_two.isNotEmpty) {
@@ -188,7 +192,11 @@ final class GestureEngine {
         _twoStartTime = timeMs;
         _twoMoved = false;
         _twoCentroid = _centroid();
+        _twoInitialCentroid = _twoCentroid;
         _twoSpan = _span();
+        _twoInitialSpan = _twoSpan;
+        _twoIntentLocked = false;
+        _twoPinching = false;
     }
 
     List<GestureOutput> _twoFingerMove() {
@@ -196,26 +204,42 @@ final class GestureEngine {
         final span = _span();
         final previousCentroid = _twoCentroid ?? centroid;
         final previousSpan = _twoSpan;
+        final initialSpan = _twoInitialSpan;
         _twoCentroid = centroid;
         _twoSpan = span;
         _twoMoved = true;
         if (previousSpan == null || previousSpan <= 0) {
             return const [];
         }
-        final ratio = span / previousSpan;
-        if ((ratio - 1).abs() > pinchRatioThreshold) {
+        final panDelta = centroid - previousCentroid;
+        var scaleDelta = span / previousSpan;
+        var effectivePan = panDelta;
+        if (!_twoIntentLocked) {
+            if (initialSpan != null && initialSpan > 0 &&
+                (span / initialSpan - 1).abs() > pinchRatioThreshold) {
+                _twoIntentLocked = true;
+                _twoPinching = true;
+                scaleDelta = span / initialSpan;
+                effectivePan = centroid - (_twoInitialCentroid ?? centroid);
+            } else if (panDelta.distance > tapSlop ||
+                (centroid - (_twoInitialCentroid ?? centroid)).distance > tapSlop) {
+                _twoIntentLocked = true;
+                _twoPinching = false;
+                effectivePan = centroid - (_twoInitialCentroid ?? centroid);
+            } else {
+                return const [];
+            }
+        }
+        if (_twoPinching) {
             return <GestureOutput>[
                 GesturePinch(
-                    scaleDelta: ratio,
-                    panDelta: centroid - previousCentroid,
+                    scaleDelta: scaleDelta,
+                    panDelta: effectivePan,
                 ),
             ];
         }
         return <GestureOutput>[
-            GestureScroll(
-                centroid.dx - previousCentroid.dx,
-                centroid.dy - previousCentroid.dy,
-            ),
+            GestureScroll(effectivePan.dx, effectivePan.dy),
         ];
     }
 
@@ -239,8 +263,12 @@ final class GestureEngine {
         _two.clear();
         _twoStartTime = null;
         _twoCentroid = null;
+        _twoInitialCentroid = null;
         _twoSpan = null;
+        _twoInitialSpan = null;
         _twoMoved = false;
+        _twoIntentLocked = false;
+        _twoPinching = false;
     }
 }
 

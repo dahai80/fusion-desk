@@ -163,6 +163,44 @@ Verification at this revision:
 Physical-device, signed-release, HarmonyOS, and 72-hour soak gates remain
 open; this revision does not change the release availability flags.
 
+## Display switching development checkpoint (2026-12-23)
+
+The Flutter controller now exposes the host's existing `view` display
+selection in the session toolbar. One remote display remains visible at a
+time. Selection releases held input, gates positional input and old media
+until matching host `displays` confirmation, drops queued stale frames, and
+restarts the native decoder only at the new stream's keyframe. Confirmation
+has a three-second recovery timeout. Same-size switches reuse the texture;
+different-size switches preserve H264/HEVC codec configuration. Display
+metadata is cleared on terminal close, disconnect, and logout.
+
+Verified in `app/` on this working tree:
+
+- `flutter test test/controller_test.dart`: 20/20 passed.
+- `flutter test`: 327/327 passed, including bidirectional same-size
+  switching, different-size restart, queued stale-frame rejection, missing
+  and late confirmation recovery, first-frame-before-switch, HEVC codec
+  preservation, and input gating.
+- `flutter analyze`: exit 1 with one pre-existing info-level deprecated
+  `package:flutter/material.dart` import in
+  `integration_test/simulator_textfield_app.dart`; no new analyzer finding.
+- `:app:testDebugUnitTest --rerun-tasks` with proxy-free JVM settings:
+  17/17 passed (`AnnexBParserTest` 12, `AnnexBParserHevcTest` 5). The full
+  multi-module `testDebugUnitTest` remains uncompleted because unrelated
+  `mobile_scanner` test dependencies timed out from Maven Central.
+- `flutter build apk --debug`: passed. APK:
+  `app/build/app/outputs/flutter-apk/app-debug.apk`, 205451067 bytes,
+  SHA-256 `067ce1807cf43e5333a4b27719ed3ab9663e0ca3c58c0f0bfdc3efc103c56eba`.
+  This is a debug-signed development build, not release evidence.
+
+Physical display-switch acceptance is blocked: `adb devices -l` listed no
+attached devices. No target-display first frame, aspect ratio, pointer/drag
+coordinates, bidirectional switch, keyboard/clipboard/disconnect regression,
+or real HEVC switch was observed on the Huawei device in this checkpoint.
+These tests use fakes and must not be presented as physical-device or
+production acceptance. Existing physical keyboard and IME findings are not
+revalidated by this new APK.
+
 ## Known behavior notes
 
 - The host pins its clipboard sequence at session start and does not report

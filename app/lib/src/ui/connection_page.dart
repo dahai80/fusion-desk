@@ -61,6 +61,9 @@ final class _ConnectionPageState extends State<ConnectionPage> {
     bool _pasting = false;
     String? _importError;
     bool _connecting = false;
+    bool _loggingIn = false;
+    bool _connectedHandedOff = false;
+    StreamSubscription<SessionViewState>? _stateSubscription;
 
     bool get _needsLogin {
         final session = _session ?? widget.session;
@@ -80,6 +83,7 @@ final class _ConnectionPageState extends State<ConnectionPage> {
         _pairing.text = widget.settings?.defaultPairing ?? '';
         _password.addListener(_refresh);
         _code.addListener(_refresh);
+        _subscribeToStates();
     }
 
     @override
@@ -99,6 +103,41 @@ final class _ConnectionPageState extends State<ConnectionPage> {
         if (_pairing.text.isEmpty && newPairing.isNotEmpty) {
             _pairing.text = newPairing;
         }
+        if (oldWidget.coordinator != widget.coordinator) {
+            unawaited(_stateSubscription?.cancel());
+            _connectedHandedOff = false;
+            _subscribeToStates();
+        }
+    }
+
+    void _subscribeToStates() {
+        _stateSubscription = widget.coordinator.states.listen((state) {
+            final inFlight =
+                state is SessionConnecting ||
+                state is SessionReconnecting ||
+                state is SessionWaitingForHost;
+            if (_connecting && !inFlight && mounted) {
+                setState(() {
+                    _connecting = false;
+                });
+            }
+            // The connection page stays mounted under the session page, so a
+            // finished session must re-arm the handoff for the next connect.
+            // Transient states while the session page is up must not re-arm,
+            // or auto-reconnect would push a second session page.
+            if (state is SessionEnded ||
+                state is SessionIdle ||
+                state is SessionFailed ||
+                state is SessionHostKeyChanged) {
+                _connectedHandedOff = false;
+            }
+            if (state is! SessionConnected || _connectedHandedOff) {
+                return;
+            }
+            _connectedHandedOff = true;
+            debugPrint('connection: handing off connected session');
+            widget.onConnected?.call(state);
+        });
     }
 
     void _refresh() {
@@ -113,10 +152,18 @@ final class _ConnectionPageState extends State<ConnectionPage> {
         _code.dispose();
         _pairing.dispose();
         _import.dispose();
+        unawaited(_stateSubscription?.cancel());
         super.dispose();
     }
 
     Future<void> _login() async {
+        if (_loggingIn) {
+            return;
+        }
+        setState(() {
+            _loggingIn = true;
+            _loginError = null;
+        });
         try {
             final session = await widget.onLogin(_password.text);
             if (!mounted) {
@@ -124,7 +171,6 @@ final class _ConnectionPageState extends State<ConnectionPage> {
             }
             setState(() {
                 _session = session;
-                _loginError = null;
             });
         } on AuthFailure {
             if (!mounted) {
@@ -133,6 +179,12 @@ final class _ConnectionPageState extends State<ConnectionPage> {
             setState(() {
                 _loginError = widget.strings.loginError;
             });
+        } finally {
+            if (mounted) {
+                setState(() {
+                    _loggingIn = false;
+                });
+            }
         }
     }
 
@@ -325,6 +377,8 @@ final class _ConnectionPageState extends State<ConnectionPage> {
                 buttonKey: const Key('login.submit'),
                 label: strings.loginButton,
                 onPressed: _login,
+                busy: _loggingIn,
+                progressKey: const Key('login.progress'),
             ),
         ];
     }
@@ -350,15 +404,18 @@ final class _ConnectionPageState extends State<ConnectionPage> {
                 label: _connecting ? strings.connecting : strings.connectButton,
                 onPressed:
                     (_code.text.isEmpty || !_endpointConfigured) ? null : _connect,
+                busy: _connecting,
+                progressKey: const Key('connect.progress'),
             ),
             StreamBuilder<SessionViewState>(
                 stream: widget.coordinator.states,
                 initialData:
                     widget.coordinator.currentState ?? const SessionIdle(),
                 builder: (context, snapshot) {
+                    final state = snapshot.data ?? const SessionIdle();
                     return Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: _stateView(snapshot.data ?? const SessionIdle()),
+                        child: _stateView(state),
                     );
                 },
             ),
@@ -497,12 +554,6 @@ final class _ConnectionPageState extends State<ConnectionPage> {
             );
         }
         if (state is SessionConnected) {
-            final callback = widget.onConnected;
-            if (callback != null) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                    callback(state);
-                });
-            }
             return StatusBanner(
                 text: strings.connecting,
                 semanticsLabel: strings.connecting,

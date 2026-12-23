@@ -112,32 +112,51 @@ final class InputController {
     };
 
     final ViewportMapper _mapper;
+    Size _viewSize = Size.zero;
+    double _zoom = 1;
+    Offset _pan = Offset.zero;
     final GestureEngine _gestures;
-    late final ImeBridge? _ime;
+    ImeBridge? _ime;
     final double wheelScale;
     final void Function(double scaleDelta, Offset panDelta)? onViewportTransform;
+    void Function()? onViewportChanged;
 
     int _generation = 0;
     final Set<String> _pressed = <String>{};
     Offset? _panOrigin;
+
+    VideoRect get videoRect => _mapper.videoRect;
 
     int get generation => _generation;
 
     Set<String> get pressedCodes => Set.unmodifiable(_pressed);
 
     void layout(Size viewSize) {
-        _mapper.layout(viewWidth: viewSize.width, viewHeight: viewSize.height);
+        _viewSize = viewSize;
+        _layoutMapper();
     }
 
     /// Updates the remote video size the coordinate mapper maps into.
     void updateVideoSize(double width, double height) {
         _mapper.updateVideoSize(width, height);
+        onViewportChanged?.call();
     }
 
     void applyViewportTransform(double scaleDelta, Offset panDelta) {
-        // Pan/zoom state lives in the video widget; the mapper only stores
-        // explicit layout values. Kept as a hook for the widget layer.
-        _panOrigin = (_panOrigin ?? Offset.zero) + panDelta;
+        _zoom = (_zoom * scaleDelta).clamp(1.0, 8.0);
+        _pan = _panOrigin = (_panOrigin ?? Offset.zero) + panDelta;
+        _layoutMapper();
+        onViewportChanged?.call();
+    }
+
+    void _layoutMapper() {
+        _mapper.layout(
+            viewWidth: _viewSize.width,
+            viewHeight: _viewSize.height,
+            zoom: _zoom,
+            panX: _pan.dx,
+            panY: _pan.dy,
+        );
     }
 
     List<InputEvent> pointerDown(int pointer, Offset position, int timeMs) {
@@ -174,6 +193,9 @@ final class InputController {
         if (!repeat) {
             _pressed.add(code);
         }
+        if (KeyMapper.modifierCodes.contains(code)) {
+            return <InputEvent>[KeyInput(code: code, down: true)];
+        }
         return <InputEvent>[KeyInput(code: code, down: true)];
     }
 
@@ -202,6 +224,7 @@ final class InputController {
 
     /// Composition updates are local-only and never produce remote events.
     List<InputEvent> applyComposition(ImeBridge ime) {
+        _ime = ime;
         ime.attachGeneration(_generation);
         return const [];
     }
@@ -224,6 +247,7 @@ final class InputController {
     /// Releases every held key and gesture state. Used when opening the
     /// menu, disconnecting, backgrounding, or changing generations.
     List<InputEvent> releaseAll() {
+        _ime?.cancelComposition();
         _pressed.clear();
         _gestures.reset();
         return const <InputEvent>[ReleaseAllInput()];
@@ -275,7 +299,7 @@ final class InputController {
                 case GestureScroll(:final dx, :final dy):
                     events.add(WheelInput(dx: dx * wheelScale, dy: dy * wheelScale));
                 case GesturePinch(:final scaleDelta, :final panDelta):
-                    _panOrigin = (_panOrigin ?? Offset.zero) + panDelta;
+                    applyViewportTransform(scaleDelta, panDelta);
                     onViewportTransform?.call(scaleDelta, panDelta);
             }
         }
