@@ -174,10 +174,11 @@ final class SessionCoordinator {
         _monitor.decoderBacklog();
     }
 
-    void requestKeyframe(int stream) {
+    void requestKeyframe(int stream, {bool recovery = false}) {
         final link = _link;
         if (!_connected || _paused || _disposed || link == null || !link.open ||
-            !_keyframes.allow(stream, DateTime.now())) {
+            !_keyframes.allow(stream, DateTime.now(),
+                recoveryRttMs: recovery && monitoringLink ? (roundTripMs ?? 750) : null)) {
             return;
         }
         try {
@@ -752,6 +753,7 @@ final class SessionCoordinator {
         if (parseConsoleBinary(bytes) case VideoMediaPacket(:final sequence, :final stream, :final header)) {
             _receivedVideo = true;
             _acks.receive(sequence: sequence, stream: stream);
+            if (monitoringLink && header?.isKeyframe == true) _keyframes.received(stream);
             if (stream == 0 && header != null) _monitor?.frame(header.captureTimestampMicros);
         }
         _media.add(bytes);

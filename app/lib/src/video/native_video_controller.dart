@@ -66,6 +66,7 @@ final class NativeVideoController {
     H264Config? _config;
     void Function(int stream)? onRequestKeyframe;
     bool _disposed = false;
+    int _decoderEpoch = 0;
 
     /// Session generation the controller currently accepts. Frames from any
     /// older generation are dropped as stale but still acknowledged.
@@ -111,6 +112,7 @@ final class NativeVideoController {
         if (_disposed || _stats.terminal) {
             return;
         }
+        _decoderEpoch++;
         final status = await _channel.start(config);
         if (_disposed) {
             return;
@@ -134,6 +136,7 @@ final class NativeVideoController {
         if (_disposed) {
             return;
         }
+        _decoderEpoch++;
         _queue.reset(expectKeyframe: true);
         _gate.reset();
         _stats.decodeFailures = 0;
@@ -228,7 +231,14 @@ final class NativeVideoController {
         _stats.admitted++;
         // Ownership transfers to the decoder here. Retaining completed
         // frames would double-count them as queued, then evicted.
+        final epoch = _decoderEpoch;
         final decoded = await _channel.decode(_queue.poll()!);
+        // Several iOS submissions may still complete after a display switch.
+        // Their failures must not shut down the new decoder or request IDRs.
+        if (_disposed || epoch != _decoderEpoch || generation != _stats.generation) {
+            _stats.droppedStale++;
+            return const FrameAdmission(accepted: false, shouldAck: true, reason: 'staleGeneration');
+        }
         if (decoded) {
             _stats.decoded++;
             _stats.decodeFailures = 0;

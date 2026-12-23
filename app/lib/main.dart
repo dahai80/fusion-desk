@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -196,7 +197,11 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     bool _decoding = false;
     bool _awaitingKeyframe = false;
     int _pendingBytes = 0;
-    static const _maxPendingFrames = 12;
+    // A single TCP read can deliver the host's complete 32-frame window.
+    // Retain its reference chain only within the same time and byte bounds.
+    bool get _iosVideo => defaultTargetPlatform == TargetPlatform.iOS;
+    int get _maxPendingFrames => _iosVideo ? 32 : 12;
+    static const _iosGroupSize = 8;
     static const _maxQueueAgeMs = 180;
     static const _maxPendingBytes = 4 * 1024 * 1024;
     int _mediaEpoch = 0;
@@ -397,7 +402,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             } else if (_awaitingKeyframe) {
                 // Already ACKed on receipt. Never feed dependent frames
                 // to a decoder that missed their reference frames.
-                _coordinator.requestKeyframe(header.stream);
+                _coordinator.requestKeyframe(header.stream, recovery: true);
                 return;
             }
         }
@@ -430,6 +435,18 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         }
     }
 
+    Future<FrameAdmission> _submitPacket(VideoMediaPacket packet) {
+        final header = packet.header!;
+        return _video.submit(
+            sequence: packet.sequence,
+            captureUs: header.captureTimestampMicros,
+            annexB: header.payload,
+            keyframeHint: header.isKeyframe,
+            generation: _coordinator.generation,
+            stream: packet.stream,
+        );
+    }
+
     Future<void> _submitMedia(VideoMediaPacket packet, int epoch) async {
         final header = packet.header!;
         if (epoch != _mediaEpoch) {
@@ -459,20 +476,39 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             if (previousSize != _decodedSize) {
                 _input.updateVideoSize(header.width.toDouble(), header.height.toDouble());
             }
-            final admission = await _video.submit(
-                sequence: packet.sequence,
-                captureUs: header.captureTimestampMicros,
-                annexB: header.payload,
-                keyframeHint: header.isKeyframe,
-                generation: _coordinator.generation,
-                stream: packet.stream,
-            );
-            if (!admission.accepted) {
-                debugPrint('video: frame rejected reason=${admission.reason}');
+            // Flutter delivers MethodChannel calls in FIFO order. VideoPlugin
+            // enqueues them on one serial decoder queue. Submit only frames
+            // already here, without waiting on the main thread between them.
+            final first = _submitPacket(packet);
+            if (!_iosVideo || _pendingFrames.isEmpty) {
+                _checkAdmission(await first);
+                return;
+            }
+            final group = [first];
+            while (_pendingFrames.isNotEmpty && group.length < _iosGroupSize) {
+                final next = _pendingFrames.first.packet;
+                final h = next.header!;
+                if (h.isKeyframe || next.stream != packet.stream ||
+                    next.channel != packet.channel || h.codec != header.codec ||
+                    h.width != header.width || h.height != header.height) {
+                    break;
+                }
+                _pendingFrames.removeFirst();
+                _pendingBytes -= h.payload.length;
+                group.add(_submitPacket(next));
+            }
+            for (final result in await Future.wait(group)) {
+                _checkAdmission(result);
             }
         } on Object catch (error, stackTrace) {
             debugPrint('video: media processing failed: $error');
             debugPrintStack(stackTrace: stackTrace);
+        }
+    }
+
+    void _checkAdmission(FrameAdmission admission) {
+        if (!admission.accepted) {
+            debugPrint('video: frame rejected reason=${admission.reason}');
         }
     }
 

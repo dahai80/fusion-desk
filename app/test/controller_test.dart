@@ -195,6 +195,53 @@ void main() {
         expect(link.commands.where((c) => c['cmd'] == 'keyframe'), isEmpty);
     });
 
+    testWidgets('iOS drains a full 32-frame wire burst in bounded FIFO groups', (tester) async {
+        final link = await connect(tester);
+        const channel = MethodChannel('fusion.desk/video');
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final first = Completer<void>();
+        final rest = Completer<void>();
+        final calls = <int>[];
+        messenger.setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'createTexture') return 17;
+            if (call.method == 'start') return {'hardware': true};
+            if (call.method != 'decode') return null;
+            final seq = (call.arguments['bytes'] as Uint8List).last;
+            calls.add(seq);
+            await (seq == 1 ? first.future : rest.future);
+            return true;
+        });
+        addTearDown(() {
+            if (!first.isCompleted) first.complete();
+            if (!rest.isCompleted) rest.complete();
+            messenger.setMockMethodCallHandler(channel, null);
+        });
+        void frame(int seq) {
+            final bytes = videoPacket(sequence: seq, width: 1670, keyframe: seq == 1);
+            bytes.last = seq;
+            link.emitBinary(bytes);
+        }
+        frame(1);
+        await tester.pump();
+        await tester.pump();
+        expect(calls, [1]);
+        for (int seq = 2; seq <= 32; seq++) {
+            frame(seq);
+        }
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(link.commands.where((c) => c['cmd'] == 'keyframe'), isEmpty);
+        expect(ByteData.sublistView(link.sentBinary.last).getUint32(5, Endian.little), 32);
+        first.complete();
+        await tester.pump();
+        // The native decoder is serial. It can accept the next group without
+        // waiting for a Flutter round trip per frame, never the whole backlog.
+        expect(calls, List.generate(9, (index) => index + 1));
+        rest.complete();
+        await tester.pumpAndSettle();
+        expect(calls, List.generate(32, (index) => index + 1));
+        expect(link.commands.where((c) => c['cmd'] == 'keyframe'), isEmpty);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
     testWidgets('a silent session requests a fresh frame without reconnecting', (tester) async {
         final link = await connect(tester);
         await tester.pump(const Duration(seconds: 4));
@@ -810,7 +857,7 @@ void main() {
         expect(find.byType(SessionPage), findsOneWidget);
         final texture = tester.getRect(find.byKey(const Key('session.texture')));
         expect(texture.width / texture.height, closeTo(2560 / 1440, 0.001));
-    });
+    }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.android, TargetPlatform.iOS}));
 
     testWidgets('late display confirmation restarts the decoder after timeout', (tester) async {
         final link = await connect(tester);

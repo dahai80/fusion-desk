@@ -87,4 +87,21 @@ void main() {
     expect(gate.allow(0, now), isTrue);
     expect(fixture['keyframeIntervalMilliseconds'], 500);
   });
+
+  test('recovery waits for the requested IDR and resets on actual delivery', () {
+    final gate = KeyframeGate();
+    final start = DateTime.utc(2026);
+    DateTime atMs(int ms) => start.add(Duration(milliseconds: ms));
+    expect(gate.allow(0, start, recoveryRttMs: 1400), isTrue);
+    expect(gate.allow(0, atMs(500), recoveryRttMs: 100), isFalse);
+    expect(gate.allow(1, atMs(500), recoveryRttMs: 100), isTrue);
+    expect(gate.allow(1, atMs(1749)), isFalse);
+    expect(gate.allow(1, atMs(1750)), isTrue);
+    expect(gate.allow(0, atMs(2799)), isFalse);
+    expect(gate.allow(0, atMs(2800), recoveryRttMs: 9000), isTrue);
+    expect(gate.allow(0, atMs(6799)), isFalse);
+    expect(gate.allow(0, atMs(6800), recoveryRttMs: 9000), isTrue);
+    gate.received(0);
+    expect(gate.allow(0, atMs(6900)), isTrue);
+  });
 }
