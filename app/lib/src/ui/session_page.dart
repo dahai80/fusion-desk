@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../input/ime_bridge.dart';
@@ -658,7 +658,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
           height: 36,
           child: Material(
             color: latched
-                ? FusionColors.success(brightness).withValues(alpha: 0.28)
+                ? FusionColors.success(brightness).withOpacity( 0.28)
                 : FusionColors.glassFill(brightness),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             child: InkWell(

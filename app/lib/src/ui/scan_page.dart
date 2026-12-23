@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../session/import_payload.dart';
@@ -187,7 +187,7 @@ final class _ScanPageState extends State<ScanPage> {
                                         debugPrint('scan: detect error $error');
                                     }
                                 },
-                                errorBuilder: (context, error) {
+                                errorBuilder: (context, error, child) {
                                     // Defer the state flip until after this
                                     // build completes.
                                     WidgetsBinding.instance.addPostFrameCallback(
