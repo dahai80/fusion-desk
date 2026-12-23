@@ -137,3 +137,58 @@ final class RemoteSessionInfo {
         );
     }
 }
+
+/// Encoder quality for the active stream; mirrors the vendored
+/// QualitySettings (fps 1..=120, bitrate kbps, short-side cap where 0
+/// means native, adaptive rate control, preferred codec).
+final class QualitySettings {
+    const QualitySettings({
+        this.fps = 60,
+        this.bitrateKbps = 8000,
+        this.maxShort = 1080,
+        this.adaptive = true,
+        this.codec = 'h264',
+    });
+
+    final int fps;
+    final int bitrateKbps;
+    final int maxShort;
+    final bool adaptive;
+    final String codec;
+
+    QualitySettings copyWith({int? fps, int? bitrateKbps, int? maxShort, bool? adaptive, String? codec}) {
+        return QualitySettings(
+            fps: fps ?? this.fps,
+            bitrateKbps: bitrateKbps ?? this.bitrateKbps,
+            maxShort: maxShort ?? this.maxShort,
+            adaptive: adaptive ?? this.adaptive,
+            codec: codec ?? this.codec,
+        );
+    }
+
+    Map<String, Object> toJson() {
+        return <String, Object>{
+            'fps': fps,
+            'bitrateKbps': bitrateKbps,
+            'maxShort': maxShort,
+            'adaptive': adaptive,
+            'codec': codec,
+        };
+    }
+}
+
+/// Named quality presets matching the browser client's preset table.
+final class QualityPreset {
+    const QualityPreset(this.id, this.settings);
+
+    final String id;
+    final QualitySettings settings;
+}
+
+const List<QualityPreset> qualityPresets = <QualityPreset>[
+    QualityPreset('saver', QualitySettings(fps: 24, bitrateKbps: 1200, maxShort: 720)),
+    QualityPreset('balanced', QualitySettings(fps: 30, bitrateKbps: 4000, maxShort: 1080)),
+    QualityPreset('smooth', QualitySettings(fps: 60, bitrateKbps: 8000, maxShort: 1080)),
+    QualityPreset('hd', QualitySettings(fps: 60, bitrateKbps: 16000, maxShort: 1440)),
+    QualityPreset('native', QualitySettings(fps: 60, bitrateKbps: 30000, maxShort: 0)),
+];

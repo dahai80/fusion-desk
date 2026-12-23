@@ -408,6 +408,41 @@ void main() {
             expect(states.whereType<SessionConnected>(), hasLength(1));
         });
 
+        test('quality update sends the settings command for the active session', () async {
+            await runConnect('ok');
+            links.single.commands.clear();
+
+            final sent = coordinator.updateQuality(
+                const QualitySettings(fps: 30, bitrateKbps: 4000, maxShort: 1080),
+            );
+            await settle();
+            links.single.succeed();
+            await settle();
+
+            expect(await sent, isTrue);
+            expect(links.single.commands, <Map<String, Object>>[
+                <String, Object>{
+                    'cmd': 'settings',
+                    'sid': 7,
+                    'settings': <String, Object>{
+                        'fps': 30,
+                        'bitrateKbps': 4000,
+                        'maxShort': 1080,
+                        'adaptive': true,
+                        'codec': 'h264',
+                    },
+                },
+            ]);
+        });
+
+        test('quality update without a session reports false and sends nothing', () async {
+            links.clear();
+            coordinator = build();
+            subscription = coordinator.states.listen(states.add);
+            expect(await coordinator.updateQuality(const QualitySettings()), isFalse);
+            expect(links, isEmpty);
+        });
+
         test('rapid display selections serialize so the last request reaches the host last', () async {
             await runConnect('ok');
             links.single.emit(<String, dynamic>{

@@ -58,16 +58,28 @@ SHA-256, default session and pairing codes).
 
 In a development session, tap the toolbar's keyboard button to open the
 system IME. Candidate text stays local; committed text is sent as remote
-input. The video preserves the remote aspect ratio in the space remaining
+input. While the system keyboard is open, navigation and editing keys
+(backspace, delete, escape, tab, arrows, home/end, page up/down) are
+passed through to the remote host so Gboard-style IMEs cannot swallow
+them. A key bar above the keyboard provides escape, tab, shift+tab,
+latching Ctrl/Alt/Cmd modifiers, and arrow keys; shift+tab is sent as an
+atomic chord (used for switching permission modes in a remote Claude Code
+CLI). The video preserves the remote aspect ratio in the space remaining
 above the keyboard. Pinch uses whole-gesture intent recognition so gradual
 zooms are not turned into remote scrolling. On a host with multiple displays,
 the session toolbar offers Display 1, Display 2, and so on; selecting one
 replaces the single remote view through the existing host `view` command,
-without opening another connection. These code paths are covered by
-Flutter tests. The iOS Simulator has passed the sign-in keyboard UI test;
-the SessionPage system-keyboard path still has open input-delivery and
-keyboard-rendering evidence. Physical Huawei X5 and iOS acceptance remain
-open; no production release is claimed.
+without opening another connection. A picture-quality sheet offers the same
+presets as the browser console (saver/balanced/smooth/HD/native), a
+resolution cap, and an adaptive-bitrate switch; the choice applies live to
+the current session via the link settings command and resets on reconnect.
+These code paths are covered by Flutter tests. On a physical Android
+device the first frame, dual-display switching, remote input, system-IME
+text commit, key bar, and quality presets have been verified against the
+macOS host; the iOS Simulator builds and reaches the sign-in UI. The
+signed Android release pipeline is in place, physical scenario matrices,
+iOS device evidence, and the 72-hour soak remain open; no production
+release is claimed.
 
 ## Installation
 

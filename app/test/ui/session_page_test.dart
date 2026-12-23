@@ -232,6 +232,103 @@ void main() {
     ]);
   });
 
+  testWidgets('IME backspace and arrows reach the remote while the keyboard is open', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.backspace);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.backspace);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+    expect(sent.where((event) => event['type'] == 'key').toList(), <Map<String, Object>>[
+      <String, Object>{'type': 'key', 'code': 'Backspace', 'down': true},
+      <String, Object>{'type': 'key', 'code': 'Backspace', 'down': false},
+      <String, Object>{'type': 'key', 'code': 'ArrowDown', 'down': true},
+      <String, Object>{'type': 'key', 'code': 'ArrowDown', 'down': false},
+    ]);
+  });
+
+  testWidgets('key bar above the system keyboard sends escape and arrows', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    expect(find.byKey(const Key('session.keybar')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('session.keybar.escape')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('session.keybar.arrowUp')));
+    await tester.pump();
+    expect(sent.where((event) => event['type'] == 'key').toList(), <Map<String, Object>>[
+      <String, Object>{'type': 'key', 'code': 'Escape', 'down': true},
+      <String, Object>{'type': 'key', 'code': 'Escape', 'down': false},
+      <String, Object>{'type': 'key', 'code': 'ArrowUp', 'down': true},
+      <String, Object>{'type': 'key', 'code': 'ArrowUp', 'down': false},
+    ]);
+  });
+
+  testWidgets('key bar modifiers latch down and release on the second tap', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('session.keybar.ctrl')));
+    await tester.pump();
+    expect(sent.where((event) => event['type'] == 'key').toList(), <Map<String, Object>>[
+      <String, Object>{'type': 'key', 'code': 'ControlLeft', 'down': true},
+    ]);
+    sent.clear();
+    await tester.tap(find.byKey(const Key('session.keybar.arrowLeft')));
+    await tester.pump();
+    expect(sent.where((event) => event['type'] == 'key').toList(), <Map<String, Object>>[
+      <String, Object>{'type': 'key', 'code': 'ArrowLeft', 'down': true},
+      <String, Object>{'type': 'key', 'code': 'ArrowLeft', 'down': false},
+    ]);
+    sent.clear();
+    await tester.tap(find.byKey(const Key('session.keybar.ctrl')));
+    await tester.pump();
+    expect(sent.where((event) => event['type'] == 'key').toList(), <Map<String, Object>>[
+      <String, Object>{'type': 'key', 'code': 'ControlLeft', 'down': false},
+    ]);
+  });
+
+  testWidgets('quality button opens presets and sends the chosen preset', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    expect(find.byKey(const Key('session.quality')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('session.quality')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('quality.preset.balanced')), findsOneWidget);
+    link.commands.clear();
+    await tester.tap(find.byKey(const Key('quality.preset.balanced')));
+    await tester.pumpAndSettle();
+    expect(link.commands.where((c) => c['cmd'] == 'settings').toList(), hasLength(1));
+    final command = link.commands.single;
+    expect(command['sid'], 7);
+    expect(command['settings'], <String, Object>{
+      'fps': 30,
+      'bitrateKbps': 4000,
+      'maxShort': 1080,
+      'adaptive': true,
+      'codec': 'h264',
+    });
+  });
+
+  testWidgets('key bar shift+tab sends shift held around tab', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('session.keybar.shiftTab')));
+    await tester.pump();
+    expect(sent.where((event) => event['type'] == 'key').toList(), <Map<String, Object>>[
+      <String, Object>{'type': 'key', 'code': 'ShiftLeft', 'down': true},
+      <String, Object>{'type': 'key', 'code': 'Tab', 'down': true},
+      <String, Object>{'type': 'key', 'code': 'Tab', 'down': false},
+      <String, Object>{'type': 'key', 'code': 'ShiftLeft', 'down': false},
+    ]);
+  });
+
   testWidgets('disconnect releases held remote input', (tester) async {
     coordinator = await buildConnectedCoordinator(tester, link);
     await pumpPage(tester);

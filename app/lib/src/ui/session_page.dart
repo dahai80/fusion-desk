@@ -65,6 +65,8 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   bool _keyboardVisible = false;
   bool _systemImeHidden = false;
   double _lastKeyboardInset = 0;
+  final Set<LogicalKeyboardKey> _latchedModifiers = <LogicalKeyboardKey>{};
+  QualitySettings _quality = const QualitySettings();
 
   @override
   void initState() {
@@ -112,6 +114,120 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     });
   }
 
+  Future<void> _applyQuality(QualitySettings settings) async {
+    final sent = await widget.coordinator.updateQuality(settings);
+    if (sent && mounted) {
+      setState(() => _quality = settings);
+      debugPrint(
+        'session: quality applied fps=${settings.fps} kbps=${settings.bitrateKbps} '
+        'maxShort=${settings.maxShort} adaptive=${settings.adaptive}',
+      );
+    }
+  }
+
+  void _showQualitySheet() {
+    debugPrint('session: opening quality sheet');
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: StatefulBuilder(
+            builder: (sheetContext, setSheetState) {
+              Widget choiceRow(
+                List<(String?, int)> choices,
+                int current,
+                void Function(int) onPick,
+              ) {
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final (id, value) in choices)
+                      ChoiceChip(
+                        key: Key('quality.res.${id ?? 'native'}'),
+                        label: Text(id ?? 'Native'),
+                        selected: current == value,
+                        onSelected: (_) {
+                          setSheetState(() {});
+                          unawaited(_applyQuality(_quality.copyWith(maxShort: value)));
+                          Navigator.of(sheetContext).pop();
+                        },
+                      ),
+                  ],
+                );
+              }
+
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Picture quality', style: Theme.of(sheetContext).textTheme.titleMedium),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final preset in qualityPresets)
+                          ChoiceChip(
+                            key: Key('quality.preset.${preset.id}'),
+                            label: Text(
+                              switch (preset.id) {
+                                'saver' => 'Saver',
+                                'balanced' => 'Balanced',
+                                'smooth' => 'Smooth',
+                                'hd' => 'HD',
+                                _ => 'Native',
+                              },
+                            ),
+                            selected:
+                                _quality.fps == preset.settings.fps &&
+                                _quality.bitrateKbps == preset.settings.bitrateKbps &&
+                                _quality.maxShort == preset.settings.maxShort,
+                            onSelected: (_) {
+                              unawaited(_applyQuality(preset.settings));
+                              Navigator.of(sheetContext).pop();
+                            },
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Text('Resolution cap', style: Theme.of(sheetContext).textTheme.titleSmall),
+                    const SizedBox(height: 8),
+                    choiceRow(
+                      <(String?, int)>[
+                        ('720p', 720),
+                        ('1080p', 1080),
+                        ('1440p', 1440),
+                        ('4K', 2160),
+                        (null, 0),
+                      ],
+                      _quality.maxShort,
+                      (_) {},
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      key: const Key('quality.adaptive'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Adaptive bitrate'),
+                      value: _quality.adaptive,
+                      onChanged: (value) {
+                        unawaited(_applyQuality(_quality.copyWith(adaptive: value)));
+                        Navigator.of(sheetContext).pop();
+                      },
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
   void _toggleKeyboard() {
     if (_keyboardVisible) {
       _hideKeyboard();
@@ -130,6 +246,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   void _hideKeyboard() {
     _chromeTimer?.cancel();
     _imeClient.close();
+    _latchedModifiers.clear();
     setState(() {
       _keyboardVisible = false;
       _chromeVisible = false;
@@ -143,6 +260,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     }
     _imeClient.close();
     _chromeTimer?.cancel();
+    _latchedModifiers.clear();
     _send(widget.input.releaseAll());
     setState(() {
       _keyboardVisible = false;
@@ -151,12 +269,73 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     _armChromeTimer();
   }
 
+  // Sticky modifier: first tap sends the key down and keeps it held, second
+  // tap releases it. Keyboard close clears the set together with releaseAll.
+  void _toggleLatchedModifier(LogicalKeyboardKey key) {
+    if (_latchedModifiers.remove(key)) {
+      debugPrint('session: key bar released modifier ${key.keyLabel}');
+      _send(widget.input.keyUp(key));
+      return;
+    }
+    _latchedModifiers.add(key);
+    debugPrint('session: key bar latched modifier ${key.keyLabel}');
+    _send(widget.input.keyDown(key));
+  }
+
+  void _tapKey(LogicalKeyboardKey key) {
+    debugPrint('session: key bar tap ${key.keyLabel}');
+    _send(widget.input.keyDown(key));
+    _send(widget.input.keyUp(key));
+  }
+
+  // Shift+Tab as one atomic chord: Claude Code's CLI cycles permission
+  // modes with it, and a latched-shift + tab sequence is two taps to get
+  // wrong. Shift is held only for the duration of the chord.
+  void _tapShiftTab() {
+    debugPrint('session: key bar chord Shift+Tab');
+    _send(widget.input.keyDown(LogicalKeyboardKey.shiftLeft));
+    _send(widget.input.keyDown(LogicalKeyboardKey.tab));
+    _send(widget.input.keyUp(LogicalKeyboardKey.tab));
+    _send(widget.input.keyUp(LogicalKeyboardKey.shiftLeft));
+  }
+
   void _handleKeyEvent(KeyEvent event) {
     if (event is KeyDownEvent || event is KeyRepeatEvent) {
       _send(widget.input.keyDown(event.logicalKey, repeat: event is KeyRepeatEvent));
     } else if (event is KeyUpEvent) {
       _send(widget.input.keyUp(event.logicalKey));
     }
+  }
+
+  // While the system IME is open the platform key pipeline still forwards
+  // raw key events for keys the IME did not turn into text deltas (Baidu
+  // and similar keyboards send Backspace this way). Forwarding the
+  // non-text subset keeps delete and navigation working; text-producing
+  // keys stay ignored so they cannot double-fire with IME deltas.
+  // LogicalKeyboardKey overrides == without primitive equality, so the
+  // passthrough set cannot be const (same constraint as KeyMapper).
+  static final Set<LogicalKeyboardKey> _imePassthroughKeys = <LogicalKeyboardKey>{
+    LogicalKeyboardKey.backspace,
+    LogicalKeyboardKey.delete,
+    LogicalKeyboardKey.escape,
+    LogicalKeyboardKey.tab,
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.home,
+    LogicalKeyboardKey.end,
+    LogicalKeyboardKey.pageUp,
+    LogicalKeyboardKey.pageDown,
+  };
+
+  bool _handleImePassthroughKeyEvent(KeyEvent event) {
+    if (!_imePassthroughKeys.contains(event.logicalKey)) {
+      return false;
+    }
+    debugPrint('session: IME passthrough key ${event.logicalKey.keyLabel}');
+    _handleKeyEvent(event);
+    return true;
   }
 
   Future<void> _copyRemote() async {
@@ -188,7 +367,9 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
         autofocus: true,
         onKeyEvent: (node, event) {
           if (_keyboardVisible) {
-            return KeyEventResult.ignored;
+            return _handleImePassthroughKeyEvent(event)
+                ? KeyEventResult.handled
+                : KeyEventResult.ignored;
           }
           _handleKeyEvent(event);
           return KeyEventResult.handled;
@@ -200,6 +381,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                     _toolbar(stats, decoderFailed),
                     _chrome(),
                     Expanded(child: _videoArea()),
+                    _keyBar(),
                   ],
                 )
               : Stack(
@@ -312,6 +494,12 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
           children: [
             const SizedBox(width: 8),
             _displaySelector(),
+            _compactAction(
+              const Key('session.quality'),
+              widget.strings.sessionQuality,
+              _showQualitySheet,
+              Icons.tune,
+            ),
             _compactAction(
               const Key('session.keyboard'),
               widget.strings.sessionKeyboard,
@@ -448,6 +636,131 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
             onTap: onPressed,
             borderRadius: BorderRadius.circular(8),
             child: Icon(icon, size: 20),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _keyBar() {
+    final brightness = Theme.of(context).brightness;
+    Widget keyCap(
+      Key key,
+      String label,
+      VoidCallback onPressed, {
+      bool latched = false,
+    }) {
+      return Padding(
+        key: key,
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: SizedBox(
+          width: 44,
+          height: 36,
+          child: Material(
+            color: latched
+                ? FusionColors.success(brightness).withValues(alpha: 0.28)
+                : FusionColors.glassFill(brightness),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            child: InkWell(
+              onTap: onPressed,
+              borderRadius: BorderRadius.circular(8),
+              child: Center(
+                child: Text(
+                  label,
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget iconCap(Key key, IconData icon, VoidCallback onPressed) {
+      return Padding(
+        key: key,
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: SizedBox(
+          width: 36,
+          height: 36,
+          child: Material(
+            color: FusionColors.glassFill(brightness),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            child: InkWell(
+              onTap: onPressed,
+              borderRadius: BorderRadius.circular(8),
+              child: Icon(icon, size: 18),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return SafeArea(
+      top: false,
+      child: Container(
+        key: const Key('session.keybar'),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              keyCap(
+                const Key('session.keybar.escape'),
+                'Esc',
+                () => _tapKey(LogicalKeyboardKey.escape),
+              ),
+              keyCap(
+                const Key('session.keybar.tab'),
+                'Tab',
+                () => _tapKey(LogicalKeyboardKey.tab),
+              ),
+              keyCap(
+                const Key('session.keybar.shiftTab'),
+                '⇧Tab',
+                _tapShiftTab,
+              ),
+              keyCap(
+                const Key('session.keybar.ctrl'),
+                'Ctrl',
+                () => _toggleLatchedModifier(LogicalKeyboardKey.controlLeft),
+                latched: _latchedModifiers.contains(LogicalKeyboardKey.controlLeft),
+              ),
+              keyCap(
+                const Key('session.keybar.alt'),
+                'Alt',
+                () => _toggleLatchedModifier(LogicalKeyboardKey.altLeft),
+                latched: _latchedModifiers.contains(LogicalKeyboardKey.altLeft),
+              ),
+              keyCap(
+                const Key('session.keybar.cmd'),
+                'Cmd',
+                () => _toggleLatchedModifier(LogicalKeyboardKey.metaLeft),
+                latched: _latchedModifiers.contains(LogicalKeyboardKey.metaLeft),
+              ),
+              const SizedBox(width: 12),
+              iconCap(
+                const Key('session.keybar.arrowLeft'),
+                Icons.arrow_left,
+                () => _tapKey(LogicalKeyboardKey.arrowLeft),
+              ),
+              iconCap(
+                const Key('session.keybar.arrowUp'),
+                Icons.arrow_drop_up,
+                () => _tapKey(LogicalKeyboardKey.arrowUp),
+              ),
+              iconCap(
+                const Key('session.keybar.arrowDown'),
+                Icons.arrow_drop_down,
+                () => _tapKey(LogicalKeyboardKey.arrowDown),
+              ),
+              iconCap(
+                const Key('session.keybar.arrowRight'),
+                Icons.arrow_right,
+                () => _tapKey(LogicalKeyboardKey.arrowRight),
+              ),
+            ],
           ),
         ),
       ),

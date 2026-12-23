@@ -252,6 +252,32 @@ final class SessionCoordinator {
         return task;
     }
 
+    /// Live quality update for the active session; reports false when no
+    /// session is up so the caller can keep its local draft state.
+    Future<bool> updateQuality(QualitySettings settings) async {
+        final sid = _sessionId;
+        final link = _link;
+        if (sid == 0 || link == null || !link.open) {
+            _diag('quality update dropped: no active session');
+            return false;
+        }
+        _diag(
+            'updating quality fps=${settings.fps} kbps=${settings.bitrateKbps} '
+            'maxShort=${settings.maxShort} adaptive=${settings.adaptive} codec=${settings.codec}',
+        );
+        try {
+            await link.sendCommand(<String, Object>{
+                'cmd': 'settings',
+                'sid': sid,
+                'settings': settings.toJson(),
+            });
+            return true;
+        } on Object catch (error) {
+            _diag('quality update failed: $error');
+            return false;
+        }
+    }
+
     Future<bool> _selectDisplayQueued(int index, {required InputController input}) async {
         final sid = _sessionId;
         final link = _link;
