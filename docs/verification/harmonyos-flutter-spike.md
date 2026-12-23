@@ -142,18 +142,58 @@ fallback as the HarmonyOS answer.
   the recipe. Build side is proven (see Phase A record); device side
   (signing, install, launch, render/input/TLS behavior) still needs the
   physical device.
-- Phase B (framework fork, days): fork stock Flutter 3.22.1, port the
-  12 ohos Dart tool files from `flutter_tools/lib/src/ohos` plus the
-  ohos app templates, and adapt them to the 3.22 tool internals. The
-  shared source already passes 348/348 on stock 3.22.1 (gate 1 above),
-  so apps compile against it immediately.
-- Phase C (engine port, weeks-months, gated on Phase A device data):
-  the SIG ohos engine shell is ~35k lines of C++/ArkTS (83 C++ files
-  /14.7k lines + 200 ArkTS files /20.7k lines, measured on the SIG dev
-  branch); it must be adapted from the 3.7 engine generation to the
-  3.22 engine (Skia moved 2022-12 to 2024-05 across that gap). This
-  phase is a separate owner decision taken with Phase A device data in
-  hand.
+- Phase B (framework fork, days): fork stock Flutter 3.22.1, merge the
+  SIG 3.7 ohos delta onto it, and adapt it to the 3.22 tool internals.
+  Completed 2026-12-23 — see "Phase B record" below.
+- Phase C (engine port): no port is needed. The SIG already publishes
+  prebuilt 3.22-generation engine artifacts (`engine.ohos.version`
+  `ebd1283e...` on their OBS bucket: `ohos-arm64` device libraries plus
+  macOS/Linux/Windows host tool zips), and our fork consumed them
+  directly. Engine work reduces to device-side validation of those
+  prebuilt artifacts and, only if they prove insufficient, an owner
+  decision to build the engine from the SIG's `oh-3.22.0` source.
+
+## Phase B record (2026-12-23)
+
+Fork location: `.tooling/flutter-ohos-322/` (gitignored, independent
+git repo, checkpoint `fceb642` "fix: complete ohos support to green
+build hap --debug"; base: stock 3.22.1 `a14f74f`, SIG 3.7 delta merged
+at `1ea1f00`, conflicts resolved `cdcecfa`, fixes `fceb642`).
+
+- Tools: full SIG 3.7 ohos delta merged onto flutter_tools 3.22.1
+  (`ohos/` command/device/doctor/sdk/hvigor files, ohos cache
+  manifests, build_info/TargetPlatform enum, create templates,
+  device/daemon/platform_plugins/flutter_plugins, HDC log rewriting on
+  `vmServiceUri`, json5 dep). API drift resolved against stock 3.22.1
+  (`mode.cliName`, `BuildMode.fromCliName`, `getSizeAsPlatformMB`,
+  `ProtocolDiscovery.vmService`, `ValidationType.success`,
+  `localEngineInfo`, `HostArtifact.engineDartBinary`). Analyze: 0
+  errors / 0 warnings.
+- Framework: 38 `TargetPlatform.ohos` exhaustive-switch cases ported
+  into widgets/material/cupertino/services (SIG 3.7 semantics as
+  reference, mobile/Android grouping fallback for switches newer than
+  SIG 3.7).
+- Cache: ohos device artifacts (`ohos-arm64` + profile/release) from
+  the SIG OBS bucket; host tools from the stock 3.22.1 bucket; the
+  nonexistent `ohos-x64` upstream entries removed. Host `flutter_tester`
+  is missing from the SIG ohos `darwin-x64/artifacts.zip`, and the SIG
+  extractor uses `rsync --delete`, so `FlutterSdkOhos.updateInner` now
+  re-fetches the stock tester after every ohos extraction (`flutter
+  test` depends on it). Upstream SIG issue to file: flutter_tester
+  missing from their bucket's darwin-x64 zip.
+- Verified end-to-end: `flutter --version` (3.22.2-0.0.pre.3, Dart
+  3.4.0), `flutter doctor` shows `[✓] HarmonyOS toolchain`,
+  `flutter create --platforms ohos` scaffolds, `flutter build hap
+  --debug` produces `entry-default-unsigned.hap` (126.1 MB debug) for
+  the e2e scaffold app at `/tmp/fd-ohos-e2e/ohos_e2e`, and `flutter
+  test` runs the fusion-desk app suite: 348/348 pass with the app
+  sources analyzed clean (6 pre-existing lint infos only).
+- Known mismatch to decide: the app pins `sdk: "3.14.3"`
+  (`.tooling/flutter` shim era) while the ohos fork is Dart 3.4.0. The
+  app sources resolve, analyze, and pass 348/348 on Dart 3.4 in a
+  scratch copy with the constraint relaxed to `>=3.4.0 <4.0.0`; the
+  real app pubspec change is left as the owner's call since it also
+  affects the iOS/Android dev flow.
 
 Unchanged from the original spike: a Dart 2.19 port of the shared
 controller source is rejected — it would rewrite the record/

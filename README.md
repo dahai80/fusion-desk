@@ -31,11 +31,15 @@ The same console on a phone (Android Chrome layout):
 ## Native mobile apps (under development)
 
 A shared Flutter controller with native hardware video decoding is being
-built for Android and iOS; HarmonyOS is blocked at a feasibility gate. The
-browser console remains the production controller. Native apps are
-unavailable for production use — physical-device acceptance, signed
-releases, and the 72-hour soak are still open. See
-`docs/mobile-controller.md` and `docs/verification/native-release-gate.md`.
+built for Android and iOS. For HarmonyOS, a self-maintained Flutter fork
+(stock 3.22.1 + OpenHarmony SIG delta) now builds debug HAPs and runs the
+shared controller test suite (348/348); device-side signing and physical
+validation are still open. The browser console remains the production
+controller. Native apps are unavailable for production use —
+physical-device acceptance, signed releases, and the 72-hour soak are
+still open. See `docs/mobile-controller.md`,
+`docs/verification/native-release-gate.md`, and
+`docs/verification/harmonyos-flutter-spike.md`.
 
 ### First-install import (QR)
 
