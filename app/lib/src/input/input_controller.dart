@@ -127,6 +127,7 @@ final class InputController extends ChangeNotifier {
 
     VideoRect get videoRect => _mapper.videoRect;
     bool get selecting => _selecting;
+    bool get zoomed => _zoom > 1;
     Duration get longPressDelay => Duration(milliseconds: _gestures.longPressMs);
     bool armLongPress(int pointer) => _gestures.armLongPress(pointer);
 

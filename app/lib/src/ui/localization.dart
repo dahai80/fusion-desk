@@ -127,6 +127,8 @@ final class UiStrings {
 
     String get sessionLandscape => _pick('Rotate', '旋转');
     String get sessionFullscreen => _pick('Fullscreen', '全屏');
+    String get consoleRoundTrip => _pick('Console RTT', '控制台往返');
+    String get videoTarget => _pick('Video target', '目标画质');
     String get diagnosticsLog => _pick('Log', '日志');
 
     String reconnecting(Object attempt, Object seconds) => _pick(

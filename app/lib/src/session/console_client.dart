@@ -55,7 +55,13 @@ final class ConsoleClient {
     }) async {
         final transport = _requireOpen();
         final call = _pending.add(timeout: timeout);
-        transport.sendText(jsonEncode(<String, Object>{'id': call.id, ...command}));
+        try {
+            transport.sendText(jsonEncode(<String, Object>{'id': call.id, ...command}));
+        } on Object catch (error) {
+            // A synchronous encoding/enqueue error must not leave a second,
+            // unobserved error when the pending request later times out.
+            _pending.completeError(call.id, error);
+        }
         return call.result;
     }
 

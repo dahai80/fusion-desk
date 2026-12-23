@@ -10,6 +10,10 @@ final class VideoTexture: NSObject, FlutterTexture {
 
     private let registry: FlutterTextureRegistry
     private(set) var textureId: Int64
+    // VideoToolbox writes on its callback thread, Flutter reads on the
+    // raster thread, and registry notifications must run on the main queue.
+    private let lock = NSLock()
+    private var notifyPending = false
     private var pixelBuffer: CVPixelBuffer?
     private var released = false
 
@@ -27,23 +31,40 @@ final class VideoTexture: NSObject, FlutterTexture {
     }
 
     func publish(_ buffer: CVPixelBuffer) {
-        dispatchPrecondition(condition: .onQueue(DispatchQueue.main))
-        guard !released else { return }
+        lock.lock()
+        guard !released else {
+            lock.unlock()
+            return
+        }
         pixelBuffer = buffer
-        registry.textureFrameAvailable(textureId)
+        let shouldNotify = !notifyPending
+        notifyPending = true
+        lock.unlock()
+
+        guard shouldNotify else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            self.notifyPending = false
+            let active = !self.released
+            self.lock.unlock()
+            if active { self.registry.textureFrameAvailable(self.textureId) }
+        }
     }
 
-    /// Called by the engine on the raster thread when it wants a frame.
-    /// After release this returns nil: dead textures never emit frames.
     func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
-        guard !released, let pixelBuffer = pixelBuffer else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        guard !released, let pixelBuffer else { return nil }
         return Unmanaged.passRetained(pixelBuffer)
     }
 
     func release() {
         dispatchPrecondition(condition: .onQueue(DispatchQueue.main))
+        lock.lock()
         released = true
         pixelBuffer = nil
+        lock.unlock()
         registry.unregisterTexture(textureId)
         let id = textureId
         Self.logger.info("texture released id=\(id)")

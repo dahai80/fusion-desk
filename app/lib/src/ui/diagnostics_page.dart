@@ -33,6 +33,7 @@ final class _DiagnosticsPageState extends State<DiagnosticsPage> {
   @override
   void initState() {
     super.initState();
+    _messages.addAll(widget.coordinator.linkHistory);
     _subscription = widget.coordinator.diagnostics.listen((message) {
       if (!mounted) {
         return;
@@ -56,6 +57,7 @@ final class _DiagnosticsPageState extends State<DiagnosticsPage> {
   Widget build(BuildContext context) {
     final strings = widget.strings;
     final stats = widget.readStatistics();
+    final target = widget.coordinator.streamQuality;
     final status = switch (stats.status) {
       DecoderStatus.idle => 'idle',
       DecoderStatus.hardware => 'hardware',
@@ -91,6 +93,21 @@ final class _DiagnosticsPageState extends State<DiagnosticsPage> {
                     value: safety,
                   ),
                 StatRow(label: strings.statusLabel, value: status),
+                if (widget.coordinator.monitoringLink) ...[
+                  StatRow(
+                    label: strings.consoleRoundTrip,
+                    value: switch (widget.coordinator.roundTripMs) {
+                      final int ms => '$ms ms',
+                      null => '—',
+                    },
+                  ),
+                  StatRow(
+                    label: strings.videoTarget,
+                    value:
+                        '${target.maxShort == 0 ? 'Native' : '${target.maxShort}p'} · '
+                        '${target.fps} fps · ${target.bitrateKbps} kbps',
+                  ),
+                ],
                 StatRow(label: strings.framesLabel, value: '${stats.decoded}'),
                 StatRow(label: strings.failuresLabel, value: '${stats.decodeFailures}'),
                 StatRow(label: strings.keyframeRequestsLabel, value: '${stats.keyframeRequests}'),
@@ -107,7 +124,7 @@ final class _DiagnosticsPageState extends State<DiagnosticsPage> {
                     child: Text(strings.statusLabel, style: Theme.of(context).textTheme.bodySmall),
                   )
                 else
-                  for (final message in _messages)
+                  for (final message in _messages.reversed)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                       child: Text(message, style: Theme.of(context).textTheme.bodySmall),

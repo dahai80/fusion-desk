@@ -157,6 +157,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         },
         identity: _identity,
         initialQuality: Platform.isIOS ? balancedQuality : const QualitySettings(),
+        monitorLink: Platform.isIOS,
         timerFactory: widget.timerFactory ?? wallTimer,
         policy: widget.reconnectPolicy,
     );
@@ -182,11 +183,15 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     StreamSubscription<RemoteDisplays?>? _displaysSub;
     // Bound work before platform-channel submission, where a slow decoder
     // used to leave an unbounded Future chain retaining every video packet.
-    final _pendingFrames = Queue<VideoMediaPacket>();
+    // Encoded delta frames depend on their predecessors. Absorb short TCP
+    // bursts here, and collapse *decoded* pixels in the iOS texture instead.
+    final _pendingFrames = Queue<({VideoMediaPacket packet, int enqueuedMs})>();
+    final _mediaClock = Stopwatch()..start();
     bool _decoding = false;
     bool _awaitingKeyframe = false;
     int _pendingBytes = 0;
-    static const _maxPendingFrames = 3;
+    static const _maxPendingFrames = 12;
+    static const _maxQueueAgeMs = 180;
     static const _maxPendingBytes = 4 * 1024 * 1024;
     int _mediaEpoch = 0;
     int? _sessionGeneration;
@@ -342,11 +347,12 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             // Safety releases must pass: dropping a releaseAll would leave
             // keys pressed on the remote host across a display switch.
             if (!events.any((event) => event is ReleaseAllInput)) {
+                _coordinator.droppedDuringSwitch(events, zoomed: _input.zoomed);
                 debugPrint('input: remote events dropped while display confirmation is pending');
                 return;
             }
         }
-        await _coordinator.sendInput(events);
+        await _coordinator.sendInput(events, zoomed: _input.zoomed);
     }
 
     void _onMedia(Uint8List bytes) {
@@ -368,8 +374,12 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         if (_mediaPackets == 1 || _mediaPackets % 300 == 0) {
             debugPrint('video: media packets=$_mediaPackets generation=${_coordinator.generation}');
         }
-        if (_pendingFrames.length >= _maxPendingFrames ||
-            _pendingBytes + header.payload.length > _maxPendingBytes && _pendingFrames.isNotEmpty) {
+        final nowMs = _mediaClock.elapsedMilliseconds;
+        if (_pendingFrames.isNotEmpty &&
+            (_pendingFrames.length >= _maxPendingFrames ||
+             nowMs - _pendingFrames.first.enqueuedMs > _maxQueueAgeMs ||
+             _pendingBytes + header.payload.length > _maxPendingBytes)) {
+            _coordinator.decoderBacklog();
             _clearPendingFrames();
             _awaitingKeyframe = true;
         }
@@ -385,7 +395,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
                 return;
             }
         }
-        _pendingFrames.addLast(packet);
+        _pendingFrames.addLast((packet: packet, enqueuedMs: nowMs));
         _pendingBytes += header.payload.length;
         if (!_decoding) unawaited(_drainMedia());
     }
@@ -405,7 +415,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         _decoding = true;
         try {
             while (mounted && _pendingFrames.isNotEmpty) {
-                final packet = _pendingFrames.removeFirst();
+                final packet = _pendingFrames.removeFirst().packet;
                 _pendingBytes -= packet.header!.payload.length;
                 await _submitMedia(packet, _mediaEpoch);
             }

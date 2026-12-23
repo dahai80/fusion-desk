@@ -245,12 +245,9 @@ final class H264Decoder {
 
     private func emit(_ imageBuffer: CVImageBuffer?) {
         guard let imageBuffer = imageBuffer else { return }
-        let handler = onFrame
-        if let handler = handler {
-            DispatchQueue.global(qos: .userInteractive).async {
-                handler(imageBuffer)
-            }
-        }
+        // The texture owns the latest buffer under a lock. A concurrent
+        // dispatch per frame can reorder callbacks and retain stale pixels.
+        onFrame?(imageBuffer)
     }
 
     enum DecoderError: Error {

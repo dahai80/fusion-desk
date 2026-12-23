@@ -163,6 +163,38 @@ void main() {
         expect(link.commands.where((c) => c['cmd'] == 'connect'), hasLength(1));
     });
 
+    testWidgets('short compressed bursts preserve every reference without requesting an IDR', (tester) async {
+        final link = await connect(tester);
+        const channel = MethodChannel('fusion.desk/video');
+        final gate = Completer<void>();
+        final decoded = <int>[];
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'createTexture') return 17;
+            if (call.method == 'start') return {'hardware': true};
+            if (call.method != 'decode') return null;
+            decoded.add((call.arguments['bytes'] as Uint8List).last);
+            if (decoded.length == 1) await gate.future;
+            return true;
+        });
+        addTearDown(() {
+            if (!gate.isCompleted) gate.complete();
+            messenger.setMockMethodCallHandler(channel, null);
+        });
+        for (var seq = 1; seq <= 8; seq++) {
+            final packet = videoPacket(sequence: seq, width: 1670, keyframe: seq == 1);
+            packet.last = seq;
+            link.emitBinary(packet);
+        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(ByteData.sublistView(link.sentBinary.last).getUint32(5, Endian.little), 8);
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(decoded, [1, 2, 3, 4, 5, 6, 7, 8]);
+        expect(link.commands.where((c) => c['cmd'] == 'keyframe'), isEmpty);
+    });
+
     testWidgets('a silent session requests a fresh frame without reconnecting', (tester) async {
         final link = await connect(tester);
         await tester.pump(const Duration(seconds: 4));
