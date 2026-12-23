@@ -195,6 +195,140 @@ void main() {
         expect(link.commands.where((c) => c['cmd'] == 'keyframe'), isEmpty);
     });
 
+    const ios = TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS});
+
+    Map lastProbe(FakeLink link, {String kind = 'probeTextTarget'}) {
+        final command = link.commands.last;
+        expect(command['cmd'], 'input');
+        expect(command['sid'], 7);
+        final probe = (command['events'] as List).single as Map;
+        expect(probe['type'], kind);
+        return probe;
+    }
+
+    Future<void> reportTarget(WidgetTester tester, FakeLink link, int id, bool editable, {int ch = 0}) async {
+        link.emit({
+            'type': 'event',
+            'ch': ch,
+            'event': {'type': 'textTarget', 'id': id, 'editable': editable, 'preview': false},
+        });
+        await tester.pump();
+        await tester.pump();
+    }
+
+    Future<int> tapForTarget(WidgetTester tester, FakeLink link) async {
+        await tester.tap(find.byKey(const Key('session.videoTap')));
+        await tester.pump();
+        final probe = lastProbe(link);
+        final click = link.commands[link.commands.length - 2]['events'] as List;
+        expect(click, hasLength(3));
+        expect(click.first['type'], 'mouseMove');
+        expect(click.first['x'], probe['x']);
+        expect(click.first['y'], probe['y']);
+        expect(probe['stream'], 0);
+        return probe['id'] as int;
+    }
+
+    testWidgets('iOS keyboard follows only confirmed editable clicks, including zoomed fields', (tester) async {
+        final link = await connect(tester);
+        final hide = find.byKey(const Key('session.hideKeyboard'));
+        final left = await tester.startGesture(const Offset(150, 400));
+        final right = await tester.startGesture(const Offset(250, 400));
+        await left.moveTo(const Offset(50, 400));
+        await right.moveTo(const Offset(350, 400));
+        await left.up();
+        await right.up();
+        await tester.dragFrom(const Offset(140, 402), const Offset(60, -36));
+        await tester.pump();
+        expect(link.commands.where((c) => c.toString().contains('probeText')), isEmpty);
+        final button = await tapForTarget(tester, link);
+        await reportTarget(tester, link, button, false);
+        expect(hide, findsNothing);
+        final field = await tapForTarget(tester, link);
+        expect(hide, findsNothing);
+        await reportTarget(tester, link, field, true, ch: 1);
+        expect(hide, findsNothing);
+        await reportTarget(tester, link, field, true);
+        expect(hide, findsOneWidget);
+        expect(tester.testTextInput.isVisible, isTrue);
+        final another = await tapForTarget(tester, link);
+        await reportTarget(tester, link, another, true);
+        expect(hide, findsOneWidget);
+        final desktop = await tapForTarget(tester, link);
+        await reportTarget(tester, link, desktop, false);
+        expect(hide, findsNothing);
+        expect(tester.testTextInput.isVisible, isFalse);
+        expect(link.commands.last['events'], [{'type': 'releaseAll'}]);
+    }, variant: ios);
+
+    testWidgets('iOS keyboard ignores stale, missing and manually dismissed field replies', (tester) async {
+        final link = await connect(tester);
+        final hide = find.byKey(const Key('session.hideKeyboard'));
+        final first = await tapForTarget(tester, link);
+        final second = await tapForTarget(tester, link);
+        await reportTarget(tester, link, first, true);
+        expect(hide, findsNothing);
+        await reportTarget(tester, link, second, false);
+        final stale = await tapForTarget(tester, link);
+        await tester.pump(const Duration(seconds: 2));
+        await reportTarget(tester, link, stale, true);
+        expect(hide, findsNothing);
+        final field = await tapForTarget(tester, link);
+        await reportTarget(tester, link, field, true);
+        final next = await tapForTarget(tester, link);
+        await tester.tap(hide);
+        await tester.pump();
+        await reportTarget(tester, link, next, true);
+        expect(hide, findsNothing);
+        await tester.longPress(find.byKey(const Key('session.videoTap')));
+        await tester.pump();
+        expect(link.commands.last.toString(), isNot(contains('probeText')));
+    }, variant: ios);
+
+    testWidgets('iOS keyboard dismisses after verified remote focus loss and keeps manual override', (tester) async {
+        final link = await connect(tester);
+        final hide = find.byKey(const Key('session.hideKeyboard'));
+        final field = await tapForTarget(tester, link);
+        await reportTarget(tester, link, field, true);
+        Future<void> focusAfter(int ms, bool editable) async {
+            await tester.pump(Duration(milliseconds: ms));
+            final check = lastProbe(link, kind: 'probeTextFocus');
+            await reportTarget(tester, link, check['id'] as int, editable);
+        }
+        await focusAfter(1200, false);
+        expect(hide, findsOneWidget);
+        await focusAfter(350, true);
+        expect(hide, findsOneWidget);
+        await focusAfter(1200, false);
+        await focusAfter(350, false);
+        expect(hide, findsNothing);
+        await tester.tap(find.byKey(const Key('session.keyboard')));
+        await tester.pump();
+        final count = link.commands.length;
+        await tester.pump(const Duration(seconds: 3));
+        expect(hide, findsOneWidget);
+        expect(link.commands.skip(count).where((c) => c['cmd'] == 'input'), isEmpty);
+        await tester.tap(hide);
+        await tester.pump();
+    }, variant: ios);
+
+    testWidgets('iOS keyboard stays dismissed after Escape and a background transition', (tester) async {
+        final link = await connect(tester);
+        final hide = find.byKey(const Key('session.hideKeyboard'));
+        final field = await tapForTarget(tester, link);
+        await reportTarget(tester, link, field, true);
+        await tester.tap(find.byKey(const Key('session.keybar.escape')));
+        await tester.pump();
+        expect(hide, findsNothing);
+        final pending = await tapForTarget(tester, link);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        await tester.pump();
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pump();
+        await reportTarget(tester, link, pending, true);
+        expect(hide, findsNothing);
+    }, variant: ios);
+
     testWidgets('iOS drains a full 32-frame wire burst in bounded FIFO groups', (tester) async {
         final link = await connect(tester);
         const channel = MethodChannel('fusion.desk/video');

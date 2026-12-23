@@ -622,6 +622,11 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
                     textureId: _textureId,
                     readStatistics: () => _video.statistics,
                     onInputEvents: _sendInput,
+                    onProbeTextTarget: defaultTargetPlatform == TargetPlatform.iOS
+                        ? (point) => _pendingDisplay == null
+                            ? _coordinator.probeTextTarget(point)
+                            : Future<bool?>.value()
+                        : null,
                     onSelectDisplay: (index) {
                         unawaited(_selectDisplay(index));
                     },

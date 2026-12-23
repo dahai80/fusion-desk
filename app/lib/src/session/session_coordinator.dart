@@ -160,6 +160,7 @@ final class SessionCoordinator {
     }
 
     void _resetVideoTransport() {
+        _finishTextProbe(null);
         _monitor?.stop();
         _manualRevision++;
         _acks.reset();
@@ -428,6 +429,7 @@ final class SessionCoordinator {
         if (displays.current == index && displays.shown.length == 1 && displays.shown.single == index) {
             return false;
         }
+        _finishTextProbe(null);
         final events = input.releaseAll();
         _diag('selecting remote display $index on stream 0');
         try {
@@ -491,7 +493,52 @@ final class SessionCoordinator {
         }
     }
 
+    int _textId = 0;
+    Completer<bool?>? _textReply;
+    Timer? _textTimeout;
+
+    void _finishTextProbe(bool? editable) {
+        _textTimeout?.cancel();
+        _textTimeout = null;
+        final pending = _textReply;
+        _textReply = null;
+        pending?.complete(editable);
+    }
+
+    /// A point identifies a tapped field. An absent point checks the current
+    /// focus and may only be used to dismiss an already open keyboard.
+    /// Keep the read-only probe separate so an older host cannot reject the
+    /// click itself. No input is replayed on a timeout or an unknown response.
+    Future<bool?> probeTextTarget(MouseMoveInput? point) {
+        _finishTextProbe(null);
+        final link = _link;
+        final state = _latestState;
+        if (_disposed || _paused || !_connected || link == null || !link.open ||
+            state is! SessionConnected || !state.info.hostOs.toLowerCase().startsWith('mac')) {
+            return Future.value();
+        }
+        final id = _textId = _textId == 0xffffffff ? 1 : _textId + 1;
+        final pending = _textReply = Completer<bool?>();
+        _textTimeout = Timer(const Duration(seconds: 2), () => _finishTextProbe(null));
+        try {
+            link.sendNotification(<String, Object>{
+                'cmd': 'input',
+                'sid': _sessionId,
+                'events': [
+                    if (point == null)
+                        {'type': 'probeTextFocus', 'id': id}
+                    else
+                        {'type': 'probeTextTarget', 'id': id, 'stream': 0, 'x': point.x, 'y': point.y},
+                ],
+            });
+        } on Object {
+            _finishTextProbe(null);
+        }
+        return pending.future;
+    }
+
     void onAppBackground() {
+        _finishTextProbe(null);
         _paused = true;
         _monitor?.pause();
         _videoWatchdog?.cancel();
@@ -766,6 +813,13 @@ final class SessionCoordinator {
         final type = event['type'];
         if (type == 'event') {
             final inner = event['event'];
+            if (inner is Map && inner['type'] == 'textTarget') {
+                if (_connected && !_paused && event['ch'] == connectChannel &&
+                    inner['id'] is int && inner['id'] == _textId && inner['editable'] is bool) {
+                    _finishTextProbe(inner['editable'] as bool);
+                }
+                return;
+            }
             if (inner is Map) {
                 _onSessionEvent(gen, Map<String, dynamic>.from(inner));
             }
@@ -825,6 +879,7 @@ final class SessionCoordinator {
             _diag('display metadata rejected: invalid shown entry');
             return;
         }
+        if (_currentDisplays?.current != current) _finishTextProbe(null);
         _currentDisplays = RemoteDisplays(displays: displays, current: current, shown: shown);
         _displays.add(_currentDisplays);
         _diag('remote displays updated: count=${displays.length}, current=$current, shown=$shown');

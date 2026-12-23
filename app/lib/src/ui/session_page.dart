@@ -32,6 +32,7 @@ final class SessionPage extends StatefulWidget {
     required this.onLogout,
     required this.onOpenDiagnostics,
     this.onSelectDisplay,
+    this.onProbeTextTarget,
     this.onToggleFullscreen,
     this.onToggleLandscape,
     super.key,
@@ -48,6 +49,7 @@ final class SessionPage extends StatefulWidget {
   final void Function() onLogout;
   final void Function() onOpenDiagnostics;
   final void Function(int index)? onSelectDisplay;
+  final Future<bool?> Function(MouseMoveInput? point)? onProbeTextTarget;
   final VoidCallback? onToggleFullscreen;
   final VoidCallback? onToggleLandscape;
 
@@ -65,6 +67,9 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   MouseMoveInput? _tapTarget;
   bool _chromeVisible = true;
   bool _keyboardVisible = false;
+  int _textRevision = 0;
+  bool _autoKeyboard = false;
+  Timer? _focusTimer;
   bool _systemImeHidden = false;
   double _lastKeyboardInset = 0;
   final Set<LogicalKeyboardKey> _latchedModifiers = <LogicalKeyboardKey>{};
@@ -86,6 +91,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _invalidateTextCheck();
     _chromeTimer?.cancel();
     _holdTimer?.cancel();
     _imeClient.close();
@@ -132,6 +138,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   }
 
   void _showQualitySheet() {
+    _invalidateTextCheck();
     if (widget.input.selecting) _send(widget.input.releaseAll());
     debugPrint('session: opening quality sheet');
     showModalBottomSheet<void>(
@@ -235,11 +242,74 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     );
   }
 
+  void _invalidateTextCheck() {
+    _textRevision++;
+    _focusTimer?.cancel();
+    _focusTimer = null;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      _invalidateTextCheck();
+    } else if (_autoKeyboard) {
+      _watchFocus();
+    }
+  }
+
+  // A focus report alone can refer to the old field after tapping a button.
+  // Only a hit at the actual click position can open the keyboard.
+  Future<void> _followTap(MouseMoveInput point) async {
+    final probe = widget.onProbeTextTarget;
+    if (probe == null) return;
+    final revision = _textRevision;
+    final generation = widget.coordinator.generation;
+    final editable = await probe(point);
+    if (!mounted || revision != _textRevision || generation != widget.coordinator.generation ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    if (editable == true) {
+      _autoKeyboard = true;
+      if (!_keyboardVisible) _showKeyboard();
+    } else if (editable == false) {
+      _handleKeyboardClosed();
+      return;
+    }
+    _watchFocus();
+  }
+
+  // Local Mac clicks and dialogs can move focus without a phone tap. Only
+  // watch an auto-opened keyboard, and tolerate a transient AX miss.
+  void _watchFocus({bool missed = false}) {
+    _focusTimer?.cancel();
+    final probe = widget.onProbeTextTarget;
+    if (!_autoKeyboard || !_keyboardVisible || probe == null) return;
+    final revision = _textRevision;
+    final generation = widget.coordinator.generation;
+    _focusTimer = Timer(Duration(milliseconds: missed ? 350 : 1200), () async {
+      if (!mounted || revision != _textRevision || generation != widget.coordinator.generation) return;
+      final focused = await probe(null);
+      if (!mounted || revision != _textRevision || generation != widget.coordinator.generation) return;
+      if (focused == false && missed) {
+        _handleKeyboardClosed();
+      } else {
+        _watchFocus(missed: focused == false);
+      }
+    });
+  }
+
   void _toggleKeyboard() {
+    _invalidateTextCheck();
+    _autoKeyboard = false;
     if (_keyboardVisible) {
       _hideKeyboard();
       return;
     }
+    _showKeyboard();
+  }
+
+  void _showKeyboard() {
     _chromeTimer?.cancel();
     _systemImeHidden = false;
     setState(() {
@@ -250,7 +320,9 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     _imeClient.show();
   }
 
-  void _hideKeyboard() {
+  void _hideKeyboard({bool releaseInput = true}) {
+    _invalidateTextCheck();
+    _autoKeyboard = false;
     if (!_keyboardVisible) return;
     _chromeTimer?.cancel();
     _imeClient.close();
@@ -260,13 +332,15 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
       _keyboardVisible = false;
       _chromeVisible = false;
     });
-    _send(widget.input.releaseAll());
+    if (releaseInput) _send(widget.input.releaseAll());
   }
 
   void _handleKeyboardClosed() {
     if (!mounted || !_keyboardVisible) {
       return;
     }
+    _invalidateTextCheck();
+    _autoKeyboard = false;
     _imeClient.close();
     _chromeTimer?.cancel();
     _latchedModifiers.clear();
@@ -302,6 +376,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     debugPrint('session: key bar tap ${key.keyLabel}');
     _send(widget.input.keyDown(key));
     _send(widget.input.keyUp(key));
+    if (_autoKeyboard && key == LogicalKeyboardKey.escape) _handleKeyboardClosed();
   }
 
   // Shift+Tab as one atomic chord: Claude Code's CLI cycles permission
@@ -320,6 +395,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
       _send(widget.input.keyDown(event.logicalKey, repeat: event is KeyRepeatEvent));
     } else if (event is KeyUpEvent) {
       _send(widget.input.keyUp(event.logicalKey));
+      if (_autoKeyboard && event.logicalKey == LogicalKeyboardKey.escape) _handleKeyboardClosed();
     }
   }
 
@@ -439,6 +515,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                       semanticsLabel: widget.strings.diagnostics,
                       onPressed: () {
                         if (widget.input.selecting) _send(widget.input.releaseAll());
+                        _invalidateTextCheck();
                         widget.onOpenDiagnostics();
                       },
                       child: const Icon(Icons.insights),
@@ -622,7 +699,14 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                 tooltip: widget.strings.sessionDisplays,
                 icon: const Icon(Icons.monitor, size: 20),
                 padding: EdgeInsets.zero,
-                onSelected: onSelectDisplay,
+                onSelected: (index) {
+                  if (index != displays.current) {
+                    _invalidateTextCheck();
+                    // The display switch already releases held input.
+                    if (_autoKeyboard) _hideKeyboard(releaseInput: false);
+                  }
+                  onSelectDisplay(index);
+                },
                 itemBuilder: (context) => displays.displays.map((display) {
                   return PopupMenuItem<int>(
                     key: Key('session.display.${display.index}'),
@@ -845,6 +929,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
             key: const Key('session.videoTap'),
             behavior: HitTestBehavior.opaque,
             onPointerDown: (event) {
+              _invalidateTextCheck();
               _chromeTimer?.cancel();
               _holdTimer?.cancel();
               if (widget.input.videoRect.contains(event.localPosition)) {
@@ -880,6 +965,15 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                 event.timeStamp.inMilliseconds,
               );
               _send(events);
+              if (events case [
+                final MouseMoveInput point,
+                MouseButtonInput(button: 'left', down: true),
+                MouseButtonInput(button: 'left', down: false),
+              ]) {
+                unawaited(_followTap(point));
+              } else {
+                _watchFocus();
+              }
               if (events case [final MouseMoveInput point, MouseButtonInput(down: true), ...]) {
                 setState(() => _tapTarget = point);
               }
@@ -888,6 +982,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
             onPointerCancel: (event) {
               _holdTimer?.cancel();
               _send(widget.input.pointerCancel(event.pointer));
+              _watchFocus();
               _armChromeTimer();
             },
             child: ListenableBuilder(
