@@ -131,6 +131,14 @@ final class _ConnectionPageState extends State<ConnectionPage> {
                 state is SessionHostKeyChanged) {
                 _connectedHandedOff = false;
             }
+            // A UI logout emits SessionIdle: drop the page-local session so
+            // the login form returns instead of the retained connect form.
+            if (state is SessionIdle && mounted && _session != null) {
+                setState(() {
+                    _session = null;
+                    _loginError = null;
+                });
+            }
             if (state is! SessionConnected || _connectedHandedOff) {
                 return;
             }

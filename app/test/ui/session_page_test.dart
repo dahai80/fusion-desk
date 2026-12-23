@@ -61,6 +61,7 @@ void main() {
   late InputController input;
   late ValueNotifier<int?> textureId;
   final sent = <Map<String, Object>>[];
+  int batches = 0;
   var statistics = VideoStatistics(status: DecoderStatus.hardware);
 
   Future<void> pumpPage(
@@ -82,6 +83,7 @@ void main() {
           textureId: textureId,
           readStatistics: () => statistics,
           onInputEvents: (events) {
+            batches++;
             for (final event in events) {
               sent.add(event.toJson());
             }
@@ -101,6 +103,7 @@ void main() {
     link = FakeLink();
     ime = ImeBridge();
     sent.clear();
+    batches = 0;
     statistics = VideoStatistics(status: DecoderStatus.hardware);
     textureId = ValueNotifier<int?>(3);
     input = InputController(mapper: ViewportMapper(videoWidth: 1920, videoHeight: 1080), ime: ime);
@@ -327,6 +330,16 @@ void main() {
       <String, Object>{'type': 'key', 'code': 'Tab', 'down': false},
       <String, Object>{'type': 'key', 'code': 'ShiftLeft', 'down': false},
     ]);
+  });
+
+  testWidgets('key bar shift+tab arrives as one input batch', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('session.keybar.shiftTab')));
+    await tester.pump();
+    expect(batches, 1);
   });
 
   testWidgets('disconnect releases held remote input', (tester) async {

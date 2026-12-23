@@ -100,6 +100,7 @@ final class FusionDeskController extends StatefulWidget {
         this.linkFactory,
         this.timerFactory,
         this.reconnectPolicy,
+        this.codecGate,
         super.key,
     });
 
@@ -109,6 +110,7 @@ final class FusionDeskController extends StatefulWidget {
     final SecureStore? secureStore;
     final AuthFactory? authFactory;
     final SessionLinkFactory? linkFactory;
+    final bool Function(VideoCodec codec)? codecGate;
     final SessionTimerFactory? timerFactory;
     final ReconnectPolicy? reconnectPolicy;
 
@@ -330,6 +332,24 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         }
     }
 
+    /// Codec admission for the native decoder. Overridable in tests; the
+    /// production default rejects H.265 on iOS, whose VideoPlugin decodes
+    /// H.264 only — admitting HEVC there would report readiness over a
+    /// black stream.
+    bool _acceptCodec(VideoCodec codec) {
+        final gate = widget.codecGate;
+        if (gate != null) {
+            return gate(codec);
+        }
+        if (codec == VideoCodec.h264) {
+            return true;
+        }
+        if (codec == VideoCodec.h265) {
+            return !Platform.isIOS;
+        }
+        return false;
+    }
+
     Future<void> _sendInput(List<InputEvent> events) async {
         if (_pendingDisplay != null) {
             // Safety releases must pass: dropping a releaseAll would leave
@@ -352,8 +372,8 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             return;
         }
         final epoch = _mediaEpoch;
-        if (header.codec != VideoCodec.h264 && header.codec != VideoCodec.h265) {
-            debugPrint('video: unsupported codec ${header.codec.name}');
+        if (!_acceptCodec(header.codec)) {
+            debugPrint('video: dropping ${header.codec.name} packet (unsupported codec gate)');
             return;
         }
         _video.generation = _coordinator.generation;
@@ -522,7 +542,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
                     },
                     onLogout: () {
                         _restoreSessionOrientation();
-                        unawaited(_coordinator.logout());
+                        unawaited(_uiLogout());
                         Navigator.of(pageContext).popUntil((route) => route.isFirst);
                     },
                     onOpenDiagnostics: () {
@@ -580,6 +600,22 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             setState(() => _settings = merged);
         }
         debugPrint('import: applied endpoint ${payload.endpoint.host}');
+    }
+
+    Future<void> _uiLogout() async {
+        // A UI logout must revoke the server session and delete the native
+        // token, not just drop coordinator state: the Keychain bearer must
+        // not survive logout, and the held session must not linger.
+        final previous = _session;
+        _session = null;
+        if (previous != null) {
+            try {
+                await _auth.logout(previous);
+            } catch (error) {
+                debugPrint('logout: revocation failed: $error');
+            }
+        }
+        await _coordinator.logout();
     }
 
     Future<void> _importText(String text) async {

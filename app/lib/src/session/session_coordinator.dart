@@ -202,11 +202,20 @@ final class SessionCoordinator {
         if (code != null) {
             await _identity.clearResumeToken(code);
         }
+        // The user ended the session explicitly: clearing the code stops
+        // foreground/host-online auto-resume from reviving it.
+        _code = null;
+        _pairing = null;
         _diag('session $gen disconnected by user');
         _setState(const SessionEnded());
     }
 
     /// Clears all stored identity for the current host: used on logout.
+    ///
+    /// Also closes the live gateway link: identity is gone, so a socket kept
+    /// open here would be a dangling authenticated resource, and reusing it
+    /// after an import would send new credentials over the old endpoint's
+    /// transport (the link factory re-resolves the endpoint per attempt).
     Future<void> logout() async {
         if (_disposed) {
             return;
@@ -217,11 +226,27 @@ final class SessionCoordinator {
         _connected = false;
         _clearDisplays();
         _clipboard.clear();
+        final oldEvents = _eventSub;
+        final oldClosed = _closedSub;
+        final oldMedia = _mediaSub;
+        _eventSub = null;
+        _closedSub = null;
+        _mediaSub = null;
+        final link = _link;
+        _link = null;
+        unawaited(oldEvents?.cancel());
+        unawaited(oldClosed?.cancel());
+        unawaited(oldMedia?.cancel());
+        await link?.close();
         final code = _code;
         if (code != null) {
             await _identity.forget(code);
         }
-        _diag('identity cleared on logout');
+        // Logout clears the auto-resume latch too: the host-online and
+        // foreground paths must not rebuild a session the user logged out of.
+        _code = null;
+        _pairing = null;
+        _diag('identity cleared on logout, link closed');
         _setState(const SessionIdle());
     }
 
