@@ -8,6 +8,7 @@ pub mod auth;
 pub mod config;
 mod credentials;
 mod login;
+mod mobile;
 pub mod security;
 
 #[rustfmt::skip]

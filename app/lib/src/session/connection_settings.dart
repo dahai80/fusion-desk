@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../platform/secure_store.dart';
+import 'session_models.dart';
 
 final class ConnectionSettings {
     const ConnectionSettings({
@@ -42,6 +43,34 @@ final class ConnectionSettingsStore {
     static const _passwordKey = 'auth.remembered_password.v1';
 
     final SecureStore _store;
+
+    static const _qualityKey = 'settings.ios.quality.v1';
+
+    Future<QualitySettings> loadIosQuality() async {
+        try {
+            final raw = await _store.read(_qualityKey);
+            if (raw == null) return iosInitialQuality;
+            if (jsonDecode(raw) case {
+                'fps': final int fps,
+                'bitrateKbps': final int kbps,
+                'maxShort': final int cap,
+                'adaptive': final bool adaptive,
+            }) {
+                if (fps >= 1 && fps <= 120 && kbps >= 100 && kbps <= 100000 &&
+                    (cap == 0 || cap >= 144 && cap <= 4320)) {
+                    return QualitySettings(
+                        fps: fps, bitrateKbps: kbps, maxShort: cap, adaptive: adaptive,
+                    );
+                }
+            }
+        } on Object {
+            debugPrint('settings: unavailable iOS quality preference');
+        }
+        return iosInitialQuality;
+    }
+
+    Future<void> saveIosQuality(QualitySettings value) =>
+        _store.write(_qualityKey, jsonEncode(value.toJson()));
 
     // A single protected item keeps the password and its trust scope atomic.
     // Never put the password in ConnectionSettings, import links or log keys.
@@ -113,6 +142,7 @@ final class ConnectionSettingsStore {
 
     Future<void> reset() async {
         await forgetPassword();
+        await _store.delete(_qualityKey);
         await _store.delete(endpointKey);
         await _store.delete(certKey);
         await _store.delete(codeKey);

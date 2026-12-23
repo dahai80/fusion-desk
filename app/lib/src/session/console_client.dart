@@ -28,7 +28,9 @@ final class ConsoleClient {
     Stream<TransportClosed> get closed => _closes.stream;
     bool get isClosed => _closed;
 
-    Future<void> connect(Uri endpoint, String bearerToken) async {
+    bool get hasVideoLane => _transport?.hasVideoLane ?? false;
+
+    Future<void> connect(Uri endpoint, String bearerToken, {bool splitVideo = false}) async {
         final previous = _transport;
         _transport = null;
         await _subscription?.cancel();
@@ -43,6 +45,7 @@ final class ConsoleClient {
             base.resolve('/ws'),
             bearerToken,
             connector: _connector,
+            splitVideo: splitVideo,
         );
         _transport = transport;
         _closed = false;

@@ -68,6 +68,7 @@ void main() async {
         endpoint: settings.endpoint ?? fallback,
         settingsStore: settingsStore,
         initialSettings: settings,
+        preferredQuality: Platform.isIOS ? await settingsStore.loadIosQuality() : null,
     ));
 }
 
@@ -95,6 +96,7 @@ final class FusionDeskController extends StatefulWidget {
         required this.endpoint,
         required this.settingsStore,
         this.initialSettings,
+        this.preferredQuality,
         this.secureStore,
         this.authFactory,
         this.linkFactory,
@@ -106,6 +108,7 @@ final class FusionDeskController extends StatefulWidget {
     final Uri endpoint;
     final ConnectionSettingsStore settingsStore;
     final ConnectionSettings? initialSettings;
+    final QualitySettings? preferredQuality;
     final SecureStore? secureStore;
     final AuthFactory? authFactory;
     final SessionLinkFactory? linkFactory;
@@ -152,11 +155,14 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             if (live == null) {
                 throw StateError('connect before login');
             }
-            await client.connect(_auth.endpoint, live.token);
+            await client.connect(_auth.endpoint, live.token,
+                splitVideo: Platform.isIOS && live.splitVideo);
             return ConsoleClientLink(client);
         },
         identity: _identity,
-        initialQuality: Platform.isIOS ? balancedQuality : const QualitySettings(),
+        initialQuality: widget.preferredQuality ??
+            (Platform.isIOS ? iosInitialQuality : const QualitySettings()),
+        saveQuality: Platform.isIOS ? widget.settingsStore.saveIosQuality : null,
         monitorLink: Platform.isIOS,
         timerFactory: widget.timerFactory ?? wallTimer,
         policy: widget.reconnectPolicy,
@@ -384,7 +390,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             _awaitingKeyframe = true;
         }
         if (_awaitingKeyframe || _pendingFrames.isNotEmpty) {
-            if (annexBHasKeyframe(header.payload, codec: header.codec)) {
+            if (header.isKeyframe) {
                 // The new IDR can replace the entire queued dependency chain.
                 _clearPendingFrames();
                 _awaitingKeyframe = false;
@@ -435,7 +441,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             return;
         }
         try {
-            if (_resumeKeyframeRequired && annexBHasKeyframe(header.payload, codec: header.codec)) {
+            if (_resumeKeyframeRequired && header.isKeyframe) {
                 _resumeKeyframeRequired = false;
                 _video.reset();
             }
@@ -457,6 +463,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
                 sequence: packet.sequence,
                 captureUs: header.captureTimestampMicros,
                 annexB: header.payload,
+                keyframeHint: header.isKeyframe,
                 generation: _coordinator.generation,
                 stream: packet.stream,
             );
@@ -478,7 +485,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         );
         final known = _decodedSize;
         if (known == null) {
-            if (_restartDecoder && !annexBHasKeyframe(header.payload, codec: header.codec)) {
+            if (_restartDecoder && !header.isKeyframe) {
                 return;
             }
             _decodedSize = size;
@@ -495,7 +502,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             return;
         }
         if (_restartDecoder) {
-            if (!annexBHasKeyframe(header.payload, codec: header.codec)) {
+            if (!header.isKeyframe) {
                 return;
             }
             _decodedSize = size;

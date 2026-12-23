@@ -4,9 +4,9 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fusion_desk/src/input/input_controller.dart';
 import 'package:fusion_desk/src/session/console_client.dart';
+import 'package:fusion_desk/src/session/connection_settings.dart';
 import 'package:fusion_desk/src/session/host_identity_store.dart';
 import 'package:fusion_desk/src/session/link_monitor.dart';
-import 'package:fusion_desk/src/session/link_quality.dart';
 import 'package:fusion_desk/src/session/pending_calls.dart';
 import 'package:fusion_desk/src/session/session_coordinator.dart';
 import 'package:fusion_desk/src/session/session_models.dart';
@@ -20,55 +20,28 @@ const _tap = [
 ];
 
 void main() {
-  test('slow upgrade starts small and recovery requires progress at each step', () {
-    final policy = LinkQuality()..opened(const Duration(milliseconds: 1500));
-    QualitySettings target() => policy.target(balancedQuality);
-    expect((target().maxShort, target().fps, target().bitrateKbps), (360, 8, 260));
-    void good(int count, {bool video = true}) {
-      for (var n = 0; n < count; n++) {
-        policy.sample(const Duration(milliseconds: 70), receivedVideo: video);
-      }
-    }
-
-    good(3);
-    good(1, video: false);
-    good(3);
-    expect(target().maxShort, 360);
-    good(1);
-    expect(target().maxShort, 540);
-    good(4);
-    expect(target().maxShort, 720);
-    good(4);
-    expect(target(), same(balancedQuality));
-    policy.sample(const Duration(milliseconds: 450), receivedVideo: true);
-    expect(target().maxShort, 540);
-    policy.sample(const Duration(seconds: 2), receivedVideo: true);
-    expect(target().maxShort, 360);
-  });
-
-  test('never increases custom settings and honors disabled adaptation', () {
-    final policy = LinkQuality()..stalled();
-    const low = QualitySettings(fps: 4, maxShort: 240, bitrateKbps: 160, codec: 'h265');
-    expect(policy.target(low).toJson(), low.toJson());
-    const fixed = QualitySettings(adaptive: false, maxShort: 0);
-    expect(policy.target(fixed), same(fixed));
-    expect(policy.target(const QualitySettings(maxShort: 0)).maxShort, 360);
-    policy.reset();
-    expect(policy.target(balancedQuality), same(balancedQuality));
+  test('iOS keeps chosen FPS, cap, bitrate and adaptive switch on relaunch', () async {
+    final storage = FakeStore();
+    final store = ConnectionSettingsStore(storage);
+    expect((await store.loadIosQuality()).adaptive, isFalse);
+    final explicit = iosInitialQuality.copyWith(fps: 60, maxShort: 1440, bitrateKbps: 16000);
+    await store.saveIosQuality(explicit);
+    final after = ConnectionSettingsStore(storage);
+    expect((await after.loadIosQuality()).toJson(), explicit.toJson());
+    await after.reset();
+    expect((await after.loadIosQuality()).toJson(), iosInitialQuality.toJson());
   });
 
   test('infers growing video backlog without comparing wall clocks or penalizing idle capture', () {
-    final policy = LinkQuality();
+    final policy = DeliveryTiming();
     policy.videoTiming(captureUs: 750000000, arrivalUs: 10000);
     policy.videoTiming(captureUs: 752000000, arrivalUs: 2010000);
-    expect(policy.peakDelayMs, 0);
+    expect(policy.takePeakMs(), 0);
     policy.videoTiming(captureUs: 752030000, arrivalUs: 2770000);
-    expect(policy.peakDelayMs, 730);
-    policy.sample(const Duration(milliseconds: 35), receivedVideo: true);
-    expect(policy.target(balancedQuality).maxShort, 360);
+    expect(policy.takePeakMs(), 730);
     policy.resetTiming();
     policy.videoTiming(captureUs: 12, arrivalUs: 9900000);
-    expect(policy.peakDelayMs, 0);
+    expect(policy.takePeakMs(), 0);
   });
 
   test('tap tracking is bounded and never replays a rejected or ambiguous click', () async {
@@ -109,7 +82,7 @@ void main() {
     expect(monitor.history, isEmpty);
   });
 
-  test('timeout lowers active settings without disconnecting or blocking zoom taps', () async {
+  test('timeouts and decoder pressure cannot override user quality or block taps', () async {
     final link = FakeLink();
     final session = SessionCoordinator(
       identity: HostIdentityStore(FakeStore()),
@@ -127,10 +100,9 @@ void main() {
       expect(link.commands.last['cmd'], 'ping');
       link.pending.removeFirst().completeError(const ConsoleRequestTimeout(1));
       await Future<void>.delayed(Duration.zero);
-      expect(link.commands.last['cmd'], 'settings');
-      expect((link.commands.last['settings'] as Map)['maxShort'], 360);
-      expect(session.quality.maxShort, 1080);
-      expect(session.streamQuality.maxShort, 360);
+      session.decoderBacklog();
+      expect(link.commands.where((c) => c['cmd'] == 'settings'), isEmpty);
+      expect(session.quality, same(balancedQuality));
       await session.sendInput(_tap, zoomed: true);
       await session.sendInput(const [MouseMoveInput(x: 0.1, y: 0.2)]);
       expect(link.pending, hasLength(1));
@@ -156,7 +128,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(await fixed, isTrue);
       session.decoderBacklog();
-      expect(session.streamQuality.maxShort, 1080);
+      expect(session.quality.maxShort, 1080);
       expect((link.commands.last['settings'] as Map)['adaptive'], isFalse);
     } finally {
       await sub.cancel();
@@ -186,12 +158,18 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       await connecting;
       await session.sendInput(_tap, zoomed: true);
+      final fixed = session.updateQuality(iosInitialQuality.copyWith(maxShort: 1440, fps: 60));
+      first.pending.removeLast().complete(null);
+      expect(await fixed, isTrue);
       first.drop();
       await Future<void>.delayed(Duration.zero);
       expect(retry.delay, const Duration(seconds: 5));
       retry.fire();
       await Future<void>.delayed(Duration.zero);
-      expect((second.commands.single['settings'] as Map)['maxShort'], 360);
+      expect(
+        second.commands.single['settings'],
+        iosInitialQuality.copyWith(maxShort: 1440, fps: 60).toJson(),
+      );
       second.succeed();
       await Future<void>.delayed(Duration.zero);
       expect(session.currentState, isA<SessionConnected>());

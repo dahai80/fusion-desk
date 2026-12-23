@@ -110,6 +110,7 @@ final class SessionCoordinator {
         ReconnectPolicy? policy,
         QualitySettings initialQuality = const QualitySettings(),
         bool monitorLink = false,
+        this.saveQuality,
     }) : _policy = policy ?? ReconnectPolicy(),
          _quality = initialQuality {
         _linkFactory = linkFactory;
@@ -127,49 +128,19 @@ final class SessionCoordinator {
     late final HostIdentityStore _identity;
     late final SessionTimerFactory _timerFactory;
     final ReconnectPolicy _policy;
+    final Future<void> Function(QualitySettings)? saveQuality;
     QualitySettings _quality;
 
     late final LinkMonitor? _monitor;
-    QualitySettings? _lastTarget;
     int _manualRevision = 0;
-    bool _updatingQuality = false;
 
     QualitySettings get quality => _quality;
-    QualitySettings get streamQuality => _targetFor(_quality);
     List<String> get linkHistory => _monitor?.history ?? const [];
     int? get roundTripMs => _monitor?.rttMs;
     bool get monitoringLink => _monitor != null;
 
-    QualitySettings _targetFor(QualitySettings settings) =>
-        _monitor?.quality.target(settings) ?? settings;
-
-    void _rememberTarget(QualitySettings target) {
-        _lastTarget = target;
-        _monitor?.target(target.maxShort, target.fps, target.bitrateKbps);
-    }
-
-    void _adjustStream() {
-        final link = _link;
-        if (!_connected || _disposed || _paused || _updatingQuality ||
-            !_quality.adaptive || link == null || !link.open) {
-            return;
-        }
-        final target = streamQuality;
-        final previous = _lastTarget;
-        if (previous?.fps == target.fps && previous?.maxShort == target.maxShort &&
-            previous?.bitrateKbps == target.bitrateKbps) {
-            return;
-        }
-        try {
-            link.sendNotification(<String, Object>{
-                'cmd': 'settings',
-                'sid': _sessionId,
-                'settings': target.toJson(),
-            });
-            _rememberTarget(target);
-        } on Object {
-            _diag('adaptive settings enqueue failed');
-        }
+    void _logTarget() {
+        _monitor?.target(_quality.maxShort, _quality.fps, _quality.bitrateKbps);
     }
 
     late final AckCoalescer _acks;
@@ -190,9 +161,7 @@ final class SessionCoordinator {
 
     void _resetVideoTransport() {
         _monitor?.stop();
-        _lastTarget = null;
         _manualRevision++;
-        _updatingQuality = false;
         _acks.reset();
         _keyframes.reset();
         _videoWatchdog?.cancel();
@@ -203,7 +172,6 @@ final class SessionCoordinator {
     void decoderBacklog() {
         if (_monitor == null || !_connected || _paused) return;
         _monitor.decoderBacklog();
-        _adjustStream();
     }
 
     void requestKeyframe(int stream) {
@@ -234,7 +202,6 @@ final class SessionCoordinator {
                     const <String, Object>{'cmd': 'ping'},
                     timeout: const Duration(seconds: 3),
                 ),
-                onSample: _adjustStream,
             );
         }
         if (!_media.hasListener) return;
@@ -248,7 +215,6 @@ final class SessionCoordinator {
                 final monitor = _monitor;
                 if (monitor != null && missed == 1 && monitor.waitingForFirstFrame) {
                     monitor.firstFrameStalled();
-                    _adjustStream();
                 }
                 // Do not add a large intra frame on every tick to a blocked
                 // socket. Retry after 8 s, still before the host ACK deadline.
@@ -422,29 +388,28 @@ final class SessionCoordinator {
             'maxShort=${settings.maxShort} adaptive=${settings.adaptive} codec=${settings.codec}',
         );
         final revision = ++_manualRevision;
-        _updatingQuality = true;
-        final target = _targetFor(settings);
         try {
             await link.sendCommand(<String, Object>{
                 'cmd': 'settings',
                 'sid': sid,
-                'settings': target.toJson(),
+                'settings': settings.toJson(),
             });
             if (revision != _manualRevision || sid != _sessionId ||
                 link != _link || !_connected) {
                 return false;
             }
             _quality = settings;
-            _rememberTarget(target);
+            _logTarget();
+            try {
+                await saveQuality?.call(settings);
+            } on Object {
+                _diag('quality preference could not be stored');
+            }
+            if (revision != _manualRevision) return false;
             return true;
         } on Object catch (error) {
             _diag('quality update failed: $error');
             return false;
-        } finally {
-            if (revision == _manualRevision) {
-                _updatingQuality = false;
-                if (_monitor != null) _adjustStream();
-            }
         }
     }
 
@@ -585,6 +550,13 @@ final class SessionCoordinator {
         _clearDisplays();
         _clipboard.clear();
         ConsoleLink? link = _link;
+        // On independent streams, an old binary frame can arrive after
+        // a session-ended control event. Never carry that lane into a new SID.
+        if (link is ConsoleClientLink && link._client.hasVideoLane) {
+            _link = null;
+            unawaited(link.close());
+            link = null;
+        }
         if (link == null || !link.open) {
             final watch = Stopwatch()..start();
             try {
@@ -600,7 +572,8 @@ final class SessionCoordinator {
                 return;
             }
             _link = link;
-            _monitor?.opened(watch.elapsed);
+            _monitor?.opened(watch.elapsed,
+                split: link is ConsoleClientLink && link._client.hasVideoLane);
             _diag('link $gen established');
         }
         // A reused link keeps its old subscription otherwise, which would
@@ -622,8 +595,7 @@ final class SessionCoordinator {
         if (_generation != gen || _disposed) {
             return;
         }
-        final target = streamQuality;
-        _rememberTarget(target);
+        _logTarget();
         final options = ConnectOptions(
             id: gen,
             code: code,
@@ -632,7 +604,7 @@ final class SessionCoordinator {
             resume: resume,
             hostKey: hostKey,
             pairing: _pairing,
-            settings: target.toJson(),
+            settings: _quality.toJson(),
         );
         // The console client owns the wire reply id; a second id would break
         // reply correlation, so it is stripped from the encoded options.

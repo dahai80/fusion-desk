@@ -174,6 +174,7 @@ final class NativeVideoController {
         required int sequence,
         required int captureUs,
         required Uint8List annexB,
+        bool? keyframeHint,
         required int generation,
         int stream = 0,
     }) async {
@@ -193,7 +194,10 @@ final class NativeVideoController {
                 reason: 'staleGeneration',
             );
         }
-        final keyframe = annexBHasKeyframe(annexB, codec: _config?.codec ?? VideoCodec.h264);
+        // Console packets carry the encoder's key flag. Only scan raw Annex B
+        // for callers that have no transport metadata.
+        final keyframe = keyframeHint ??
+            annexBHasKeyframe(annexB, codec: _config?.codec ?? VideoCodec.h264);
         if (_queue.expectKeyframe && !keyframe) {
             _stats.droppedByKeyframeGate++;
             return const FrameAdmission(

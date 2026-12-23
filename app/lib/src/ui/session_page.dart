@@ -194,7 +194,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                                 _quality.bitrateKbps == preset.settings.bitrateKbps &&
                                 _quality.maxShort == preset.settings.maxShort,
                             onSelected: (_) {
-                              unawaited(_applyQuality(preset.settings));
+                              unawaited(_applyQuality(preset.settings.copyWith(adaptive: _quality.adaptive)));
                               Navigator.of(sheetContext).pop();
                             },
                           ),

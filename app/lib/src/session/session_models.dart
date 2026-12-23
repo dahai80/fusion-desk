@@ -187,6 +187,11 @@ final class QualityPreset {
 
 const balancedQuality = QualitySettings(fps: 30, bitrateKbps: 4000, maxShort: 1080);
 
+// iOS sends the exact selected settings. Host bitrate adaptation is opt-in.
+const iosInitialQuality = QualitySettings(
+    fps: 30, bitrateKbps: 4000, maxShort: 1080, adaptive: false,
+);
+
 const List<QualityPreset> qualityPresets = <QualityPreset>[
     QualityPreset('saver', QualitySettings(fps: 24, bitrateKbps: 1200, maxShort: 720)),
     QualityPreset('balanced', balancedQuality),

@@ -57,7 +57,7 @@ final class _DiagnosticsPageState extends State<DiagnosticsPage> {
   Widget build(BuildContext context) {
     final strings = widget.strings;
     final stats = widget.readStatistics();
-    final target = widget.coordinator.streamQuality;
+    final target = widget.coordinator.quality;
     final status = switch (stats.status) {
       DecoderStatus.idle => 'idle',
       DecoderStatus.hardware => 'hardware',

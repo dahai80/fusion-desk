@@ -50,6 +50,17 @@ void main() {
     endpoint = Uri.parse('http://127.0.0.1:43210');
   });
 
+  test(
+    'native login enables the optional independent video channel only when advertised',
+    () async {
+      final httpClient = MockClient(
+        (_) async =>
+            http.Response(jsonEncode(successBody()), 200, headers: {'x-fusion-video': 'split-v1'}),
+      );
+      expect((await clientWith(httpClient).login('fixture')).splitVideo, isTrue);
+    },
+  );
+
   test('login validates version then stores token and logout always deletes', () async {
     final requests = <http.BaseRequest>[];
     final bodies = <String>[];
@@ -71,6 +82,7 @@ void main() {
     expect(session.idleExpiresAt, DateTime.utc(2026, 12, 21, 1));
     expect(session.absoluteExpiresAt, DateTime.utc(2026, 12, 21, 12));
     expect(session.protocolVersion, 1);
+    expect(session.splitVideo, isFalse);
     expect(store.values['native-auth-token'], token);
     expect(requests[0].method, 'POST');
     expect(requests[0].url.path, '/api/native/v1/login');

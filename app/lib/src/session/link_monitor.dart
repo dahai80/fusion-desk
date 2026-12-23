@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import 'console_client.dart';
-import 'link_quality.dart';
 import 'pending_calls.dart';
 
 /// Per-controller measurements. Only fixed labels, counts and durations enter
@@ -13,14 +13,13 @@ final class LinkMonitor {
   LinkMonitor(this._emit);
 
   final void Function(String) _emit;
-  final quality = LinkQuality();
+  final timing = DeliveryTiming();
   final _recent = Queue<String>();
   final _taps = <int>{};
   final _clock = Stopwatch()..start();
   int _nextTap = 0;
   int _epoch = 0;
   int _frames = 0;
-  int _sampledFrames = 0;
   Timer? _timer;
   int? _rttMs;
 
@@ -37,14 +36,12 @@ final class LinkMonitor {
 
   void reset() {
     stop();
-    quality.reset();
     _clock.reset();
     _recent.clear();
   }
 
-  void opened(Duration elapsed) {
-    quality.opened(elapsed);
-    _record('WebSocket open ${elapsed.inMilliseconds} ms');
+  void opened(Duration elapsed, {required bool split}) {
+    _record('WebSocket open ${elapsed.inMilliseconds} ms, split video=$split');
   }
 
   void target(int height, int fps, int kbps) {
@@ -52,34 +49,30 @@ final class LinkMonitor {
   }
 
   void frame(int captureUs) {
-    quality.videoTiming(captureUs: captureUs, arrivalUs: _clock.elapsedMicroseconds);
+    timing.videoTiming(captureUs: captureUs, arrivalUs: _clock.elapsedMicroseconds);
     if (++_frames == 1) _record('First video packet');
   }
 
   bool get waitingForFirstFrame => _frames == 0;
 
   void decoderBacklog() {
-    quality.decoderBacklog();
     _record('Decoder backlog, waiting for keyframe');
   }
 
   void firstFrameStalled() {
-    quality.stalled();
     _record('First video packet overdue');
   }
 
   void interrupted() {
-    quality.stalled();
     _record('Session interrupted');
   }
 
   void pause() {
     _epoch++;
-    quality.resetTiming();
+    timing.resetTiming();
     _timer?.cancel();
     _timer = null;
     _rttMs = null;
-    _sampledFrames = _frames;
   }
 
   void stop() {
@@ -87,12 +80,11 @@ final class LinkMonitor {
     if (_taps.isNotEmpty) _record('Session ended, ${_taps.length} tap(s) unconfirmed');
     _taps.clear();
     _frames = 0;
-    _sampledFrames = 0;
   }
 
   /// At most one application-level ping. The timer is independent of video
   /// arrival so a backed-up media socket can signal congestion by itself.
-  void start({required Future<Object?> Function() ping, required void Function() onSample}) {
+  void start({required Future<Object?> Function() ping}) {
     pause();
     final epoch = _epoch;
     var busy = false;
@@ -105,14 +97,12 @@ final class LinkMonitor {
         if (epoch != _epoch) return;
         final elapsed = watch.elapsed;
         _rttMs = elapsed.inMilliseconds;
-        final queueMs = quality.peakDelayMs;
-        quality.sample(elapsed, receivedVideo: _frames != _sampledFrames);
+        final queueMs = timing.takePeakMs();
         _record('Console RTT ${elapsed.inMilliseconds} ms, video queue growth $queueMs ms');
       } on Object catch (error) {
         if (epoch != _epoch) return;
         _rttMs = null;
         if (error is ConsoleRequestTimeout) {
-          quality.stalled();
           _record('Console RTT timeout');
         } else {
           _record('Console RTT unavailable');
@@ -120,8 +110,6 @@ final class LinkMonitor {
       } finally {
         busy = false;
       }
-      _sampledFrames = _frames;
-      onSample();
     }
 
     _timer = Timer.periodic(const Duration(seconds: 2), (_) => unawaited(probe()));
@@ -186,5 +174,44 @@ final class LinkMonitor {
       };
       _record('$name $result');
     }
+  }
+}
+
+/// Passive jitter measurement. This has no access to encoder settings.
+final class DeliveryTiming {
+  int? _lastCapture;
+  int? _lastArrival;
+  int _peakDelayUs = 0;
+  int _queueUs = 0;
+
+  // Compare intervals, never absolute clocks. A stationary desktop that
+  // captures every two seconds is healthy if delivery keeps the same cadence.
+  void videoTiming({required int captureUs, required int arrivalUs}) {
+    if (captureUs <= 0) return;
+    final previous = _lastCapture;
+    final received = _lastArrival;
+    _lastCapture = captureUs;
+    _lastArrival = arrivalUs;
+    if (previous == null || received == null) return;
+    final captureGap = captureUs - previous;
+    if (captureGap <= 0 || captureGap > 3000000) {
+      _queueUs = 0;
+      return;
+    }
+    _queueUs = math.max(0, _queueUs + arrivalUs - received - captureGap);
+    _peakDelayUs = math.max(_peakDelayUs, _queueUs);
+  }
+
+  int takePeakMs() {
+    final peak = _peakDelayUs ~/ 1000;
+    _queueUs = _peakDelayUs = 0;
+    return peak;
+  }
+
+  void resetTiming() {
+    _lastCapture = null;
+    _lastArrival = null;
+    _peakDelayUs = 0;
+    _queueUs = 0;
   }
 }

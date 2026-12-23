@@ -78,6 +78,7 @@ final class NativeAuthClient implements AuthClient {
         idleExpiresAt: DateTime.parse(idle).toUtc(),
         absoluteExpiresAt: DateTime.parse(absolute).toUtc(),
         protocolVersion: supportedProtocolVersion,
+        splitVideo: response.headers['x-fusion-video'] == 'split-v1',
       );
       if (session.isExpired(_now())) {
         throw const AuthFailure(AuthFailureCategory.expired);
