@@ -18,11 +18,27 @@ final class GestureRightTap extends GestureOutput {
     final Offset position;
 }
 
-/// One-finger drag: cursor movement without any button press.
 final class GestureMove extends GestureOutput {
-    const GestureMove(this.position);
+    const GestureMove(this.position, this.delta);
 
     final Offset position;
+    final Offset delta;
+}
+
+final class GestureSelectWord extends GestureOutput {
+    const GestureSelectWord(this.position);
+
+    final Offset position;
+}
+
+final class GestureSelectionStart extends GestureOutput {
+    const GestureSelectionStart(this.position);
+
+    final Offset position;
+}
+
+final class GestureSelectionEnd extends GestureOutput {
+    const GestureSelectionEnd();
 }
 
 /// Two-finger pan, incremental local pixel deltas.
@@ -35,10 +51,15 @@ final class GestureScroll extends GestureOutput {
 
 /// Pinch: a local viewport transform. Never a remote drag.
 final class GesturePinch extends GestureOutput {
-    const GesturePinch({required this.scaleDelta, required this.panDelta});
+    const GesturePinch({
+        required this.scaleDelta,
+        required this.panDelta,
+        required this.focalPoint,
+    });
 
     final double scaleDelta;
     final Offset panDelta;
+    final Offset focalPoint;
 }
 
 /// Deterministic trackpad-style gesture state machine. One recognizer owner
@@ -49,12 +70,14 @@ final class GestureEngine {
         this.tapSlop = 12.0,
         this.tapTimeoutMs = 250,
         this.doubleTapMs = 300,
+        this.longPressMs = 500,
         this.pinchRatioThreshold = 0.10,
     });
 
     final double tapSlop;
     final int tapTimeoutMs;
     final int doubleTapMs;
+    final int longPressMs;
     final double pinchRatioThreshold;
 
     _SingleFinger? _single;
@@ -70,8 +93,19 @@ final class GestureEngine {
     bool _twoIntentLocked = false;
     bool _twoPinching = false;
 
-    List<GestureOutput> down(int pointer, double x, double y, int timeMs) {
+    bool armLongPress(int pointer) {
+        final single = _single;
+        if (single == null || single.pointer != pointer || single.dragging) return false;
+        single.held = true;
+        return true;
+    }
+
+    List<GestureOutput> down(int pointer, double x, double y, int timeMs, {bool zoomed = false}) {
         if (_two.isNotEmpty) {
+            if (_two.length == 1 && !_two.containsKey(pointer)) {
+                _beginTwoFinger({..._two, pointer: Offset(x, y)}, timeMs);
+                _twoMoved = true;
+            }
             return const [];
         }
         final single = _single;
@@ -84,9 +118,19 @@ final class GestureEngine {
                 timeMs,
             );
             _single = null;
+            _lastTapTime = null;
+            if (single.dragging) {
+                _twoMoved = true;
+            }
+            if (single.selecting) {
+                return const [GestureSelectionEnd()];
+            }
             return const [];
         }
-        _single = _SingleFinger(pointer, Offset(x, y), timeMs);
+        // A short touch can drift by several logical pixels on lift. In a
+        // magnified view, using the drag threshold for a trackpad would pan
+        // instead of clicking. Keep this decision in screen coordinates.
+        _single = _SingleFinger(pointer, Offset(x, y), timeMs, zoomed: zoomed);
         return const [];
     }
 
@@ -96,6 +140,9 @@ final class GestureEngine {
                 return const [];
             }
             _two[pointer] = Offset(x, y);
+            // Keep the remaining finger's position for a new pinch, but
+            // never interpret a one-point span as a scale of zero.
+            if (_two.length < 2) return const [];
             return _twoFingerMove();
         }
         final single = _single;
@@ -103,18 +150,26 @@ final class GestureEngine {
             return const [];
         }
         final position = Offset(x, y);
+        final previous = single.dragging ? single.last : single.start;
+        final outputs = <GestureOutput>[];
         if (!single.dragging) {
-            if ((position - single.start).distance <= tapSlop) {
+            if ((position - single.start).distance <= single.slop(tapSlop)) {
                 single.last = position;
                 return const [];
             }
             single.dragging = true;
+            // Wait for motion before pressing the remote button. Resting a
+            // finger before a pinch must never click or select anything.
+            if (single.held || timeMs - single.startTime >= longPressMs) {
+                single.selecting = true;
+                outputs.add(GestureSelectionStart(single.start));
+            }
             // A drag cancels any pending double-tap window.
             _lastTapPos = null;
             _lastTapTime = null;
         }
         single.last = position;
-        return <GestureOutput>[GestureMove(position)];
+        return outputs..add(GestureMove(position, position - previous));
     }
 
     List<GestureOutput> up(int pointer, double x, double y, int timeMs) {
@@ -143,37 +198,47 @@ final class GestureEngine {
         final position = Offset(x, y);
         _single = null;
         if (single.dragging) {
-            // The last move already reported this position.
-            if (position == single.last) {
-                return const [];
-            }
-            return <GestureOutput>[GestureMove(position)];
+            return [
+                if (position != single.last) GestureMove(position, position - single.last),
+                if (single.selecting) const GestureSelectionEnd(),
+            ];
         }
-        if (timeMs - single.startTime > tapTimeoutMs ||
-            (position - single.start).distance > tapSlop) {
+        if ((position - single.start).distance > single.slop(tapSlop)) {
             return const [];
         }
+        if (single.held || timeMs - single.startTime >= longPressMs) {
+            _lastTapTime = null;
+            return [GestureSelectWord(single.start)];
+        }
+        // Use the point the finger landed on, even if it drifted at lift.
+        final target = single.zoomed ? single.start : position;
         final lastTapTime = _lastTapTime;
         final lastTapPos = _lastTapPos;
         final isDouble = lastTapTime != null &&
             lastTapPos != null &&
             timeMs - lastTapTime <= doubleTapMs &&
-            (position - lastTapPos).distance <= tapSlop * 2;
-        _lastTapPos = position;
+            (target - lastTapPos).distance <= tapSlop * 2;
+        _lastTapPos = target;
         _lastTapTime = timeMs;
-        return <GestureOutput>[GestureTap(position, isDouble ? 2 : 1)];
+        return <GestureOutput>[GestureTap(target, isDouble ? 2 : 1)];
     }
 
     List<GestureOutput> cancel(int pointer) {
         if (_two.isNotEmpty) {
-            _two.remove(pointer);
+            if (_two.remove(pointer) != null) {
+                _twoMoved = true;
+            }
             if (_two.isEmpty) {
                 _resetTwoFinger();
             }
             return const [];
         }
         if (_single != null && _single!.pointer == pointer) {
+            final selecting = _single!.selecting;
             _single = null;
+            if (selecting) {
+                return const [GestureSelectionEnd()];
+            }
         }
         return const [];
     }
@@ -207,7 +272,6 @@ final class GestureEngine {
         final initialSpan = _twoInitialSpan;
         _twoCentroid = centroid;
         _twoSpan = span;
-        _twoMoved = true;
         if (previousSpan == null || previousSpan <= 0) {
             return const [];
         }
@@ -216,7 +280,8 @@ final class GestureEngine {
         var effectivePan = panDelta;
         if (!_twoIntentLocked) {
             if (initialSpan != null && initialSpan > 0 &&
-                (span / initialSpan - 1).abs() > pinchRatioThreshold) {
+                ((span / initialSpan - 1).abs() > pinchRatioThreshold ||
+                    (span - initialSpan).abs() > tapSlop)) {
                 _twoIntentLocked = true;
                 _twoPinching = true;
                 scaleDelta = span / initialSpan;
@@ -230,11 +295,13 @@ final class GestureEngine {
                 return const [];
             }
         }
+        _twoMoved = true;
         if (_twoPinching) {
             return <GestureOutput>[
                 GesturePinch(
                     scaleDelta: scaleDelta,
                     panDelta: effectivePan,
+                    focalPoint: centroid,
                 ),
             ];
         }
@@ -273,13 +340,19 @@ final class GestureEngine {
 }
 
 final class _SingleFinger {
-    _SingleFinger(this.pointer, this.start, this.startTime)
+    _SingleFinger(this.pointer, this.start, this.startTime, {required this.zoomed})
         : last = start,
           dragging = false;
 
     final int pointer;
     final Offset start;
     final int startTime;
+    final bool zoomed;
+
+    double slop(double normal) => zoomed && normal < 18 ? 18 : normal;
+
     Offset last;
     bool dragging;
+    bool selecting = false;
+    bool held = false;
 }

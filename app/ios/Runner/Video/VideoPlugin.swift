@@ -18,9 +18,7 @@ final class VideoPlugin: NSObject {
         self.texture = texture
         super.init()
         decoder.onFrame = { [weak texture] buffer in
-            DispatchQueue.main.async {
-                texture?.publish(buffer)
-            }
+            texture?.publish(buffer)
         }
     }
 
@@ -68,6 +66,7 @@ final class VideoPlugin: NSObject {
         }
         queue.async { [weak self] in
             guard let self = self else { return }
+            self.parser.reset()
             self.decoder.start(config: H264Decoder.Config(width: width, height: height))
             // No software fallback is configured: session-creation failure
             // marks the decoder terminal instead of falling back.

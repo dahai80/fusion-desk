@@ -1,8 +1,9 @@
 import 'dart:async';
-
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -68,6 +69,7 @@ void main() async {
         endpoint: settings.endpoint ?? fallback,
         settingsStore: settingsStore,
         initialSettings: settings,
+        preferredQuality: Platform.isIOS ? await settingsStore.loadIosQuality() : null,
     ));
 }
 
@@ -95,6 +97,7 @@ final class FusionDeskController extends StatefulWidget {
         required this.endpoint,
         required this.settingsStore,
         this.initialSettings,
+        this.preferredQuality,
         this.secureStore,
         this.authFactory,
         this.linkFactory,
@@ -106,6 +109,7 @@ final class FusionDeskController extends StatefulWidget {
     final Uri endpoint;
     final ConnectionSettingsStore settingsStore;
     final ConnectionSettings? initialSettings;
+    final QualitySettings? preferredQuality;
     final SecureStore? secureStore;
     final AuthFactory? authFactory;
     final SessionLinkFactory? linkFactory;
@@ -136,6 +140,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         );
     late final HostIdentityStore _identity = HostIdentityStore(MethodSecureStore());
     AuthSession? _session;
+    int _loginRevision = 0;
     late final SessionCoordinator _coordinator = SessionCoordinator(
         linkFactory: () async {
             final factory = widget.linkFactory;
@@ -151,10 +156,15 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             if (live == null) {
                 throw StateError('connect before login');
             }
-            await client.connect(_auth.endpoint, live.token);
+            await client.connect(_auth.endpoint, live.token,
+                splitVideo: Platform.isIOS && live.splitVideo);
             return ConsoleClientLink(client);
         },
         identity: _identity,
+        initialQuality: widget.preferredQuality ??
+            (Platform.isIOS ? iosInitialQuality : const QualitySettings()),
+        saveQuality: Platform.isIOS ? widget.settingsStore.saveIosQuality : null,
+        monitorLink: Platform.isIOS,
         timerFactory: widget.timerFactory ?? wallTimer,
         policy: widget.reconnectPolicy,
     );
@@ -162,11 +172,11 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     late final InputController _input = InputController(
         mapper: ViewportMapper(videoWidth: 1920, videoHeight: 1080),
         ime: _ime,
-    )..onViewportChanged = _onViewportChanged;
+    );
     late final NativeVideoController _video = NativeVideoController(
         channel: MethodVideoChannel(
             onFormatChange: (size) {
-                _input.updateVideoSize(size.width, size.height);
+                if (mounted) _input.updateVideoSize(size.width, size.height);
             },
         ),
         onDiagnostic: (message) {
@@ -178,7 +188,22 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     Size? _decodedSize;
     StreamSubscription<Uint8List>? _mediaSub;
     StreamSubscription<RemoteDisplays?>? _displaysSub;
-    Future<void> _mediaChain = Future<void>.value();
+    // Bound work before platform-channel submission, where a slow decoder
+    // used to leave an unbounded Future chain retaining every video packet.
+    // Encoded delta frames depend on their predecessors. Absorb short TCP
+    // bursts here, and collapse *decoded* pixels in the iOS texture instead.
+    final _pendingFrames = Queue<({VideoMediaPacket packet, int enqueuedMs})>();
+    final _mediaClock = Stopwatch()..start();
+    bool _decoding = false;
+    bool _awaitingKeyframe = false;
+    int _pendingBytes = 0;
+    // A single TCP read can deliver the host's complete 32-frame window.
+    // Retain its reference chain only within the same time and byte bounds.
+    bool get _iosVideo => defaultTargetPlatform == TargetPlatform.iOS;
+    int get _maxPendingFrames => _iosVideo ? 32 : 12;
+    static const _iosGroupSize = 8;
+    static const _maxQueueAgeMs = 180;
+    static const _maxPendingBytes = 4 * 1024 * 1024;
     int _mediaEpoch = 0;
     int? _sessionGeneration;
     int? _pendingDisplay;
@@ -194,6 +219,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     void initState() {
         super.initState();
         WidgetsBinding.instance.addObserver(this);
+        _video.onRequestKeyframe = _coordinator.requestKeyframe;
         _mediaSub = _coordinator.media.listen(_onMedia);
         _displaysSub = _coordinator.displays.listen(_onDisplays);
     }
@@ -214,6 +240,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     @override
     void dispose() {
         WidgetsBinding.instance.removeObserver(this);
+        _advanceMediaEpoch();
         unawaited(_mediaSub?.cancel());
         _mediaSub = null;
         unawaited(_displaysSub?.cancel());
@@ -223,6 +250,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         unawaited(_coordinator.dispose());
         unawaited(_video.dispose());
         _textureId.dispose();
+        _input.dispose();
         super.dispose();
     }
 
@@ -288,8 +316,9 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         final generation = _coordinator.generation;
         if (_sessionGeneration != generation) {
             _sessionGeneration = generation;
+            _input.newGeneration();
             _displayConfirmationTimer?.cancel();
-            _mediaEpoch++;
+            _advanceMediaEpoch();
             _pendingDisplay = null;
             _confirmedDisplay = null;
             _restartDecoder = _decodedSize != null;
@@ -306,7 +335,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
                 // next keyframe so stale frames cannot resurrect the old view.
                 if (_confirmedDisplay != null && displays.current != _confirmedDisplay) {
                     _displayConfirmationTimer?.cancel();
-                    _mediaEpoch++;
+                    _advanceMediaEpoch();
                     _restartDecoder = _decodedSize != null;
                     _video.reset();
                     debugPrint('video: display changed without pending request current=${displays.current} epoch=$_mediaEpoch');
@@ -318,16 +347,10 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         _displayConfirmationTimer?.cancel();
         _pendingDisplay = null;
         _confirmedDisplay = displays.current;
-        _mediaEpoch++;
+        _advanceMediaEpoch();
         _restartDecoder = true;
         _video.reset();
         debugPrint('video: display switch confirmed display=$pending epoch=$_mediaEpoch');
-    }
-
-    void _onViewportChanged() {
-        if (mounted) {
-            setState(() {});
-        }
     }
 
     Future<void> _sendInput(List<InputEvent> events) async {
@@ -335,11 +358,12 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             // Safety releases must pass: dropping a releaseAll would leave
             // keys pressed on the remote host across a display switch.
             if (!events.any((event) => event is ReleaseAllInput)) {
+                _coordinator.droppedDuringSwitch(events, zoomed: _input.zoomed);
                 debugPrint('input: remote events dropped while display confirmation is pending');
                 return;
             }
         }
-        await _coordinator.sendInput(events);
+        await _coordinator.sendInput(events, zoomed: _input.zoomed);
     }
 
     void _onMedia(Uint8List bytes) {
@@ -351,7 +375,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         if (header == null) {
             return;
         }
-        final epoch = _mediaEpoch;
+        if (_pendingDisplay != null || !mounted) return;
         if (header.codec != VideoCodec.h264 && header.codec != VideoCodec.h265) {
             debugPrint('video: unsupported codec ${header.codec.name}');
             return;
@@ -361,8 +385,66 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         if (_mediaPackets == 1 || _mediaPackets % 300 == 0) {
             debugPrint('video: media packets=$_mediaPackets generation=${_coordinator.generation}');
         }
-        _mediaChain = _mediaChain.then((_) => _submitMedia(packet, epoch));
-        unawaited(_mediaChain);
+        final nowMs = _mediaClock.elapsedMilliseconds;
+        if (_pendingFrames.isNotEmpty &&
+            (_pendingFrames.length >= _maxPendingFrames ||
+             nowMs - _pendingFrames.first.enqueuedMs > _maxQueueAgeMs ||
+             _pendingBytes + header.payload.length > _maxPendingBytes)) {
+            _coordinator.decoderBacklog();
+            _clearPendingFrames();
+            _awaitingKeyframe = true;
+        }
+        if (_awaitingKeyframe || _pendingFrames.isNotEmpty) {
+            if (header.isKeyframe) {
+                // The new IDR can replace the entire queued dependency chain.
+                _clearPendingFrames();
+                _awaitingKeyframe = false;
+            } else if (_awaitingKeyframe) {
+                // Already ACKed on receipt. Never feed dependent frames
+                // to a decoder that missed their reference frames.
+                _coordinator.requestKeyframe(header.stream, recovery: true);
+                return;
+            }
+        }
+        _pendingFrames.addLast((packet: packet, enqueuedMs: nowMs));
+        _pendingBytes += header.payload.length;
+        if (!_decoding) unawaited(_drainMedia());
+    }
+
+    void _clearPendingFrames() {
+        _pendingFrames.clear();
+        _pendingBytes = 0;
+    }
+
+    void _advanceMediaEpoch() {
+        _mediaEpoch++;
+        _clearPendingFrames();
+        _awaitingKeyframe = false;
+    }
+
+    Future<void> _drainMedia() async {
+        _decoding = true;
+        try {
+            while (mounted && _pendingFrames.isNotEmpty) {
+                final packet = _pendingFrames.removeFirst().packet;
+                _pendingBytes -= packet.header!.payload.length;
+                await _submitMedia(packet, _mediaEpoch);
+            }
+        } finally {
+            _decoding = false;
+        }
+    }
+
+    Future<FrameAdmission> _submitPacket(VideoMediaPacket packet) {
+        final header = packet.header!;
+        return _video.submit(
+            sequence: packet.sequence,
+            captureUs: header.captureTimestampMicros,
+            annexB: header.payload,
+            keyframeHint: header.isKeyframe,
+            generation: _coordinator.generation,
+            stream: packet.stream,
+        );
     }
 
     Future<void> _submitMedia(VideoMediaPacket packet, int epoch) async {
@@ -376,10 +458,11 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             return;
         }
         try {
-            if (_resumeKeyframeRequired && annexBHasKeyframe(header.payload, codec: header.codec)) {
+            if (_resumeKeyframeRequired && header.isKeyframe) {
                 _resumeKeyframeRequired = false;
                 _video.reset();
             }
+            final previousSize = _decodedSize;
             await _ensureDecoder(header);
             if (!mounted || epoch != _mediaEpoch || _pendingDisplay != null) {
                 return;
@@ -388,19 +471,44 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
                 debugPrint('video: non-keyframe dropped while display decoder restarts');
                 return;
             }
-            final admission = await _video.submit(
-                sequence: packet.sequence,
-                captureUs: header.captureTimestampMicros,
-                annexB: header.payload,
-                generation: _coordinator.generation,
-                stream: packet.stream,
-            );
-            if (!admission.accepted) {
-                debugPrint('video: frame rejected reason=${admission.reason}');
+            // The iOS decoder acknowledges frames with a bool, without a
+            // size report. Fit and hit-test against the accepted stream.
+            if (previousSize != _decodedSize) {
+                _input.updateVideoSize(header.width.toDouble(), header.height.toDouble());
+            }
+            // Flutter delivers MethodChannel calls in FIFO order. VideoPlugin
+            // enqueues them on one serial decoder queue. Submit only frames
+            // already here, without waiting on the main thread between them.
+            final first = _submitPacket(packet);
+            if (!_iosVideo || _pendingFrames.isEmpty) {
+                _checkAdmission(await first);
+                return;
+            }
+            final group = [first];
+            while (_pendingFrames.isNotEmpty && group.length < _iosGroupSize) {
+                final next = _pendingFrames.first.packet;
+                final h = next.header!;
+                if (h.isKeyframe || next.stream != packet.stream ||
+                    next.channel != packet.channel || h.codec != header.codec ||
+                    h.width != header.width || h.height != header.height) {
+                    break;
+                }
+                _pendingFrames.removeFirst();
+                _pendingBytes -= h.payload.length;
+                group.add(_submitPacket(next));
+            }
+            for (final result in await Future.wait(group)) {
+                _checkAdmission(result);
             }
         } on Object catch (error, stackTrace) {
             debugPrint('video: media processing failed: $error');
             debugPrintStack(stackTrace: stackTrace);
+        }
+    }
+
+    void _checkAdmission(FrameAdmission admission) {
+        if (!admission.accepted) {
+            debugPrint('video: frame rejected reason=${admission.reason}');
         }
     }
 
@@ -413,7 +521,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         );
         final known = _decodedSize;
         if (known == null) {
-            if (_restartDecoder && !annexBHasKeyframe(header.payload, codec: header.codec)) {
+            if (_restartDecoder && !header.isKeyframe) {
                 return;
             }
             _decodedSize = size;
@@ -430,7 +538,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             return;
         }
         if (_restartDecoder) {
-            if (!annexBHasKeyframe(header.payload, codec: header.codec)) {
+            if (!header.isKeyframe) {
                 return;
             }
             _decodedSize = size;
@@ -448,9 +556,8 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     }
 
     Future<AuthSession> _onLogin(String password) async {
-        // Apply a saved endpoint/cert change at login time so an edited
-        // fingerprint takes effect immediately, not only on next launch.
-        _settings = await widget.settingsStore.load();
+        // Only submit to the gateway shown when the password was filled.
+        // Settings and imports refresh this snapshot before returning.
         _auth.endpoint = _settings.endpoint ?? widget.endpoint;
         final cert = _settings.certSha256;
         HttpOverrides.global = cert.isNotEmpty ? _PinnedOverrides(cert) : null;
@@ -493,6 +600,9 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             ),
         );
         final settings = await widget.settingsStore.load();
+        if (settings.endpoint != _settings.endpoint || settings.certSha256 != _settings.certSha256) {
+            await _clearLogin();
+        }
         if (mounted) {
             setState(() {
                 _settings = settings;
@@ -501,6 +611,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     }
 
     void _onConnected(SessionConnected state, BuildContext context) {
+        _input.resetViewport();
         Navigator.of(context).push(
             MaterialPageRoute<void>(
                 builder: (pageContext) => SessionPage(
@@ -511,6 +622,11 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
                     textureId: _textureId,
                     readStatistics: () => _video.statistics,
                     onInputEvents: _sendInput,
+                    onProbeTextTarget: defaultTargetPlatform == TargetPlatform.iOS
+                        ? (point) => _pendingDisplay == null
+                            ? _coordinator.probeTextTarget(point)
+                            : Future<bool?>.value()
+                        : null,
                     onSelectDisplay: (index) {
                         unawaited(_selectDisplay(index));
                     },
@@ -520,10 +636,13 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
                         unawaited(_coordinator.disconnect());
                         Navigator.of(pageContext).maybePop();
                     },
-                    onLogout: () {
+                    onLogout: () async {
                         _restoreSessionOrientation();
-                        unawaited(_coordinator.logout());
-                        Navigator.of(pageContext).popUntil((route) => route.isFirst);
+                        await _clearLogin();
+                        if (mounted) setState(() {});
+                        if (pageContext.mounted) {
+                            Navigator.of(pageContext).popUntil((route) => route.isFirst);
+                        }
                     },
                     onOpenDiagnostics: () {
                         Navigator.of(pageContext).push(
@@ -553,20 +672,22 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         ).whenComplete(_restoreSessionOrientation);
     }
 
-    Future<void> _applyImport(ImportPayload payload) async {
-        // Importing a new gateway invalidates the previous session: tear down
-        // the live link, drop the held session, and remove the stored token so
-        // a stale bearer is never sent to the new endpoint.
+    Future<void> _clearLogin() async {
         final previous = _session;
         _session = null;
+        _loginRevision++;
+        await _coordinator.logout();
         if (previous != null) {
             try {
                 await _auth.logout(previous);
-            } catch (error) {
-                debugPrint('import: logout of previous session failed: $error');
+            } on Object {
+                debugPrint('login: previous session could not be revoked remotely');
             }
         }
-        await _coordinator.logout();
+    }
+
+    Future<void> _applyImport(ImportPayload payload) async {
+        await _clearLogin();
         final merged = ConnectionSettings(
             endpoint: payload.endpoint,
             certSha256: payload.certSha256,
@@ -625,14 +746,13 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             locale: _locale == UiLocale.zh ? const Locale('zh') : const Locale('en'),
             home: Builder(
                 builder: (context) => ConnectionPage(
-                    // Keying by the active endpoint resets page-local session
-                    // state after an import, so a stale session on the old
-                    // gateway never survives the switch.
-                    key: ValueKey(_settings.endpoint ?? widget.endpoint),
+                    // Even a same-address import can change the certificate.
+                    key: ValueKey(_loginRevision),
                     strings: UiStrings(_locale),
                     coordinator: _coordinator,
                     endpoint: _settings.endpoint ?? widget.endpoint,
                     settings: _settings,
+                    settingsStore: widget.settingsStore,
                     session: _session,
                     onLogin: _onLogin,
                     onHostKeyRecovery: () {

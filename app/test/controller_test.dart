@@ -85,6 +85,306 @@ void main() {
         return link;
     }
 
+    testWidgets('zoomed tap survives finger drift and a stalled video decoder', (tester) async {
+        final link = await connect(tester);
+        const channel = MethodChannel('fusion.desk/video');
+        final gate = Completer<void>();
+        final decoded = <int>[];
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+            switch (call.method) {
+                case 'createTexture':
+                    return 17;
+                case 'start':
+                    return {'hardware': true};
+                case 'decode':
+                    decoded.add((call.arguments['bytes'] as Uint8List).last);
+                    if (decoded.length == 1) await gate.future;
+                    return true;
+                default:
+                    return null;
+            }
+        });
+        addTearDown(() {
+            if (!gate.isCompleted) gate.complete();
+            messenger.setMockMethodCallHandler(channel, null);
+        });
+        void frame(int sequence, {bool keyframe = false}) {
+            final packet = videoPacket(sequence: sequence, width: 1670, keyframe: keyframe);
+            packet.last = sequence;
+            link.emitBinary(packet);
+        }
+
+        frame(1, keyframe: true);
+        await tester.pump();
+        await tester.pump();
+        expect(decoded, [1]);
+        for (var i = 2; i <= 90; i++) {
+            frame(i);
+        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(ByteData.sublistView(link.sentBinary.last).getUint32(5, Endian.little), 90);
+        expect(link.commands.where((c) => c['cmd'] == 'keyframe'), hasLength(1));
+        final left = await tester.startGesture(const Offset(150, 400));
+        final right = await tester.startGesture(const Offset(250, 400));
+        await left.moveTo(const Offset(50, 400));
+        await right.moveTo(const Offset(350, 400));
+        await left.up();
+        await right.up();
+        await tester.pump();
+        await tester.dragFrom(const Offset(140, 402), const Offset(60, -36));
+        await tester.pump();
+        final rect = tester.getRect(find.byKey(const Key('session.texture')));
+        expect(rect.width, closeTo(1200, 0.01));
+        const point = Offset(93, 315);
+        final tap = await tester.startGesture(point);
+        await tap.moveBy(const Offset(13, 5));
+        await tap.up();
+        await tester.pump();
+        final events = link.commands.singleWhere((c) => c['cmd'] == 'input')['events'] as List;
+        expect(events[0]['type'], 'mouseMove');
+        expect(events[0]['x'], closeTo((point.dx - rect.left) / rect.width, 0.0001));
+        expect(events[0]['y'], closeTo((point.dy - rect.top) / rect.height, 0.0001));
+        expect(events.skip(1), [
+            {'type': 'mouseButton', 'button': 'left', 'down': true},
+            {'type': 'mouseButton', 'button': 'left', 'down': false},
+        ]);
+        final marker = find.byKey(const Key('session.tapTarget'));
+        expect(tester.getCenter(marker), point);
+        expect(link.pending, isEmpty);
+        frame(91, keyframe: true);
+        frame(92);
+        await tester.pump();
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(decoded, [1, 91, 92]);
+        expect(marker, findsNothing);
+        expect(link.commands.where((c) => c['cmd'] == 'connect'), hasLength(1));
+    });
+
+    testWidgets('short compressed bursts preserve every reference without requesting an IDR', (tester) async {
+        final link = await connect(tester);
+        const channel = MethodChannel('fusion.desk/video');
+        final gate = Completer<void>();
+        final decoded = <int>[];
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'createTexture') return 17;
+            if (call.method == 'start') return {'hardware': true};
+            if (call.method != 'decode') return null;
+            decoded.add((call.arguments['bytes'] as Uint8List).last);
+            if (decoded.length == 1) await gate.future;
+            return true;
+        });
+        addTearDown(() {
+            if (!gate.isCompleted) gate.complete();
+            messenger.setMockMethodCallHandler(channel, null);
+        });
+        for (var seq = 1; seq <= 8; seq++) {
+            final packet = videoPacket(sequence: seq, width: 1670, keyframe: seq == 1);
+            packet.last = seq;
+            link.emitBinary(packet);
+        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(ByteData.sublistView(link.sentBinary.last).getUint32(5, Endian.little), 8);
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(decoded, [1, 2, 3, 4, 5, 6, 7, 8]);
+        expect(link.commands.where((c) => c['cmd'] == 'keyframe'), isEmpty);
+    });
+
+    const ios = TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS});
+
+    Map lastProbe(FakeLink link, {String kind = 'probeTextTarget'}) {
+        final command = link.commands.last;
+        expect(command['cmd'], 'input');
+        expect(command['sid'], 7);
+        final probe = (command['events'] as List).single as Map;
+        expect(probe['type'], kind);
+        return probe;
+    }
+
+    Future<void> reportTarget(WidgetTester tester, FakeLink link, int id, bool editable, {int ch = 0}) async {
+        link.emit({
+            'type': 'event',
+            'ch': ch,
+            'event': {'type': 'textTarget', 'id': id, 'editable': editable, 'preview': false},
+        });
+        await tester.pump();
+        await tester.pump();
+    }
+
+    Future<int> tapForTarget(WidgetTester tester, FakeLink link) async {
+        await tester.tap(find.byKey(const Key('session.videoTap')));
+        await tester.pump();
+        final probe = lastProbe(link);
+        final click = link.commands[link.commands.length - 2]['events'] as List;
+        expect(click, hasLength(3));
+        expect(click.first['type'], 'mouseMove');
+        expect(click.first['x'], probe['x']);
+        expect(click.first['y'], probe['y']);
+        expect(probe['stream'], 0);
+        return probe['id'] as int;
+    }
+
+    testWidgets('iOS keyboard follows only confirmed editable clicks, including zoomed fields', (tester) async {
+        final link = await connect(tester);
+        final hide = find.byKey(const Key('session.hideKeyboard'));
+        final left = await tester.startGesture(const Offset(150, 400));
+        final right = await tester.startGesture(const Offset(250, 400));
+        await left.moveTo(const Offset(50, 400));
+        await right.moveTo(const Offset(350, 400));
+        await left.up();
+        await right.up();
+        await tester.dragFrom(const Offset(140, 402), const Offset(60, -36));
+        await tester.pump();
+        expect(link.commands.where((c) => c.toString().contains('probeText')), isEmpty);
+        final button = await tapForTarget(tester, link);
+        await reportTarget(tester, link, button, false);
+        expect(hide, findsNothing);
+        final field = await tapForTarget(tester, link);
+        expect(hide, findsNothing);
+        await reportTarget(tester, link, field, true, ch: 1);
+        expect(hide, findsNothing);
+        await reportTarget(tester, link, field, true);
+        expect(hide, findsOneWidget);
+        expect(tester.testTextInput.isVisible, isTrue);
+        final another = await tapForTarget(tester, link);
+        await reportTarget(tester, link, another, true);
+        expect(hide, findsOneWidget);
+        final desktop = await tapForTarget(tester, link);
+        await reportTarget(tester, link, desktop, false);
+        expect(hide, findsNothing);
+        expect(tester.testTextInput.isVisible, isFalse);
+        expect(link.commands.last['events'], [{'type': 'releaseAll'}]);
+    }, variant: ios);
+
+    testWidgets('iOS keyboard ignores stale, missing and manually dismissed field replies', (tester) async {
+        final link = await connect(tester);
+        final hide = find.byKey(const Key('session.hideKeyboard'));
+        final first = await tapForTarget(tester, link);
+        final second = await tapForTarget(tester, link);
+        await reportTarget(tester, link, first, true);
+        expect(hide, findsNothing);
+        await reportTarget(tester, link, second, false);
+        final stale = await tapForTarget(tester, link);
+        await tester.pump(const Duration(seconds: 2));
+        await reportTarget(tester, link, stale, true);
+        expect(hide, findsNothing);
+        final field = await tapForTarget(tester, link);
+        await reportTarget(tester, link, field, true);
+        final next = await tapForTarget(tester, link);
+        await tester.tap(hide);
+        await tester.pump();
+        await reportTarget(tester, link, next, true);
+        expect(hide, findsNothing);
+        await tester.longPress(find.byKey(const Key('session.videoTap')));
+        await tester.pump();
+        expect(link.commands.last.toString(), isNot(contains('probeText')));
+    }, variant: ios);
+
+    testWidgets('iOS keyboard dismisses after verified remote focus loss and keeps manual override', (tester) async {
+        final link = await connect(tester);
+        final hide = find.byKey(const Key('session.hideKeyboard'));
+        final field = await tapForTarget(tester, link);
+        await reportTarget(tester, link, field, true);
+        Future<void> focusAfter(int ms, bool editable) async {
+            await tester.pump(Duration(milliseconds: ms));
+            final check = lastProbe(link, kind: 'probeTextFocus');
+            await reportTarget(tester, link, check['id'] as int, editable);
+        }
+        await focusAfter(1200, false);
+        expect(hide, findsOneWidget);
+        await focusAfter(350, true);
+        expect(hide, findsOneWidget);
+        await focusAfter(1200, false);
+        await focusAfter(350, false);
+        expect(hide, findsNothing);
+        await tester.tap(find.byKey(const Key('session.keyboard')));
+        await tester.pump();
+        final count = link.commands.length;
+        await tester.pump(const Duration(seconds: 3));
+        expect(hide, findsOneWidget);
+        expect(link.commands.skip(count).where((c) => c['cmd'] == 'input'), isEmpty);
+        await tester.tap(hide);
+        await tester.pump();
+    }, variant: ios);
+
+    testWidgets('iOS keyboard stays dismissed after Escape and a background transition', (tester) async {
+        final link = await connect(tester);
+        final hide = find.byKey(const Key('session.hideKeyboard'));
+        final field = await tapForTarget(tester, link);
+        await reportTarget(tester, link, field, true);
+        await tester.tap(find.byKey(const Key('session.keybar.escape')));
+        await tester.pump();
+        expect(hide, findsNothing);
+        final pending = await tapForTarget(tester, link);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        await tester.pump();
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pump();
+        await reportTarget(tester, link, pending, true);
+        expect(hide, findsNothing);
+    }, variant: ios);
+
+    testWidgets('iOS drains a full 32-frame wire burst in bounded FIFO groups', (tester) async {
+        final link = await connect(tester);
+        const channel = MethodChannel('fusion.desk/video');
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final first = Completer<void>();
+        final rest = Completer<void>();
+        final calls = <int>[];
+        messenger.setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'createTexture') return 17;
+            if (call.method == 'start') return {'hardware': true};
+            if (call.method != 'decode') return null;
+            final seq = (call.arguments['bytes'] as Uint8List).last;
+            calls.add(seq);
+            await (seq == 1 ? first.future : rest.future);
+            return true;
+        });
+        addTearDown(() {
+            if (!first.isCompleted) first.complete();
+            if (!rest.isCompleted) rest.complete();
+            messenger.setMockMethodCallHandler(channel, null);
+        });
+        void frame(int seq) {
+            final bytes = videoPacket(sequence: seq, width: 1670, keyframe: seq == 1);
+            bytes.last = seq;
+            link.emitBinary(bytes);
+        }
+        frame(1);
+        await tester.pump();
+        await tester.pump();
+        expect(calls, [1]);
+        for (int seq = 2; seq <= 32; seq++) {
+            frame(seq);
+        }
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(link.commands.where((c) => c['cmd'] == 'keyframe'), isEmpty);
+        expect(ByteData.sublistView(link.sentBinary.last).getUint32(5, Endian.little), 32);
+        first.complete();
+        await tester.pump();
+        // The native decoder is serial. It can accept the next group without
+        // waiting for a Flutter round trip per frame, never the whole backlog.
+        expect(calls, List.generate(9, (index) => index + 1));
+        rest.complete();
+        await tester.pumpAndSettle();
+        expect(calls, List.generate(32, (index) => index + 1));
+        expect(link.commands.where((c) => c['cmd'] == 'keyframe'), isEmpty);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('a silent session requests a fresh frame without reconnecting', (tester) async {
+        final link = await connect(tester);
+        await tester.pump(const Duration(seconds: 4));
+        expect(link.commands.where((c) => c['cmd'] == 'keyframe'), [
+            {'cmd': 'keyframe', 'sid': 7, 'stream': 0},
+        ]);
+        expect(link.commands.where((c) => c['cmd'] == 'connect'), hasLength(1));
+    });
+
     testWidgets('connected IME commit reaches the live input command', (tester) async {
         final link = await connect(tester);
         await tester.tap(find.byKey(const Key('session.keyboard')));
@@ -691,7 +991,7 @@ void main() {
         expect(find.byType(SessionPage), findsOneWidget);
         final texture = tester.getRect(find.byKey(const Key('session.texture')));
         expect(texture.width / texture.height, closeTo(2560 / 1440, 0.001));
-    });
+    }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.android, TargetPlatform.iOS}));
 
     testWidgets('late display confirmation restarts the decoder after timeout', (tester) async {
         final link = await connect(tester);
@@ -1342,7 +1642,8 @@ void main() {
         expect(find.byType(SessionPage), findsOneWidget);
         expect(find.byKey(const Key('session.texture'), skipOffstage: false), findsNothing);
 
-        link.emitBinary(videoPacket());
+        // iOS returns only a boolean decode acknowledgement.
+        link.emitBinary(videoPacket(width: 1670, height: 1080));
         await tester.runAsync(() async {
             final deadline = DateTime.now().add(const Duration(seconds: 2));
             while (link.sentBinary.isEmpty && DateTime.now().isBefore(deadline)) {
@@ -1360,7 +1661,38 @@ void main() {
         expect(calls.where((method) => method == 'decode'), hasLength(1));
         expect(textureFinder, findsOneWidget);
         expect(tester.widget<Texture>(textureFinder).textureId, 17);
+        expect(tester.getSize(textureFinder).aspectRatio, closeTo(1670 / 1080, 0.001));
         await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('sign out drops the live link and returns to a masked login', (tester) async {
+        final link = await connect(tester);
+        await tester.tap(find.byKey(const Key('session.logout')));
+        await tester.pumpAndSettle();
+        expect(link.open, isFalse);
+        expect(find.byKey(const Key('login.password')), findsOneWidget);
+        expect(find.byKey(const Key('connect.submit')), findsNothing);
+    });
+
+    testWidgets('an import with a new pin discards autofill even at the same address', (tester) async {
+        final store = ConnectionSettingsStore(FakeStore());
+        await store.rememberPassword(endpoint, '', 'previous');
+        await tester.pumpWidget(FusionDeskController(
+            endpoint: endpoint,
+            settingsStore: store,
+            initialSettings: settings(),
+            secureStore: FakeStore(),
+        ));
+        await tester.pumpAndSettle();
+        final field = find.byKey(const Key('login.password'));
+        expect(tester.widget<TextField>(field).controller!.text, 'previous');
+        final link = 'fusiondesk://connect?v=1&endpoint='
+            '${Uri.encodeQueryComponent(endpoint.toString())}&code=42&cert=${'a' * 64}';
+        final state = tester.state(find.byType(FusionDeskController));
+        await (state as dynamic).debugImportText(link);
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+        expect(tester.widget<Switch>(find.byKey(const Key('login.rememberPassword'))).value, isFalse);
     });
 
     testWidgets('import clears the previous session and stored token', (tester) async {

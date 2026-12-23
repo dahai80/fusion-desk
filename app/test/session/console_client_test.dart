@@ -112,6 +112,26 @@ void main() {
         await subscription.cancel();
     });
 
+    test('input never waits for an RPC slot and preserves click edges', () async {
+        await client.connect(Uri.parse('wss://controller.example/ws'), 'token');
+        for (var i = 0; i < PendingCalls.maximumPending; i++) {
+            unawaited(client.sendCommand({'cmd': 'ping'}).catchError((_) => null));
+        }
+        const click = <String, Object>{
+            'cmd': 'input',
+            'sid': 7,
+            'events': [
+                {'type': 'mouseMove', 'x': 0.33, 'y': 0.75},
+                {'type': 'mouseButton', 'button': 'left', 'down': true},
+                {'type': 'mouseButton', 'button': 'left', 'down': false},
+            ],
+        };
+        client.sendNotification(click);
+        await Future<void>.delayed(Duration.zero);
+        expect(sockets.single.sent.length, PendingCalls.maximumPending + 1);
+        expect(jsonDecode(sockets.single.sent.last as String), click);
+    });
+
     test('maximum 64 pending calls rejects excess without sending it', () async {
         await client.connect(Uri.parse('wss://controller.example/ws'), 'token');
         for (var index = 0; index < 64; index++) {

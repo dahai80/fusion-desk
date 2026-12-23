@@ -45,6 +45,8 @@ void main() {
     final sent = <List<int>>[];
     final coalescer = AckCoalescer((bytes) => sent.add(bytes));
     coalescer.setSessionId(3);
+    coalescer.receive(sequence: 41, stream: 0);
+    expect(sent.removeLast(), encodeAck(3, 41, 0));
     coalescer.receive(sequence: 42, stream: 0);
     coalescer.setSessionId(4);
     await Future<void>.delayed(const Duration(milliseconds: 12));
@@ -60,15 +62,18 @@ void main() {
     final coalescer = AckCoalescer((bytes) => sent.add(bytes));
     coalescer.setSessionId(3);
     coalescer.receive(sequence: 1, stream: 0);
+    expect(sent.single, encodeAck(3, 1, 0));
     coalescer.receive(sequence: 2, stream: 0);
-    await Future<void>.delayed(const Duration(milliseconds: 4));
-    expect(sent, isEmpty);
-    await Future<void>.delayed(const Duration(milliseconds: 8));
-    expect(sent.single, encodeAck(3, 2, 0));
-    coalescer.dispose();
     coalescer.receive(sequence: 3, stream: 0);
-    await Future<void>.delayed(const Duration(milliseconds: 12));
     expect(sent, hasLength(1));
+    await Future<void>.delayed(const Duration(milliseconds: 12));
+    expect(sent, [encodeAck(3, 1, 0), encodeAck(3, 3, 0)]);
+    coalescer.receive(sequence: 4, stream: 0);
+    final beforeDispose = sent.length;
+    coalescer.dispose();
+    coalescer.receive(sequence: 5, stream: 0);
+    await Future<void>.delayed(const Duration(milliseconds: 12));
+    expect(sent, hasLength(beforeDispose));
   });
 
   test('keyframe requests are independent per stream and resettable', () {
@@ -81,5 +86,22 @@ void main() {
     gate.reset();
     expect(gate.allow(0, now), isTrue);
     expect(fixture['keyframeIntervalMilliseconds'], 500);
+  });
+
+  test('recovery waits for the requested IDR and resets on actual delivery', () {
+    final gate = KeyframeGate();
+    final start = DateTime.utc(2026);
+    DateTime atMs(int ms) => start.add(Duration(milliseconds: ms));
+    expect(gate.allow(0, start, recoveryRttMs: 1400), isTrue);
+    expect(gate.allow(0, atMs(500), recoveryRttMs: 100), isFalse);
+    expect(gate.allow(1, atMs(500), recoveryRttMs: 100), isTrue);
+    expect(gate.allow(1, atMs(1749)), isFalse);
+    expect(gate.allow(1, atMs(1750)), isTrue);
+    expect(gate.allow(0, atMs(2799)), isFalse);
+    expect(gate.allow(0, atMs(2800), recoveryRttMs: 9000), isTrue);
+    expect(gate.allow(0, atMs(6799)), isFalse);
+    expect(gate.allow(0, atMs(6800), recoveryRttMs: 9000), isTrue);
+    gate.received(0);
+    expect(gate.allow(0, atMs(6900)), isTrue);
   });
 }

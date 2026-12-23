@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
@@ -61,7 +62,12 @@ final class SystemImeClient implements services.DeltaTextInputClient {
     _connection = null;
     _value = services.TextEditingValue.empty;
     ime.cancelComposition();
-    connection.close();
+    if (connection.attached) {
+      // Hide while this client still owns the iOS keyboard. A stale client
+      // must never dismiss a field opened by a different route.
+      unawaited(services.SystemChannels.textInput.invokeMethod<void>('TextInput.hide'));
+      connection.close();
+    }
   }
 
   @override

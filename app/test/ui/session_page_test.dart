@@ -128,8 +128,8 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(400, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await pumpPage(tester);
-    final start1 = const Offset(180, 400);
-    final start2 = const Offset(220, 400);
+    const start1 = Offset(180, 400);
+    const start2 = Offset(220, 400);
     final gesture1 = await tester.startGesture(start1);
     final gesture2 = await tester.startGesture(start2);
     await gesture1.moveTo(const Offset(100, 400));
@@ -146,6 +146,79 @@ void main() {
     final move = sent.where((event) => event['type'] == 'mouseMove').single;
     expect(move['x'], closeTo(0.5, 0.001));
     expect(move['y'], closeTo(0.5, 0.001));
+  });
+
+  testWidgets('zoom survives lift, one-finger pan, keyboard relayout and toolbar timeout', (
+    tester,
+  ) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await tester.binding.setSurfaceSize(const Size(400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await pumpPage(tester);
+    final video = find.byKey(const Key('session.texture'));
+    final first = await tester.startGesture(const Offset(150, 400));
+    final second = await tester.startGesture(const Offset(250, 400));
+    await first.moveTo(const Offset(100, 400));
+    await second.moveTo(const Offset(300, 400));
+    await first.up();
+    await second.moveBy(const Offset(3, 0));
+    await second.up();
+    await tester.pump();
+    expect(tester.getSize(video).width, closeTo(800, 0.001));
+    await tester.dragFrom(const Offset(150, 400), const Offset(60, 0));
+    await tester.pump();
+    final zoomed = tester.getRect(video);
+    expect(zoomed.left, closeTo(-140, 0.001));
+    expect(sent, isEmpty);
+    await tester.tapAt(const Offset(260, 400));
+    await tester.pump();
+    expect(sent.first['x'], closeTo(0.5, 0.001));
+    expect(sent.map((event) => event['type']), ['mouseMove', 'mouseButton', 'mouseButton']);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 230);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pump();
+    final hide = find.byKey(const Key('session.hideKeyboard'));
+    final beforeScroll = tester.getRect(hide);
+    await tester.drag(find.byKey(const Key('session.keybar.escape')), const Offset(-180, 0));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(hide), beforeScroll);
+    await tester.tap(hide);
+    await tester.pump();
+    tester.view.resetViewInsets();
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.byKey(const Key('session.keybar')), findsNothing);
+    expect(sent.where((e) => e['type'] == 'releaseAll'), hasLength(1));
+    expect(tester.getRect(video).left, closeTo(zoomed.left, 0.001));
+    expect(tester.getRect(video).width, closeTo(zoomed.width, 0.001));
+  });
+
+  testWidgets('a stationary hold selects a word and a held drag releases on cancellation', (
+    tester,
+  ) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    final at = tester.getCenter(find.byKey(const Key('session.texture')));
+    await tester.longPressAt(at);
+    await tester.pump();
+    expect(sent.map((e) => e['type']), [
+      'mouseMove',
+      'mouseButton',
+      'mouseButton',
+      'mouseButton',
+      'mouseButton',
+    ]);
+    expect(sent.skip(1).map((e) => e['down']), [true, false, true, false]);
+    sent.clear();
+    final finger = await tester.startGesture(at);
+    await tester.pump(const Duration(milliseconds: 550));
+    expect(sent, isEmpty);
+    await finger.moveBy(const Offset(70, 0));
+    expect(sent.map((e) => e['type']), ['mouseMove', 'mouseButton', 'mouseMove']);
+    expect(sent[1]['down'], isTrue);
+    await finger.cancel();
+    expect(sent.last, {'type': 'mouseButton', 'button': 'left', 'down': false});
   });
 
   testWidgets('video input surface exposes its remote viewport accessibility label', (

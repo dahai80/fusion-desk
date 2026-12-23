@@ -66,6 +66,8 @@ void main() {
     ConnectionPage page({
         AuthSession? session,
         ConnectionSettings? settings,
+        ConnectionSettingsStore? settingsStore,
+        Future<AuthSession> Function(String)? login,
         void Function()? onHostKeyRecovery,
         void Function(SessionConnected)? onConnected,
         void Function()? onScanQr,
@@ -75,6 +77,7 @@ void main() {
             strings: UiStrings(UiLocale.en),
             coordinator: coordinator!,
             endpoint: endpoint,
+            settingsStore: settingsStore,
             session: session,
             settings: settings ??
                 ConnectionSettings(
@@ -84,7 +87,7 @@ void main() {
                     defaultPairing: '',
                 ),
             now: () => now,
-            onLogin: (password) async => freshSession(),
+            onLogin: login ?? (password) async => freshSession(),
             onHostKeyRecovery: onHostKeyRecovery,
             onConnected: onConnected,
             onScanQr: onScanQr,
@@ -107,6 +110,55 @@ void main() {
         await loginAs(tester, page());
         expect(find.byKey(const Key('connect.code')), findsOneWidget);
         expect(find.byKey(const Key('connect.submit')), findsOneWidget);
+    });
+
+    testWidgets('remembering is opt-in, restores a masked field and can be turned off', (tester) async {
+        coordinator = await buildCoordinator(link);
+        final store = ConnectionSettingsStore(FakeStore());
+        final toggle = find.byKey(const Key('login.rememberPassword'));
+        final field = find.byKey(const Key('login.password'));
+        Future<void> reopen() async {
+            await tester.pumpWidget(const SizedBox());
+            await tester.pumpWidget(MaterialApp(home: page(settingsStore: store)));
+            await tester.pumpAndSettle();
+        }
+        await loginAs(tester, page(settingsStore: store));
+        expect(await store.readPassword(endpoint, ''), isNull);
+        await reopen();
+        expect(tester.widget<Switch>(toggle).value, isFalse);
+        await tester.enterText(field, 'example');
+        await tester.tap(toggle);
+        await tester.pump();
+        expect(await store.readPassword(endpoint, ''), isNull);
+        await tester.tap(find.byKey(const Key('login.submit')));
+        await tester.pumpAndSettle();
+        expect(await store.readPassword(endpoint, ''), 'example');
+        await reopen();
+        final password = tester.widget<TextField>(field);
+        expect(password.obscureText, isTrue);
+        expect(password.controller!.text, 'example');
+        expect(tester.widget<Switch>(toggle).value, isTrue);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(await store.readPassword(endpoint, ''), isNull);
+        await reopen();
+        expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    });
+
+    testWidgets('a failed sign-in cannot replace a previously saved password', (tester) async {
+        coordinator = await buildCoordinator(link);
+        final store = ConnectionSettingsStore(FakeStore());
+        await store.rememberPassword(endpoint, '', 'previous');
+        await tester.pumpWidget(MaterialApp(home: page(
+            settingsStore: store,
+            login: (_) async => throw const AuthFailure(AuthFailureCategory.credentials),
+        )));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(const Key('login.password')), 'wrong');
+        await tester.tap(find.byKey(const Key('login.submit')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('login.error')), findsOneWidget);
+        expect(await store.readPassword(endpoint, ''), 'previous');
     });
 
     testWidgets('login failure shows an actionable error', (tester) async {
