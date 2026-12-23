@@ -128,8 +128,8 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(400, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await pumpPage(tester);
-    final start1 = const Offset(180, 400);
-    final start2 = const Offset(220, 400);
+    const start1 = Offset(180, 400);
+    const start2 = Offset(220, 400);
     final gesture1 = await tester.startGesture(start1);
     final gesture2 = await tester.startGesture(start2);
     await gesture1.moveTo(const Offset(100, 400));

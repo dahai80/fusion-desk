@@ -59,6 +59,13 @@ final class ConsoleClient {
         return call.result;
     }
 
+    /// Ordered, one-way console messages have no reply ID. Pointer traffic
+    /// must never fill the request table or wait behind a pending RPC.
+    void sendNotification(Map<String, Object> message) {
+        assert(!message.containsKey('id'));
+        _requireOpen().sendText(jsonEncode(message));
+    }
+
     void sendBinary(Uint8List bytes) {
         _requireOpen().sendBinary(bytes);
     }

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import '../input/input_controller.dart';
 import '../protocol/ack_coalescer.dart';
+import '../protocol/keyframe_gate.dart';
 import '../protocol/media_parser.dart';
 import 'console_client.dart';
 import 'host_identity_store.dart';
@@ -22,6 +23,8 @@ abstract interface class ConsoleLink {
     Stream<void> get closed;
 
     Future<Object?> sendCommand(Map<String, Object> command, {Duration? timeout});
+
+    void sendNotification(Map<String, Object> message);
 
     void sendBinary(Uint8List bytes);
 
@@ -79,6 +82,11 @@ final class ConsoleClientLink implements ConsoleLink {
     }
 
     @override
+    void sendNotification(Map<String, Object> message) {
+        _client.sendNotification(message);
+    }
+
+    @override
     void sendBinary(Uint8List bytes) {
         _client.sendBinary(bytes);
     }
@@ -99,11 +107,13 @@ final class SessionCoordinator {
         required HostIdentityStore identity,
         SessionTimerFactory timerFactory = wallTimer,
         ReconnectPolicy? policy,
-    }) : _policy = policy ?? ReconnectPolicy() {
+        QualitySettings initialQuality = const QualitySettings(),
+    }) : _policy = policy ?? ReconnectPolicy(),
+         _quality = initialQuality {
         _linkFactory = linkFactory;
         _identity = identity;
         _timerFactory = timerFactory;
-        _acks = AckCoalescer((bytes) => _link?.sendBinary(bytes));
+        _acks = AckCoalescer(_sendAck);
     }
 
     static const int connectChannel = 0;
@@ -114,7 +124,62 @@ final class SessionCoordinator {
     late final HostIdentityStore _identity;
     late final SessionTimerFactory _timerFactory;
     final ReconnectPolicy _policy;
+    QualitySettings _quality;
+
+    QualitySettings get quality => _quality;
     late final AckCoalescer _acks;
+    final _keyframes = KeyframeGate();
+    Timer? _videoWatchdog;
+    bool _receivedVideo = false;
+
+    void _sendAck(Uint8List bytes) {
+        final link = _link;
+        if (link == null || !link.open || _disposed) return;
+        try {
+            link.sendBinary(bytes);
+        } on Object {
+            _diag('video acknowledgement failed');
+            _onLinkClosed(_generation);
+        }
+    }
+
+    void _resetVideoTransport() {
+        _acks.reset();
+        _keyframes.reset();
+        _videoWatchdog?.cancel();
+        _videoWatchdog = null;
+        _receivedVideo = false;
+    }
+
+    void requestKeyframe(int stream) {
+        final link = _link;
+        if (!_connected || _paused || _disposed || link == null || !link.open ||
+            !_keyframes.allow(stream, DateTime.now())) {
+            return;
+        }
+        try {
+            link.sendNotification(<String, Object>{
+                'cmd': 'keyframe',
+                'sid': _sessionId,
+                'stream': stream,
+            });
+        } on Object {
+            _diag('keyframe request failed');
+        }
+    }
+
+    // Request a fresh, independently decodable frame well before the host's
+    // 20s ACK deadline. Never fabricate an ACK for a frame we didn't receive.
+    void _watchVideo() {
+        _videoWatchdog?.cancel();
+        if (!_media.hasListener) return;
+        _receivedVideo = false;
+        _videoWatchdog = Timer.periodic(const Duration(seconds: 4), (_) {
+            if (!_receivedVideo) requestKeyframe(0);
+            _receivedVideo = false;
+        });
+    }
+
     Future<void> _selectionQueue = Future<void>.value();
     final RemoteClipboardCache _clipboard = RemoteClipboardCache();
     final StreamController<SessionViewState> _states =
@@ -182,6 +247,7 @@ final class SessionCoordinator {
         }
         final gen = ++_generation;
         _cancelTimer();
+        _resetVideoTransport();
         final sid = _sessionId;
         final link = _link;
         if (sid != 0 && link != null && link.open) {
@@ -213,6 +279,7 @@ final class SessionCoordinator {
         }
         _generation++;
         _cancelTimer();
+        _resetVideoTransport();
         _sessionId = 0;
         _connected = false;
         _clearDisplays();
@@ -280,6 +347,8 @@ final class SessionCoordinator {
                 'sid': sid,
                 'settings': settings.toJson(),
             });
+            if (sid != _sessionId || link != _link || !_connected) return false;
+            _quality = settings;
             return true;
         } on Object catch (error) {
             _diag('quality update failed: $error');
@@ -331,29 +400,38 @@ final class SessionCoordinator {
         if (events.isEmpty || sid == 0 || link == null || !link.open) {
             return;
         }
-        unawaited(
-            link
-                .sendCommand(<String, Object>{
-                    'cmd': 'input',
-                    'sid': sid,
-                    'events': events.map((event) => event.toJson()).toList(),
-                })
-                .then(
-                    (_) {},
-                    onError: (Object error) => _diag('input send failed: $error'),
-                ),
-        );
+        try {
+            // Preserve move/down/up as one ordered batch, without waiting for
+            // a WebSocket reply per touch sample. Display switches still use
+            // an acknowledged releaseAll as an ordering barrier.
+            link.sendNotification(<String, Object>{
+                'cmd': 'input',
+                'sid': sid,
+                'events': events.map((event) => event.toJson()).toList(),
+            });
+        } on Object catch (error) {
+            _diag('input send failed: $error');
+        }
     }
 
     void onAppBackground() {
         _paused = true;
+        _videoWatchdog?.cancel();
         _cancelTimer();
         _diag('app backgrounded, reconnect timers paused');
     }
 
     void onAppForeground() {
+        final wasPaused = _paused;
         _paused = false;
-        if (_disposed || _code == null || _connected) {
+        if (wasPaused && _connected && !_disposed) {
+            _watchVideo();
+            requestKeyframe(0);
+        }
+        // A lifecycle transition must not start a second handshake or
+        // reconnect a session that the user or host already ended.
+        if (!wasPaused || _disposed || _code == null ||
+            (_latestState is! SessionReconnecting && _latestState is! SessionWaitingForHost)) {
             return;
         }
         _diag('app foregrounded, resuming reconnect');
@@ -367,6 +445,7 @@ final class SessionCoordinator {
         _disposed = true;
         _generation++;
         _cancelTimer();
+        _resetVideoTransport();
         _acks.dispose();
         await _eventSub?.cancel();
         _eventSub = null;
@@ -388,6 +467,8 @@ final class SessionCoordinator {
         }
         final gen = ++_generation;
         _cancelTimer();
+        _resetVideoTransport();
+        _sessionId = 0;
         _connected = false;
         _clearDisplays();
         _clipboard.clear();
@@ -434,6 +515,7 @@ final class SessionCoordinator {
             resume: resume,
             hostKey: hostKey,
             pairing: _pairing,
+            settings: _quality.toJson(),
         );
         // The console client owns the wire reply id; a second id would break
         // reply correlation, so it is stripped from the encoded options.
@@ -466,6 +548,10 @@ final class SessionCoordinator {
             _handleFailure(gen, 'failed');
             return;
         }
+        // Bind buffered media to this attempt before awaiting Keychain I/O.
+        // On reconnect the next socket can reuse the previous numeric SID.
+        _acks.setSessionId(sid);
+        if (_generation != gen || _disposed) return;
         final hostKey = ok['hostKey'];
         final resume = ok['resume'];
         if (hostKey is String && hostKey.isNotEmpty) {
@@ -486,8 +572,8 @@ final class SessionCoordinator {
         }
         _pairing = null;
         _sessionId = sid;
-        _acks.setSessionId(sid);
         _connected = true;
+        if (!_paused) _watchVideo();
         _policy.reset();
         _diag('session $gen connected, sid $sid');
         _setState(SessionConnected(info: RemoteSessionInfo.fromMap(code, ok)));
@@ -497,6 +583,9 @@ final class SessionCoordinator {
         if (_generation != gen || _disposed) {
             return;
         }
+        _resetVideoTransport();
+        _sessionId = 0;
+        _connected = false;
         // Explicit user-decision states: never retried, the user must act.
         switch (kind) {
             case 'pairingRequired':
@@ -571,6 +660,7 @@ final class SessionCoordinator {
         // Transport acknowledgement means the console received the frame,
         // regardless of decoder admission or whether it can be painted.
         if (parseConsoleBinary(bytes) case VideoMediaPacket(:final sequence, :final stream)) {
+            _receivedVideo = true;
             _acks.receive(sequence: sequence, stream: stream);
         }
         _media.add(bytes);
@@ -667,6 +757,7 @@ final class SessionCoordinator {
             }
         }
         if (kind == 'hostEnded' || kind == 'sessionEnded' || kind == 'codeChanged') {
+            _resetVideoTransport();
             _sessionId = 0;
             _connected = false;
             _clearDisplays();

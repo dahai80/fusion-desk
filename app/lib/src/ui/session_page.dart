@@ -62,12 +62,13 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   late final SystemImeClient _imeClient;
   Timer? _chromeTimer;
   Timer? _holdTimer;
+  MouseMoveInput? _tapTarget;
   bool _chromeVisible = true;
   bool _keyboardVisible = false;
   bool _systemImeHidden = false;
   double _lastKeyboardInset = 0;
   final Set<LogicalKeyboardKey> _latchedModifiers = <LogicalKeyboardKey>{};
-  QualitySettings _quality = const QualitySettings();
+  late QualitySettings _quality = widget.coordinator.quality;
 
   @override
   void initState() {
@@ -427,7 +428,11 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                 return Row(
                   children: [
                     const Spacer(),
-                    Expanded(child: _statsPill(stats, compact: constraints.maxWidth < 520)),
+                    Expanded(
+                      child: IgnorePointer(
+                        child: _statsPill(stats, compact: constraints.maxWidth < 520),
+                      ),
+                    ),
                     const SizedBox(width: 12),
                     GlassButton(
                       buttonKey: const Key('session.diagnostics'),
@@ -452,7 +457,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                 );
               },
             ),
-            _statusBanners(decoderFailed),
+            IgnorePointer(child: _statusBanners(decoderFailed)),
           ],
         ),
       ),
@@ -869,13 +874,15 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
             },
             onPointerUp: (event) {
               _holdTimer?.cancel();
-              _send(
-                widget.input.pointerUp(
-                  event.pointer,
-                  event.localPosition,
-                  event.timeStamp.inMilliseconds,
-                ),
+              final events = widget.input.pointerUp(
+                event.pointer,
+                event.localPosition,
+                event.timeStamp.inMilliseconds,
               );
+              _send(events);
+              if (events case [final MouseMoveInput point, MouseButtonInput(down: true), ...]) {
+                setState(() => _tapTarget = point);
+              }
               _armChromeTimer();
             },
             onPointerCancel: (event) {
@@ -908,6 +915,38 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                       height: rect.height,
                       child: Texture(key: const Key('session.texture'), textureId: textureId),
                     ),
+                    if (_tapTarget case final point?)
+                      Positioned(
+                        left: rect.left + point.x * rect.width - 13,
+                        top: rect.top + point.y * rect.height - 13,
+                        child: IgnorePointer(
+                          key: const Key('session.tapTarget'),
+                          child: TweenAnimationBuilder<double>(
+                            key: ObjectKey(point),
+                            tween: Tween(begin: 1.0, end: 0.0),
+                            duration: const Duration(milliseconds: 450),
+                            curve: Curves.easeIn,
+                            onEnd: () {
+                              if (mounted && identical(_tapTarget, point)) {
+                                setState(() => _tapTarget = null);
+                              }
+                            },
+                            builder: (context, opacity, child) =>
+                                Opacity(opacity: opacity, child: child),
+                            child: Container(
+                              width: 26,
+                              height: 26,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white, width: 2),
+                                boxShadow: const [
+                                  BoxShadow(color: Colors.black45, blurRadius: 3),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 );
               },

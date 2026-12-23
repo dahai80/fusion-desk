@@ -185,9 +185,11 @@ final class QualityPreset {
     final QualitySettings settings;
 }
 
+const balancedQuality = QualitySettings(fps: 30, bitrateKbps: 4000, maxShort: 1080);
+
 const List<QualityPreset> qualityPresets = <QualityPreset>[
     QualityPreset('saver', QualitySettings(fps: 24, bitrateKbps: 1200, maxShort: 720)),
-    QualityPreset('balanced', QualitySettings(fps: 30, bitrateKbps: 4000, maxShort: 1080)),
+    QualityPreset('balanced', balancedQuality),
     QualityPreset('smooth', QualitySettings(fps: 60, bitrateKbps: 8000, maxShort: 1080)),
     QualityPreset('hd', QualitySettings(fps: 60, bitrateKbps: 16000, maxShort: 1440)),
     QualityPreset('native', QualitySettings(fps: 60, bitrateKbps: 30000, maxShort: 0)),

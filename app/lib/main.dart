@@ -1,5 +1,5 @@
 import 'dart:async';
-
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -156,6 +156,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             return ConsoleClientLink(client);
         },
         identity: _identity,
+        initialQuality: Platform.isIOS ? balancedQuality : const QualitySettings(),
         timerFactory: widget.timerFactory ?? wallTimer,
         policy: widget.reconnectPolicy,
     );
@@ -179,7 +180,14 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     Size? _decodedSize;
     StreamSubscription<Uint8List>? _mediaSub;
     StreamSubscription<RemoteDisplays?>? _displaysSub;
-    Future<void> _mediaChain = Future<void>.value();
+    // Bound work before platform-channel submission, where a slow decoder
+    // used to leave an unbounded Future chain retaining every video packet.
+    final _pendingFrames = Queue<VideoMediaPacket>();
+    bool _decoding = false;
+    bool _awaitingKeyframe = false;
+    int _pendingBytes = 0;
+    static const _maxPendingFrames = 3;
+    static const _maxPendingBytes = 4 * 1024 * 1024;
     int _mediaEpoch = 0;
     int? _sessionGeneration;
     int? _pendingDisplay;
@@ -195,6 +203,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     void initState() {
         super.initState();
         WidgetsBinding.instance.addObserver(this);
+        _video.onRequestKeyframe = _coordinator.requestKeyframe;
         _mediaSub = _coordinator.media.listen(_onMedia);
         _displaysSub = _coordinator.displays.listen(_onDisplays);
     }
@@ -215,6 +224,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     @override
     void dispose() {
         WidgetsBinding.instance.removeObserver(this);
+        _advanceMediaEpoch();
         unawaited(_mediaSub?.cancel());
         _mediaSub = null;
         unawaited(_displaysSub?.cancel());
@@ -292,7 +302,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             _sessionGeneration = generation;
             _input.newGeneration();
             _displayConfirmationTimer?.cancel();
-            _mediaEpoch++;
+            _advanceMediaEpoch();
             _pendingDisplay = null;
             _confirmedDisplay = null;
             _restartDecoder = _decodedSize != null;
@@ -309,7 +319,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
                 // next keyframe so stale frames cannot resurrect the old view.
                 if (_confirmedDisplay != null && displays.current != _confirmedDisplay) {
                     _displayConfirmationTimer?.cancel();
-                    _mediaEpoch++;
+                    _advanceMediaEpoch();
                     _restartDecoder = _decodedSize != null;
                     _video.reset();
                     debugPrint('video: display changed without pending request current=${displays.current} epoch=$_mediaEpoch');
@@ -321,7 +331,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         _displayConfirmationTimer?.cancel();
         _pendingDisplay = null;
         _confirmedDisplay = displays.current;
-        _mediaEpoch++;
+        _advanceMediaEpoch();
         _restartDecoder = true;
         _video.reset();
         debugPrint('video: display switch confirmed display=$pending epoch=$_mediaEpoch');
@@ -348,7 +358,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         if (header == null) {
             return;
         }
-        final epoch = _mediaEpoch;
+        if (_pendingDisplay != null || !mounted) return;
         if (header.codec != VideoCodec.h264 && header.codec != VideoCodec.h265) {
             debugPrint('video: unsupported codec ${header.codec.name}');
             return;
@@ -358,8 +368,50 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         if (_mediaPackets == 1 || _mediaPackets % 300 == 0) {
             debugPrint('video: media packets=$_mediaPackets generation=${_coordinator.generation}');
         }
-        _mediaChain = _mediaChain.then((_) => _submitMedia(packet, epoch));
-        unawaited(_mediaChain);
+        if (_pendingFrames.length >= _maxPendingFrames ||
+            _pendingBytes + header.payload.length > _maxPendingBytes && _pendingFrames.isNotEmpty) {
+            _clearPendingFrames();
+            _awaitingKeyframe = true;
+        }
+        if (_awaitingKeyframe || _pendingFrames.isNotEmpty) {
+            if (annexBHasKeyframe(header.payload, codec: header.codec)) {
+                // The new IDR can replace the entire queued dependency chain.
+                _clearPendingFrames();
+                _awaitingKeyframe = false;
+            } else if (_awaitingKeyframe) {
+                // Already ACKed on receipt. Never feed dependent frames
+                // to a decoder that missed their reference frames.
+                _coordinator.requestKeyframe(header.stream);
+                return;
+            }
+        }
+        _pendingFrames.addLast(packet);
+        _pendingBytes += header.payload.length;
+        if (!_decoding) unawaited(_drainMedia());
+    }
+
+    void _clearPendingFrames() {
+        _pendingFrames.clear();
+        _pendingBytes = 0;
+    }
+
+    void _advanceMediaEpoch() {
+        _mediaEpoch++;
+        _clearPendingFrames();
+        _awaitingKeyframe = false;
+    }
+
+    Future<void> _drainMedia() async {
+        _decoding = true;
+        try {
+            while (mounted && _pendingFrames.isNotEmpty) {
+                final packet = _pendingFrames.removeFirst();
+                _pendingBytes -= packet.header!.payload.length;
+                await _submitMedia(packet, _mediaEpoch);
+            }
+        } finally {
+            _decoding = false;
+        }
     }
 
     Future<void> _submitMedia(VideoMediaPacket packet, int epoch) async {

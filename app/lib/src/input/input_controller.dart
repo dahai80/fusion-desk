@@ -177,7 +177,7 @@ final class InputController extends ChangeNotifier {
     }
 
     List<InputEvent> pointerDown(int pointer, Offset position, int timeMs) {
-        return _translate(_gestures.down(pointer, position.dx, position.dy, timeMs));
+        return _translate(_gestures.down(pointer, position.dx, position.dy, timeMs, zoomed: _zoom > 1));
     }
 
     List<InputEvent> pointerMove(int pointer, Offset position, int timeMs) {

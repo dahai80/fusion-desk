@@ -85,6 +85,93 @@ void main() {
         return link;
     }
 
+    testWidgets('zoomed tap survives finger drift and a stalled video decoder', (tester) async {
+        final link = await connect(tester);
+        const channel = MethodChannel('fusion.desk/video');
+        final gate = Completer<void>();
+        final decoded = <int>[];
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+            switch (call.method) {
+                case 'createTexture':
+                    return 17;
+                case 'start':
+                    return {'hardware': true};
+                case 'decode':
+                    decoded.add((call.arguments['bytes'] as Uint8List).last);
+                    if (decoded.length == 1) await gate.future;
+                    return true;
+                default:
+                    return null;
+            }
+        });
+        addTearDown(() {
+            if (!gate.isCompleted) gate.complete();
+            messenger.setMockMethodCallHandler(channel, null);
+        });
+        void frame(int sequence, {bool keyframe = false}) {
+            final packet = videoPacket(sequence: sequence, width: 1670, keyframe: keyframe);
+            packet.last = sequence;
+            link.emitBinary(packet);
+        }
+
+        frame(1, keyframe: true);
+        await tester.pump();
+        await tester.pump();
+        expect(decoded, [1]);
+        for (var i = 2; i <= 90; i++) {
+            frame(i);
+        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(ByteData.sublistView(link.sentBinary.last).getUint32(5, Endian.little), 90);
+        expect(link.commands.where((c) => c['cmd'] == 'keyframe'), hasLength(1));
+        final left = await tester.startGesture(const Offset(150, 400));
+        final right = await tester.startGesture(const Offset(250, 400));
+        await left.moveTo(const Offset(50, 400));
+        await right.moveTo(const Offset(350, 400));
+        await left.up();
+        await right.up();
+        await tester.pump();
+        await tester.dragFrom(const Offset(140, 402), const Offset(60, -36));
+        await tester.pump();
+        final rect = tester.getRect(find.byKey(const Key('session.texture')));
+        expect(rect.width, closeTo(1200, 0.01));
+        const point = Offset(93, 315);
+        final tap = await tester.startGesture(point);
+        await tap.moveBy(const Offset(13, 5));
+        await tap.up();
+        await tester.pump();
+        final events = link.commands.singleWhere((c) => c['cmd'] == 'input')['events'] as List;
+        expect(events[0]['type'], 'mouseMove');
+        expect(events[0]['x'], closeTo((point.dx - rect.left) / rect.width, 0.0001));
+        expect(events[0]['y'], closeTo((point.dy - rect.top) / rect.height, 0.0001));
+        expect(events.skip(1), [
+            {'type': 'mouseButton', 'button': 'left', 'down': true},
+            {'type': 'mouseButton', 'button': 'left', 'down': false},
+        ]);
+        final marker = find.byKey(const Key('session.tapTarget'));
+        expect(tester.getCenter(marker), point);
+        expect(link.pending, isEmpty);
+        frame(91, keyframe: true);
+        frame(92);
+        await tester.pump();
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(decoded, [1, 91, 92]);
+        expect(marker, findsNothing);
+        expect(link.commands.where((c) => c['cmd'] == 'connect'), hasLength(1));
+    });
+
+    testWidgets('a silent session requests a fresh frame without reconnecting', (tester) async {
+        final link = await connect(tester);
+        await tester.pump(const Duration(seconds: 4));
+        expect(link.commands.where((c) => c['cmd'] == 'keyframe'), [
+            {'cmd': 'keyframe', 'sid': 7, 'stream': 0},
+        ]);
+        expect(link.commands.where((c) => c['cmd'] == 'connect'), hasLength(1));
+    });
+
     testWidgets('connected IME commit reaches the live input command', (tester) async {
         final link = await connect(tester);
         await tester.tap(find.byKey(const Key('session.keyboard')));

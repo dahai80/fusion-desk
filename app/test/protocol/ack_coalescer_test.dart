@@ -45,6 +45,8 @@ void main() {
     final sent = <List<int>>[];
     final coalescer = AckCoalescer((bytes) => sent.add(bytes));
     coalescer.setSessionId(3);
+    coalescer.receive(sequence: 41, stream: 0);
+    expect(sent.removeLast(), encodeAck(3, 41, 0));
     coalescer.receive(sequence: 42, stream: 0);
     coalescer.setSessionId(4);
     await Future<void>.delayed(const Duration(milliseconds: 12));
@@ -60,15 +62,18 @@ void main() {
     final coalescer = AckCoalescer((bytes) => sent.add(bytes));
     coalescer.setSessionId(3);
     coalescer.receive(sequence: 1, stream: 0);
+    expect(sent.single, encodeAck(3, 1, 0));
     coalescer.receive(sequence: 2, stream: 0);
-    await Future<void>.delayed(const Duration(milliseconds: 4));
-    expect(sent, isEmpty);
-    await Future<void>.delayed(const Duration(milliseconds: 8));
-    expect(sent.single, encodeAck(3, 2, 0));
-    coalescer.dispose();
     coalescer.receive(sequence: 3, stream: 0);
-    await Future<void>.delayed(const Duration(milliseconds: 12));
     expect(sent, hasLength(1));
+    await Future<void>.delayed(const Duration(milliseconds: 12));
+    expect(sent, [encodeAck(3, 1, 0), encodeAck(3, 3, 0)]);
+    coalescer.receive(sequence: 4, stream: 0);
+    final beforeDispose = sent.length;
+    coalescer.dispose();
+    coalescer.receive(sequence: 5, stream: 0);
+    await Future<void>.delayed(const Duration(milliseconds: 12));
+    expect(sent, hasLength(beforeDispose));
   });
 
   test('keyframe requests are independent per stream and resettable', () {

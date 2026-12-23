@@ -8,6 +8,8 @@ final class AckCoalescer {
   static const Duration flushAfter = Duration(milliseconds: 8);
 
   final void Function(Uint8List bytes) _send;
+  final Stopwatch _clock = Stopwatch()..start();
+  final Map<int, int> _lastSentUs = <int, int>{};
   final Map<int, int> _latest = <int, int>{};
   final Map<int, Timer> _timers = <int, Timer>{};
   int? _sessionId;
@@ -21,13 +23,24 @@ final class AckCoalescer {
       return;
     }
     _latest[stream] = sequence;
-    if (_timers.containsKey(stream)) {
-      return;
-    }
-    _timers[stream] = Timer(flushAfter, () {
-      _timers.remove(stream);
+    _schedule(stream);
+  }
+
+  // Match the web receiver: deliver isolated frames immediately and
+  // coalesce only bursts. A busy UI isolate must not defer every ACK.
+  void _schedule(int stream) {
+    final last = _lastSentUs[stream];
+    final elapsed = last == null ? flushAfter.inMicroseconds : _clock.elapsedMicroseconds - last;
+    final wait = flushAfter.inMicroseconds - elapsed;
+    if (wait <= 0) {
+      _timers.remove(stream)?.cancel();
       _flushStream(stream);
-    });
+    } else {
+      _timers[stream] ??= Timer(Duration(microseconds: wait), () {
+        _timers.remove(stream);
+        _flushStream(stream);
+      });
+    }
   }
 
   void setSessionId(int sessionId) {
@@ -35,25 +48,23 @@ final class AckCoalescer {
       return;
     }
     if (_sessionId != null && _sessionId != sessionId) {
-      for (final timer in _timers.values) {
-        timer.cancel();
-      }
-      _timers.clear();
-      _latest.clear();
+      reset();
       debugPrint('ack: session changed, buffered sequences discarded');
     }
     _sessionId = sessionId;
     for (final stream in _latest.keys.toList(growable: false)) {
-      _timers[stream]?.cancel();
-      _timers[stream] = Timer(flushAfter, () {
-        _timers.remove(stream);
-        _flushStream(stream);
-      });
+      _schedule(stream);
     }
   }
 
   void dispose() {
     _disposed = true;
+    reset();
+  }
+
+  void reset() {
+    _sessionId = null;
+    _lastSentUs.clear();
     _latest.clear();
     for (final timer in _timers.values) {
       timer.cancel();
@@ -67,6 +78,7 @@ final class AckCoalescer {
     if (_disposed || sequence == null || sessionId == null) {
       return;
     }
+    _lastSentUs[stream] = _clock.elapsedMicroseconds;
     _send(encodeAck(sessionId, sequence, stream));
   }
 }

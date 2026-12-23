@@ -85,6 +85,11 @@ final class FakeLink implements ConsoleLink {
     final sentBinary = <Uint8List>[];
 
     @override
+    void sendNotification(Map<String, Object> message) {
+        commands.add(message);
+    }
+
+    @override
     void sendBinary(Uint8List bytes) {
         sentBinary.add(Uint8List.fromList(bytes));
     }

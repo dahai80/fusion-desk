@@ -222,7 +222,9 @@ final class NativeVideoController {
             );
         }
         _stats.admitted++;
-        final decoded = await _channel.decode(frame);
+        // Ownership transfers to the decoder here. Retaining completed
+        // frames would double-count them as queued, then evicted.
+        final decoded = await _channel.decode(_queue.poll()!);
         if (decoded) {
             _stats.decoded++;
             _stats.decodeFailures = 0;

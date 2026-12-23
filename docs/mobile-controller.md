@@ -33,7 +33,9 @@ Android builds run through `scripts/build-mobile-android.sh` (analyze, shared te
 | Hold for half a second, then drag | Select a range with the remote left button held |
 | Tap or scroll with two fingers | Right-click or scroll on the remote Mac |
 
-The hide-keyboard button stays at the right edge of the shortcut row above the keyboard.
+The hide-keyboard button stays at the right edge of the shortcut row above the keyboard. A short-lived ring marks the mapped click point. It indicates local touch recognition, not remote execution.
+
+iOS starts with Balanced quality (30 fps, 4 Mbps, 1080p short-side cap). You can switch to Smooth for 60 fps. A reconnect preserves the selected quality. The client acknowledges video on receipt independently of decoding. If decoding falls behind, it discards queued dependent frames and requests a fresh keyframe. Input goes out in ordered batches without consuming pending request slots.
 
 ## Protocol
 

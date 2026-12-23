@@ -100,7 +100,7 @@ final class GestureEngine {
         return true;
     }
 
-    List<GestureOutput> down(int pointer, double x, double y, int timeMs) {
+    List<GestureOutput> down(int pointer, double x, double y, int timeMs, {bool zoomed = false}) {
         if (_two.isNotEmpty) {
             if (_two.length == 1 && !_two.containsKey(pointer)) {
                 _beginTwoFinger({..._two, pointer: Offset(x, y)}, timeMs);
@@ -127,7 +127,10 @@ final class GestureEngine {
             }
             return const [];
         }
-        _single = _SingleFinger(pointer, Offset(x, y), timeMs);
+        // A short touch can drift by several logical pixels on lift. In a
+        // magnified view, using the drag threshold for a trackpad would pan
+        // instead of clicking. Keep this decision in screen coordinates.
+        _single = _SingleFinger(pointer, Offset(x, y), timeMs, zoomed: zoomed);
         return const [];
     }
 
@@ -150,7 +153,7 @@ final class GestureEngine {
         final previous = single.dragging ? single.last : single.start;
         final outputs = <GestureOutput>[];
         if (!single.dragging) {
-            if ((position - single.start).distance <= tapSlop) {
+            if ((position - single.start).distance <= single.slop(tapSlop)) {
                 single.last = position;
                 return const [];
             }
@@ -200,22 +203,24 @@ final class GestureEngine {
                 if (single.selecting) const GestureSelectionEnd(),
             ];
         }
-        if ((position - single.start).distance > tapSlop) {
+        if ((position - single.start).distance > single.slop(tapSlop)) {
             return const [];
         }
         if (single.held || timeMs - single.startTime >= longPressMs) {
             _lastTapTime = null;
             return [GestureSelectWord(single.start)];
         }
+        // Use the point the finger landed on, even if it drifted at lift.
+        final target = single.zoomed ? single.start : position;
         final lastTapTime = _lastTapTime;
         final lastTapPos = _lastTapPos;
         final isDouble = lastTapTime != null &&
             lastTapPos != null &&
             timeMs - lastTapTime <= doubleTapMs &&
-            (position - lastTapPos).distance <= tapSlop * 2;
-        _lastTapPos = position;
+            (target - lastTapPos).distance <= tapSlop * 2;
+        _lastTapPos = target;
         _lastTapTime = timeMs;
-        return <GestureOutput>[GestureTap(position, isDouble ? 2 : 1)];
+        return <GestureOutput>[GestureTap(target, isDouble ? 2 : 1)];
     }
 
     List<GestureOutput> cancel(int pointer) {
@@ -335,13 +340,17 @@ final class GestureEngine {
 }
 
 final class _SingleFinger {
-    _SingleFinger(this.pointer, this.start, this.startTime)
+    _SingleFinger(this.pointer, this.start, this.startTime, {required this.zoomed})
         : last = start,
           dragging = false;
 
     final int pointer;
     final Offset start;
     final int startTime;
+    final bool zoomed;
+
+    double slop(double normal) => zoomed && normal < 18 ? 18 : normal;
+
     Offset last;
     bool dragging;
     bool selecting = false;
