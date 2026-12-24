@@ -1,9 +1,11 @@
 allprojects {
     repositories {
-        google()
-        // Mirror first: Maven Central rate-limits (HTTP 429) bulk CI/dev
-        // downloads on this network; the mirror serves the same artifacts.
+        // Mirrors first: direct dl.google.com TLS handshakes are unreliable
+        // from this network, and Maven Central rate-limits (HTTP 429) bulk
+        // downloads; the mirrors serve the same artifacts.
+        maven("https://maven.aliyun.com/repository/google")
         maven("https://maven.aliyun.com/repository/public")
+        google()
         mavenCentral()
     }
 }
