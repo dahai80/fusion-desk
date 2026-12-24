@@ -2,13 +2,17 @@
 import { FlutterAbility, FlutterEngine } from '@ohos/flutter_ohos';
 import { GeneratedPluginRegistrant } from '../plugins/GeneratedPluginRegistrant';
 import { ScanKitPlugin } from '../plugins/ScanKitPlugin';
+import { SecureStorePlugin } from '../plugins/SecureStorePlugin';
+import { LifecyclePlugin } from '../plugins/LifecyclePlugin';
 import { common } from '@kit.AbilityKit';
 
 export default class EntryAbility extends FlutterAbility {
   configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
     GeneratedPluginRegistrant.registerWith(flutterEngine)
-    ScanKitPlugin.register(flutterEngine.dartExecutor.getBinaryMessenger(),
-      this.context as common.UIAbilityContext)
+    const messenger = flutterEngine.dartExecutor.getBinaryMessenger()
+    ScanKitPlugin.register(messenger, this.context as common.UIAbilityContext)
+    SecureStorePlugin.register(messenger)
+    LifecyclePlugin.register(messenger, this.context as common.UIAbilityContext)
   }
 }
