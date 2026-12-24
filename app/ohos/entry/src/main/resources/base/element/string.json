@@ -11,6 +11,10 @@
     {
       "name": "EntryAbility_label",
       "value": "fusion-desk"
+    },
+    {
+      "name": "camera_reason",
+      "value": "Scan QR codes to import the connection link."
     }
   ]
 }

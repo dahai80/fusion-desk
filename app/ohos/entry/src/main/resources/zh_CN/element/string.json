@@ -11,6 +11,10 @@
     {
       "name": "EntryAbility_label",
       "value": "fusion-desk"
+    },
+    {
+      "name": "camera_reason",
+      "value": "扫描二维码以导入连接链接。"
     }
   ]
 }

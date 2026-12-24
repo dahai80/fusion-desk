@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../session/import_payload.dart';
+import '../platform/system_scan_client.dart';
 import 'components.dart';
 import 'localization.dart';
 import 'theme.dart';
@@ -22,6 +23,7 @@ final class ScanPage extends StatefulWidget {
         this.barcodeStream,
         this.initialScannerError,
         this.cameraSupported,
+        this.systemScanner,
         super.key,
     });
 
@@ -35,6 +37,10 @@ final class ScanPage extends StatefulWidget {
     // Test seam: forces the no-camera fallback. Production derives it from
     // the platform (the mobile_scanner plugin has no OHOS implementation).
     final bool? cameraSupported;
+    // Test seam and OHOS production path: launches the platform's system
+    // scanner (Scan Kit on OHOS) and resolves with the scanned string, or
+    // null when the user cancels. Null in production on camera platforms.
+    final Future<String?> Function()? systemScanner;
 
     @override
     State<ScanPage> createState() => _ScanPageState();
@@ -46,6 +52,11 @@ final class _ScanPageState extends State<ScanPage> {
     bool _granted = false;
     bool _denied = false;
     bool _unsupported = false;
+    bool _systemScan = false;
+    bool _scanning = false;
+    // Resolved scan entry: injected seam in tests, the Scan Kit bridge in
+    // production on OHOS, and null where no system scanner exists.
+    late final Future<String?> Function()? _scanOnce;
     bool _resolved = false;
     String? _error;
 
@@ -62,10 +73,22 @@ final class _ScanPageState extends State<ScanPage> {
         }
         final supported = widget.cameraSupported ??
             Platform.operatingSystem != 'ohos';
+        _scanOnce = widget.systemScanner ??
+            (Platform.operatingSystem == 'ohos'
+                ? SystemScanClient().scanOnce
+                : null);
         if (!supported) {
-            // The mobile_scanner plugin ships no OHOS implementation; calling
-            // into it only yields a black preview. Go straight to the manual
-            // fallback (same view as a denied camera grant).
+            if (_scanOnce != null) {
+                // OHOS path: the plugin has no OHOS build, but the platform
+                // ships a system scanner (Scan Kit) reachable over a
+                // platform channel. Offer it instead of the camera preview.
+                debugPrint('scan: using the system scanner on this platform');
+                _granted = true;
+                _systemScan = true;
+                return;
+            }
+            // No system scanner either: go straight to the manual fallback
+            // (same view as a denied camera grant).
             debugPrint('scan: camera scanning unsupported on this platform, '
                 'using manual import fallback');
             _denied = true;
@@ -155,7 +178,9 @@ final class _ScanPageState extends State<ScanPage> {
             body: SafeArea(
                 child: Padding(
                     padding: const EdgeInsets.all(16),
-                    child: _denied ? _deniedView() : _scannerView(),
+                    child: _denied
+                        ? _deniedView()
+                        : (_systemScan ? _systemScanView() : _scannerView()),
                 ),
             ),
         );
@@ -180,6 +205,57 @@ final class _ScanPageState extends State<ScanPage> {
                     buttonKey: const Key('scan.manual'),
                     label: strings.scanManual,
                     onPressed: () => Navigator.of(context).maybePop(),
+                ),
+            ],
+        );
+    }
+
+    Future<void> _startSystemScan() async {
+        final scan = _scanOnce;
+        if (scan == null || _scanning) {
+            return;
+        }
+        setState(() => _scanning = true);
+        try {
+            final raw = await scan();
+            if (!mounted) {
+                return;
+            }
+            if (raw != null) {
+                _onRaw(raw);
+            }
+        } catch (error) {
+            debugPrint('scan: system scanner failed $error');
+            if (!mounted) {
+                return;
+            }
+            setState(() {
+                _scanning = false;
+                _systemScan = false;
+                _denied = true;
+            });
+            return;
+        }
+        if (mounted) {
+            setState(() => _scanning = false);
+        }
+    }
+
+    Widget _systemScanView() {
+        final strings = widget.strings;
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+                StatusBanner(
+                    text: strings.scanUnsupported,
+                    semanticsLabel: strings.scanUnsupported,
+                    error: false,
+                ),
+                const SizedBox(height: 24),
+                PrimaryButton(
+                    buttonKey: const Key('scan.system'),
+                    label: strings.scanSystemButton,
+                    onPressed: _startSystemScan,
                 ),
             ],
         );

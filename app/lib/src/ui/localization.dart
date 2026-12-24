@@ -117,6 +117,7 @@ final class UiStrings {
         'Camera scanning is not supported on this device yet. Paste the import link or enter manually instead.',
         '此设备暂不支持扫码，请粘贴导入链接或手动输入。',
     );
+    String get scanSystemButton => _pick('Open the system scanner', '打开系统扫码');
     String get notConfigured => _pick('Not configured', '未配置');
     String get sessionQuality => _pick('Picture quality', '画质');
     String get sessionReturn => _pick('Return to session', '返回会话');
