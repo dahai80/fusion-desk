@@ -10,7 +10,7 @@ The SDK pin is Flutter `3.50.3` with Dart `3.14.3` for macOS arm64, SHA-256 `2a6
 
 Android build environment used for development: JDK 17 (Homebrew `openjdk@17`), Gradle wrapper `9.5.0`, Android Gradle Plugin `9.3.1`, Kotlin `2.4.20`, Android SDK platform `android-36` with build-tools `36.0.0`. The application floor is `minSdk 26` (Keystore-backed encrypted storage and the MediaCodec surface path used here are verified from that level; lower floors have no device evidence) and the release ABI set is `arm64-v8a`. Physical-device acceptance must re-record the device matrix per the design spec.
 
-iOS build environment used for development: Xcode 27.3 with the iOS 27.2 simulator runtime; the project is the Flutter-generated `app/ios/Runner.xcodeproj` with the native Swift sources added to the Runner and RunnerTests targets directly (no CocoaPods; the app uses no plugins, so no dependency manager is required). The deployment floor is iOS 15.0 as generated. Simulator tests (`xcodebuild test -scheme Runner -destination 'platform=iOS Simulator,name=iPhone 17'`) cover the Annex-B parser and the VideoToolbox format/sample conversion; real-decoder, texture, and Keychain behavior needs the physical run (`flutter test integration_test/ios_device_test.dart -d <device>`), which is the only decoder acceptance evidence. Keychain items are stored with `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` and never in UserDefaults. App-switcher masking uses an opaque layer while inactive; no operator root-trust prerequisite is required beyond the enrolled CA already documented in `docs/certificate-enrollment.md`.
+iOS build environment used for development: Xcode 27.3 with the iOS 27.2 simulator runtime; the project is the Flutter-generated `app/ios/Runner.xcodeproj` with native Swift sources in Runner and RunnerTests. Install CocoaPods and open `app/ios/Runner.xcworkspace` after running `flutter pub get` in `app/` and `pod install` in `app/ios`. The locked mobile_scanner 6 plugin uses ML Kit and requires iOS 15.5 or later. Simulator tests (`xcodebuild test -scheme Runner -destination 'platform=iOS Simulator,name=iPhone 17'`) cover the Annex-B parser and the VideoToolbox format/sample conversion; real-decoder, texture, and Keychain behavior needs the physical run (`flutter test integration_test/ios_device_test.dart -d <device>`), which is the only decoder acceptance evidence. Keychain items are stored with `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` and never in UserDefaults. App-switcher masking uses an opaque layer while inactive; no operator root-trust prerequisite is required beyond the enrolled CA already documented in `docs/certificate-enrollment.md`.
 
 Dart files use four-space indentation. `analysis_options.yaml` configures page width and lints; the Dart formatter does not expose an indentation-width setting.
 
@@ -19,6 +19,23 @@ The native authentication client uses pinned `http` `1.6.0` and `web_socket_chan
 `SecureStore` is the protected-storage boundary. iOS uses the Keychain through the `fusion.desk/secure_store` channel; Android uses Keystore-backed `EncryptedSharedPreferences` on the same channel. HarmonyOS is blocked pending the gate conditions in `docs/verification/harmonyos-flutter-spike.md` (matching engine revision, DevEco/SDK build machine, and a physical HarmonyOS NEXT device); no WebView or software-decoder substitution is planned. An in-memory test store is not a production credential store.
 
 Android builds run through `scripts/build-mobile-android.sh` (analyze, shared tests, Android unit tests, APK/AAB). iOS builds run through `scripts/build-mobile-ios.sh` (analyze, shared tests, then either a signed `flutter build ipa` with externally supplied `FUSION_DESK_IOS_TEAM_ID`/`FUSION_DESK_IOS_EXPORT_METHOD`/optional `FUSION_DESK_IOS_PROFILE_SPECIFIER`, or an unsigned device build labeled as development output). Unsigned output is development evidence only; signing inputs are supplied externally through environment variables and are never downloaded or stored in the repository.
+
+## Signing in and controlling the desktop
+
+**Remember password** is off by default. Turn it on before a successful HTTPS sign-in to save one password in the device's secure store. The controller fills the masked field only for the same origin and enrolled certificate fingerprint. Sign-in still requires a tap. Signing out revokes the session. Turn the switch off on the sign-in screen or reset connection settings to forget the saved password.
+
+| Touch | Result |
+| --- | --- |
+| Tap the desktop | Click at the touched position, including while zoomed |
+| Pinch | Zoom around the fingers, up to 8×. Lift to keep the view or pinch inward to return to fit |
+| Drag one finger | Pan the enlarged image. At fit, move the remote pointer |
+| Hold for half a second and release | Double-click to select a word in apps that support it |
+| Hold for half a second, then drag | Select a range with the remote left button held |
+| Tap or scroll with two fingers | Right-click or scroll on the remote Mac |
+
+The hide-keyboard button stays at the right edge of the shortcut row above the keyboard. A short-lived ring marks the mapped click point. It indicates local touch recognition, not remote execution.
+
+iOS starts with Balanced quality (30 fps, 4 Mbps, 1080p short-side cap). You can switch to Smooth for 60 fps. A reconnect preserves the selected quality. The client acknowledges video on receipt independently of decoding. If decoding falls behind, it discards queued dependent frames and requests a fresh keyframe. Input goes out in ordered batches without consuming pending request slots.
 
 ## Protocol
 

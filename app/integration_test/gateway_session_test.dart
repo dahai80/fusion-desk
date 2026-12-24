@@ -70,6 +70,12 @@ final class _LoggingLink implements ConsoleLink {
     }
 
     @override
+    void sendNotification(Map<String, Object> message) {
+        _log.add('SEND ${message['cmd']}');
+        _inner.sendNotification(message);
+    }
+
+    @override
     void sendBinary(Uint8List bytes) {
         _inner.sendBinary(bytes);
     }

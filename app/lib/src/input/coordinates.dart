@@ -27,7 +27,8 @@ final class VideoRect {
         return Offset(left + width / 2, top + height / 2);
     }
 
-    bool contains(Offset point) {        return point.dx >= left &&
+    bool contains(Offset point) {
+        return point.dx >= left &&
             point.dx <= left + width &&
             point.dy >= top &&
             point.dy <= top + height;
@@ -55,20 +56,26 @@ final class ViewportMapper {
     double _zoom = 1;
     double _panX = 0;
     double _panY = 0;
+    RemotePoint _focus = const RemotePoint(0.5, 0.5);
     VideoRect _rect = const VideoRect(left: 0, top: 0, width: 0, height: 0);
 
     VideoRect get videoRect => _rect;
 
-    void updateVideoSize(double width, double height) {
+    bool updateVideoSize(double width, double height) {
+        if (width <= 0 || height <= 0 || (width == _videoWidth && height == _videoHeight)) {
+            return false;
+        }
         _videoWidth = width;
         _videoHeight = height;
         _relayout();
+        return true;
     }
 
     void layout({
         required double viewWidth,
         required double viewHeight,
         double zoom = 1,
+        RemotePoint focus = const RemotePoint(0.5, 0.5),
         double panX = 0,
         double panY = 0,
         double insetLeft = 0,
@@ -81,6 +88,7 @@ final class ViewportMapper {
         _usableWidth = (viewWidth - insetLeft - insetRight).clamp(0.0, viewWidth);
         _usableHeight = (viewHeight - insetTop - insetBottom).clamp(0.0, viewHeight);
         _zoom = zoom;
+        _focus = focus;
         _panX = panX;
         _panY = panY;
         _relayout();
@@ -120,14 +128,15 @@ final class ViewportMapper {
 
     void _relayout() {
         if (_usableWidth <= 0 || _usableHeight <= 0 || _videoWidth <= 0 || _videoHeight <= 0) {
+            _rect = const VideoRect(left: 0, top: 0, width: 0, height: 0);
             return;
         }
         final baseScale = math.min(_usableWidth / _videoWidth, _usableHeight / _videoHeight);
         final scale = baseScale * math.max(1.0, _zoom);
         final width = _videoWidth * scale;
         final height = _videoHeight * scale;
-        final centerX = (_usableWidth - width) / 2 - _panX;
-        final centerY = (_usableHeight - height) / 2 - _panY;
+        final centerX = _usableWidth / 2 - width * _focus.x - _panX;
+        final centerY = _usableHeight / 2 - height * _focus.y - _panY;
         final left = width <= _usableWidth
             ? (_usableWidth - width) / 2
             : centerX.clamp(_usableWidth - width, 0.0);

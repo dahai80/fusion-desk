@@ -7,6 +7,7 @@ final class AuthSession {
     required this.idleExpiresAt,
     required this.absoluteExpiresAt,
     required this.protocolVersion,
+    this.splitVideo = false,
   });
 
   final Uri endpoint;
@@ -14,6 +15,7 @@ final class AuthSession {
   final DateTime idleExpiresAt;
   final DateTime absoluteExpiresAt;
   final int protocolVersion;
+  final bool splitVideo;
 
   bool isExpired(DateTime now) {
     final utcNow = now.toUtc();

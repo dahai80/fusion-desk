@@ -16,6 +16,11 @@ final class UiStrings {
     String get appTitle => _pick('Fusion Desk', 'Fusion 远程桌面');
     String get loginTitle => _pick('Sign in', '登录');
     String get passwordLabel => _pick('Access password', '访问密码');
+    String get rememberPassword => _pick('Remember password', '记住密码');
+    String get passwordStoreError => _pick(
+        'Could not update the saved password. Check device storage.',
+        '无法更新已保存的密码，请检查设备的安全存储。',
+    );
     String get loginButton => _pick('Sign in', '登录');
     String get loginError => _pick(
         'Sign-in failed. Check the password and the controller address.',
@@ -52,7 +57,7 @@ final class UiStrings {
     String get failedTitle => _pick('Connection failed', '连接失败');
     String get retry => _pick('Retry', '重试');
     String get backToLogin => _pick('Sign in again', '重新登录');
-    String get sessionTitle => _pick('Remote session', '远程会话');
+    String get waitingForVideo => _pick('Connected. Waiting for video…', '已连接，正在等待远程画面…');
     String get waitingForHost => _pick('Waiting for the host…', '等待主机…');
     String get safetyCodeLabel => _pick('Safety code', '安全码');
     String get clipboardCopy => _pick('Copy remote', '复制远端');
@@ -121,13 +126,16 @@ final class UiStrings {
     String get scanWaiting => _pick('Opening the scanner…', '正在打开扫码…');
     String get notConfigured => _pick('Not configured', '未配置');
     String get sessionQuality => _pick('Picture quality', '画质');
+    String get sessionKeyboard => _pick('Keyboard', '键盘');
+    String get hideKeyboard => _pick('Hide keyboard', '收起键盘');
     String get sessionReturn => _pick('Return to session', '返回会话');
-String get sessionKeyboard => _pick('Keyboard', '键盘');
     String get sessionDisplays => _pick('Switch display', '切换显示器');
     String displayName(int number) => _pick('Display $number', '显示器 $number');
 
     String get sessionLandscape => _pick('Rotate', '旋转');
     String get sessionFullscreen => _pick('Fullscreen', '全屏');
+    String get consoleRoundTrip => _pick('Console RTT', '控制台往返');
+    String get videoTarget => _pick('Video target', '目标画质');
     String get diagnosticsLog => _pick('Log', '日志');
 
     String reconnecting(Object attempt, Object seconds) => _pick(

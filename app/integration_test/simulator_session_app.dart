@@ -56,6 +56,9 @@ final class LocalLink implements ConsoleLink {
   }
 
   @override
+  void sendNotification(Map<String, Object> message) {}
+
+  @override
   void sendBinary(Uint8List bytes) {}
 }
 

@@ -59,6 +59,9 @@ final class LocalLink implements ConsoleLink {
     }
 
     @override
+    void sendNotification(Map<String, Object> message) {}
+
+    @override
     void sendBinary(Uint8List bytes) {}
 }
 
@@ -124,7 +127,12 @@ void main() {
         expect(find.byKey(const Key('session.ime')), findsNothing);
         expect(find.byKey(const Key('session.imeCommit')), findsNothing);
         debugPrint('simulator: system keyboard requested from SessionPage');
-        await tester.pump(const Duration(seconds: 20));
+        expect(find.byKey(const Key('session.hideKeyboard')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('session.hideKeyboard')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('session.keybar')), findsNothing);
+        expect(tester.view.viewInsets.bottom, 0);
+        expect(events.whereType<ReleaseAllInput>(), hasLength(1));
         debugPrint('simulator: session IME test complete; emitted=${events.length}');
         ticker.cancel();
         binding.removeObserver(observer);

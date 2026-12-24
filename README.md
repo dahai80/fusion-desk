@@ -33,7 +33,7 @@ The same console on a phone (Android Chrome layout):
 A shared Flutter controller with native hardware video decoding is being
 built for Android and iOS. For HarmonyOS, a self-maintained Flutter fork
 (stock 3.22.1 + OpenHarmony SIG delta) now builds debug HAPs and runs the
-shared controller test suite (374/374); device-side signing and Scan Kit scan/import verified on device, and the two-finger pinch-zoom gesture is verified on an Android physical device; mitmproxy negative gate and deep link still pending on
+shared controller test suite (407/407); device-side signing and Scan Kit scan/import verified on device, and the two-finger pinch-zoom gesture is verified on an Android physical device; mitmproxy negative gate and deep link still pending on
 validation are still open. The browser console remains the production
 controller. Native apps are unavailable for production use —
 physical-device acceptance, signed releases, and the 72-hour soak are

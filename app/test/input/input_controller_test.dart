@@ -125,6 +125,100 @@ void main() {
             expect(controller.videoRect.width, greaterThan(800));
         });
 
+        test('pinch keeps its off-center anchor and ignores a trailing finger', () {
+            const anchor = Offset(200, 150);
+            final events = [
+                ...controller.pointerDown(1, const Offset(150, 150), 0),
+                ...controller.pointerDown(2, const Offset(250, 150), 10),
+                ...controller.pointerMove(1, const Offset(100, 150), 50),
+                ...controller.pointerMove(2, const Offset(300, 150), 60),
+                ...controller.pointerUp(2, const Offset(300, 150), 80),
+                ...controller.pointerMove(1, const Offset(125, 130), 100),
+                ...controller.pointerUp(1, const Offset(125, 130), 120),
+            ];
+            expect(events, isEmpty);
+            expect(controller.videoRect.width, closeTo(1600, 0.001));
+            controller.pointerDown(3, anchor, 200);
+            final click = controller.pointerUp(3, anchor, 250);
+            final point = click.whereType<MouseMoveInput>().single;
+            expect(point.x, closeTo(0.25, 0.001));
+            expect(point.y, closeTo(1 / 3, 0.001));
+            expect(click.whereType<MouseButtonInput>().map((e) => e.down), [true, false]);
+        });
+
+        test('zoomed drag follows the finger, clamps and reverses without moving the cursor', () {
+            controller.applyViewportTransform(2, Offset.zero);
+            controller.pointerDown(1, const Offset(200, 180), 0);
+            expect(controller.pointerMove(1, const Offset(300, 230), 40), isEmpty);
+            expect(controller.videoRect.left, closeTo(-300, 0.001));
+            expect(controller.videoRect.top, closeTo(-175, 0.001));
+            expect(controller.pointerMove(1, const Offset(780, 230), 80), isEmpty);
+            expect(controller.videoRect.left, 0);
+            expect(controller.pointerMove(1, const Offset(750, 230), 100), isEmpty);
+            expect(controller.videoRect.left, closeTo(-30, 0.001));
+            expect(controller.pointerUp(1, const Offset(750, 230), 110), isEmpty);
+            controller.applyViewportTransform(0.1, Offset.zero);
+            expect(controller.videoRect.left, 0);
+            expect(controller.videoRect.width, 800);
+        });
+
+        test('long press selects a word with exactly two left clicks', () {
+            const at = Offset(400, 225);
+            controller.pointerDown(1, at, 0);
+            final events = controller.pointerUp(1, at, 600);
+            expect(events.first, isA<MouseMoveInput>());
+            expect(events.whereType<MouseButtonInput>().map((e) => e.down),
+                [true, false, true, false]);
+            expect(events.whereType<MouseButtonInput>().every((e) => e.button == 'left'), isTrue);
+        });
+
+        test('holding then dragging selects remotely even while zoomed', () {
+            controller.applyViewportTransform(2, Offset.zero);
+            final events = [
+                ...controller.pointerDown(1, const Offset(200, 225), 0),
+                ...controller.pointerMove(1, const Offset(203, 225), 120),
+                ...controller.pointerMove(1, const Offset(600, 225), 600),
+                ...controller.pointerUp(1, const Offset(620, 225), 750),
+            ];
+            expect(events.map((e) => e.toJson()['type']),
+                ['mouseMove', 'mouseButton', 'mouseMove', 'mouseMove', 'mouseButton']);
+            expect((events.first as MouseMoveInput).x, closeTo(0.375, 0.001));
+            expect((events[2] as MouseMoveInput).x, closeTo(0.625, 0.001));
+            expect(events.whereType<MouseButtonInput>().map((e) => e.down), [true, false]);
+            expect(controller.videoRect.left, -400);
+        });
+
+        test('cancel, second finger and releaseAll never leave the selection button down', () {
+            void start() {
+                controller.pointerDown(1, const Offset(200, 225), 0);
+                controller.pointerMove(1, const Offset(300, 225), 600);
+                expect(controller.selecting, isTrue);
+            }
+            start();
+            expect((controller.pointerCancel(1).single as MouseButtonInput).down, isFalse);
+            expect(controller.selecting, isFalse);
+            start();
+            final interrupt = controller.pointerDown(2, const Offset(500, 225), 650);
+            expect((interrupt.single as MouseButtonInput).down, isFalse);
+            expect(controller.pointerUp(2, const Offset(500, 225), 700), isEmpty);
+            expect(controller.pointerUp(1, const Offset(300, 225), 710), isEmpty);
+            start();
+            expect(controller.onAppBackground().single, isA<ReleaseAllInput>());
+            expect(controller.selecting, isFalse);
+            expect(controller.pointerUp(1, const Offset(300, 225), 780), isEmpty);
+        });
+
+        test('holding in a letterbox or adding a second finger does not select', () {
+            controller.layout(const Size(800, 700));
+            controller.pointerDown(1, const Offset(400, 10), 0);
+            expect(controller.pointerUp(1, const Offset(400, 10), 850), isEmpty);
+            controller.pointerDown(1, const Offset(300, 350), 1000);
+            expect(controller.pointerDown(2, const Offset(500, 350), 1600), isEmpty);
+            expect(controller.pointerMove(2, const Offset(600, 350), 1630), isEmpty);
+            expect(controller.pointerCancel(2), isEmpty);
+            expect(controller.pointerUp(1, const Offset(300, 350), 1680), isEmpty);
+        });
+
         test('pointer cancel leaves no remote state behind', () {
             final events = <Object?>[
                 ...controller.pointerDown(1, const Offset(200, 225), 0),

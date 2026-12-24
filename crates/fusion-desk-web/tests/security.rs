@@ -263,3 +263,43 @@ fn same_origin_rejects_foreign_and_accepts_same() {
     headers.insert("host", "mesh-node".parse().unwrap());
     assert!(!same_origin(&headers), "malformed origin must be rejected");
 }
+
+#[tokio::test]
+async fn split_console_requires_tls_native_login_and_an_allowed_origin() {
+    let app = router();
+    let cookie = login(&app).await;
+    let mut request = Request::builder()
+        .method("POST")
+        .uri("/api/native/v1/login")
+        .body(Body::from(r#"{"password":"s3cret"}"#))
+        .unwrap();
+    request.extensions_mut().insert(Conn { tls: true });
+    let reply = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(reply.headers()["x-fusion-video"], "split-v1");
+    let bytes = axum::body::to_bytes(reply.into_body(), 4096).await.unwrap();
+    let login: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let token = login["token"].as_str().unwrap();
+    for (native, tls, foreign, status) in [
+        (false, true, false, StatusCode::UNAUTHORIZED),
+        (true, false, false, StatusCode::FORBIDDEN),
+        (true, true, true, StatusCode::FORBIDDEN),
+        (true, true, false, StatusCode::BAD_REQUEST),
+    ] {
+        let mut request = Request::builder()
+            .uri("/ws")
+            .header("x-fusion-pair", "malformed")
+            .header("sec-websocket-protocol", "fusion.video.v1")
+            .header("host", "private.example");
+        if foreign {
+            request = request.header(ORIGIN, "https://other.example");
+        }
+        if native {
+            request = request.header("authorization", format!("Bearer {token}"));
+        } else {
+            request = request.header(COOKIE, cookie.split(';').next().unwrap());
+        }
+        let mut request = request.body(Body::empty()).unwrap();
+        request.extensions_mut().insert(Conn { tls });
+        assert_eq!(app.clone().oneshot(request).await.unwrap().status(), status);
+    }
+}

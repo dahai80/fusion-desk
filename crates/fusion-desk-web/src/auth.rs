@@ -59,6 +59,7 @@ impl Session {
 // revocation travel on the same `live` watch channel the console WS bridge
 // already listens to.
 struct NativeSession {
+    streams: Arc<crate::mobile::Rendezvous>,
     created: Instant,
     last_used: Instant,
     live: watch::Sender<Instant>,
@@ -271,7 +272,7 @@ impl Auth {
 
     // Validate a native bearer token and hand the console WS bridge a watch
     // receiver so a logout or password change drops an open socket.
-    fn native_session(&self, headers: &HeaderMap) -> Option<watch::Receiver<Instant>> {
+    fn native_session(&self, headers: &HeaderMap) -> Option<crate::mobile::NativeAccess> {
         let token = Self::bearer(headers)?;
         let hash = Self::native_hash(token);
         let mut store = self.store.lock().unwrap();
@@ -283,7 +284,10 @@ impl Auth {
             return None;
         }
         session.last_used = now;
-        Some(session.live.subscribe())
+        Some(crate::mobile::NativeAccess {
+            live: session.live.subscribe(),
+            streams: session.streams.clone(),
+        })
     }
 
     // Native login verifies the password through the same credential store and
@@ -315,6 +319,7 @@ impl Auth {
         store.native_sessions.insert(
             hash,
             NativeSession {
+                streams: Arc::default(),
                 created: now,
                 last_used: now,
                 live,
@@ -324,7 +329,13 @@ impl Auth {
         let wall = SystemTime::now();
         Some(
             (
-                [(CONTENT_TYPE, "application/json")],
+                [
+                    (CONTENT_TYPE, "application/json"),
+                    (
+                        axum::http::HeaderName::from_static("x-fusion-video"),
+                        "split-v1",
+                    ),
+                ],
                 serde_json::to_string(&serde_json::json!({
                     "token": token,
                     "idleExpiresAt": rfc3339(wall + idle),
@@ -499,14 +510,26 @@ pub async fn check(State(app): State<Arc<App>>, mut req: Request, next: Next) ->
         };
     }
 
+    // Pairing two transports is available only to a single native login.
+    // Never fall through to cookie or Basic authentication for this upgrade.
+    if req.uri().path() == "/ws" && req.headers().contains_key("x-fusion-pair") {
+        if !tls || !native_origin_ok(req.headers()) {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        let Some(access) = auth.native_session(req.headers()) else {
+            return unauthorized();
+        };
+        return crate::mobile::upgrade(app, req, access).await;
+    }
+
     // A valid native bearer token authenticates any path (SPA, /ws, ...).
     if req.headers().contains_key(AUTHORIZATION)
-        && let Some(ticket) = auth.native_session(req.headers())
+        && let Some(access) = auth.native_session(req.headers())
     {
         if !tls {
             return unauthorized();
         }
-        req.extensions_mut().insert(ticket);
+        req.extensions_mut().insert(access.live);
         return next.run(req).await;
     }
 

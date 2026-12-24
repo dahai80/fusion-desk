@@ -24,6 +24,7 @@ final class ConnectionPage extends StatefulWidget {
         required this.onLogin,
         this.session,
         this.settings,
+        this.settingsStore,
         this.onHostKeyRecovery,
         this.onConnected,
         this.onReopenSession,
@@ -39,6 +40,7 @@ final class ConnectionPage extends StatefulWidget {
     final Uri endpoint;
     final AuthSession? session;
     final ConnectionSettings? settings;
+    final ConnectionSettingsStore? settingsStore;
     final Future<AuthSession> Function(String password) onLogin;
     final void Function()? onHostKeyRecovery;
     final void Function(SessionConnected state)? onConnected;
@@ -64,8 +66,14 @@ final class _ConnectionPageState extends State<ConnectionPage> {
     String? _importError;
     bool _connecting = false;
     bool _loggingIn = false;
+    bool _rememberPassword = false;
+    bool _forgettingPassword = false;
+    int _passwordRevision = 0;
     bool _connectedHandedOff = false;
     StreamSubscription<SessionViewState>? _stateSubscription;
+
+    String get _pin => widget.settings?.certSha256 ?? '';
+    bool get _canRemember => widget.settingsStore != null && widget.endpoint.scheme == 'https';
 
     bool get _needsLogin {
         final session = _session ?? widget.session;
@@ -83,9 +91,50 @@ final class _ConnectionPageState extends State<ConnectionPage> {
         super.initState();
         _code.text = widget.settings?.defaultCode ?? '';
         _pairing.text = widget.settings?.defaultPairing ?? '';
-        _password.addListener(_refresh);
+        _password.addListener(() => _passwordRevision++);
         _code.addListener(_refresh);
         _subscribeToStates();
+        unawaited(_restorePassword());
+    }
+
+    Future<void> _restorePassword() async {
+        if (!_canRemember || !_needsLogin) return;
+        final revision = _passwordRevision;
+        try {
+            final saved = await widget.settingsStore!.readPassword(widget.endpoint, _pin);
+            if (!mounted || revision != _passwordRevision || saved == null || !_needsLogin) {
+                return;
+            }
+            _password.text = saved;
+            setState(() => _rememberPassword = true);
+        } on Object {
+            // An unavailable Keychain must not prevent manual sign-in.
+            debugPrint('login: saved password unavailable');
+        }
+    }
+
+    void _showStorageError() {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(widget.strings.passwordStoreError)),
+        );
+    }
+
+    Future<void> _toggleRemember(bool enabled) async {
+        _passwordRevision++;
+        setState(() {
+            _rememberPassword = enabled;
+            _forgettingPassword = !enabled;
+        });
+        if (enabled) return;
+        try {
+            await widget.settingsStore!.forgetPassword();
+        } on Object {
+            if (!mounted) return;
+            setState(() => _rememberPassword = true);
+            _showStorageError();
+        } finally {
+            if (mounted) setState(() => _forgettingPassword = false);
+        }
     }
 
     @override
@@ -167,18 +216,32 @@ final class _ConnectionPageState extends State<ConnectionPage> {
     }
 
     Future<void> _login() async {
-        if (_loggingIn) {
+        if (_loggingIn || _forgettingPassword) {
             return;
         }
+        _passwordRevision++;
+        final password = _password.text;
+        final endpoint = widget.endpoint;
+        final pin = _pin;
+        FocusScope.of(context).unfocus();
         setState(() {
             _loggingIn = true;
             _loginError = null;
         });
         try {
-            final session = await widget.onLogin(_password.text);
-            if (!mounted) {
+            final session = await widget.onLogin(password);
+            if (!mounted || endpoint != widget.endpoint || pin != _pin) {
                 return;
             }
+            if (_rememberPassword && _canRemember && session.endpoint.origin == endpoint.origin) {
+                try {
+                    await widget.settingsStore!.rememberPassword(endpoint, pin, password);
+                } on Object {
+                    if (mounted) _showStorageError();
+                }
+            }
+            if (!mounted) return;
+            _password.clear();
             setState(() {
                 _session = session;
             });
@@ -199,6 +262,7 @@ final class _ConnectionPageState extends State<ConnectionPage> {
     }
 
     void _connect() {
+        FocusScope.of(context).unfocus();
         _connectCode = _code.text;
         setState(() {
             _connecting = true;
@@ -264,7 +328,7 @@ final class _ConnectionPageState extends State<ConnectionPage> {
                     IconButton(
                         key: const Key('connection.settings'),
                         icon: const Icon(Icons.settings_outlined),
-                        onPressed: widget.onOpenSettings,
+                        onPressed: _loggingIn ? null : widget.onOpenSettings,
                     ),
                 ],
             ),
@@ -309,7 +373,7 @@ final class _ConnectionPageState extends State<ConnectionPage> {
                                     if (_needsLogin) ..._loginSection(),
                                     if (!_needsLogin) ..._connectSection(),
                                     const SizedBox(height: 24),
-                                    _importCard(),
+                                    AbsorbPointer(absorbing: _loggingIn, child: _importCard()),
                                 ],
                             ),
                         ),
@@ -384,6 +448,17 @@ final class _ConnectionPageState extends State<ConnectionPage> {
                         obscure: true,
                         onSubmitted: (_) => _login(),
                     ),
+                    if (_canRemember)
+                        SettingsRow(
+                            label: strings.rememberPassword,
+                            trailing: Switch.adaptive(
+                                key: const Key('login.rememberPassword'),
+                                value: _rememberPassword,
+                                onChanged: _loggingIn || _forgettingPassword
+                                    ? null
+                                    : _toggleRemember,
+                            ),
+                        ),
                 ],
             ),
             if (_loginError != null)
@@ -400,7 +475,7 @@ final class _ConnectionPageState extends State<ConnectionPage> {
             PrimaryButton(
                 buttonKey: const Key('login.submit'),
                 label: strings.loginButton,
-                onPressed: _login,
+                onPressed: _forgettingPassword ? null : _login,
                 busy: _loggingIn,
                 progressKey: const Key('login.progress'),
             ),

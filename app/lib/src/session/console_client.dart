@@ -28,7 +28,13 @@ final class ConsoleClient {
     Stream<TransportClosed> get closed => _closes.stream;
     bool get isClosed => _closed;
 
-    Future<void> connect(Uri endpoint, String bearerToken) async {
+    bool get hasVideoLane => _transport?.hasVideoLane ?? false;
+
+    // These controllers can keep input and acknowledgements flowing while
+    // a large keyframe is still in flight on the separate video socket.
+    static bool supportsVideoLane(String os) => os == 'ios' || os == 'ohos';
+
+    Future<void> connect(Uri endpoint, String bearerToken, {bool splitVideo = false}) async {
         final previous = _transport;
         _transport = null;
         await _subscription?.cancel();
@@ -43,6 +49,7 @@ final class ConsoleClient {
             base.resolve('/ws'),
             bearerToken,
             connector: _connector,
+            splitVideo: splitVideo,
         );
         _transport = transport;
         _closed = false;
@@ -55,8 +62,21 @@ final class ConsoleClient {
     }) async {
         final transport = _requireOpen();
         final call = _pending.add(timeout: timeout);
-        transport.sendText(jsonEncode(<String, Object>{'id': call.id, ...command}));
+        try {
+            transport.sendText(jsonEncode(<String, Object>{'id': call.id, ...command}));
+        } on Object catch (error) {
+            // A synchronous encoding/enqueue error must not leave a second,
+            // unobserved error when the pending request later times out.
+            _pending.completeError(call.id, error);
+        }
         return call.result;
+    }
+
+    /// Ordered, one-way console messages have no reply ID. Pointer traffic
+    /// must never fill the request table or wait behind a pending RPC.
+    void sendNotification(Map<String, Object> message) {
+        assert(!message.containsKey('id'));
+        _requireOpen().sendText(jsonEncode(message));
     }
 
     void sendBinary(Uint8List bytes) {
