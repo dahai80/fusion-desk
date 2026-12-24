@@ -93,8 +93,20 @@ final class ConnectionSettingsStore {
         } else {
             await _store.delete(certDerKey);
         }
-        await _store.write(codeKey, settings.defaultCode);
-        await _store.write(pairingKey, settings.defaultPairing);
+        // Empty values clear the key instead of writing '': some platforms
+        // reject empty secrets outright (the OHOS asset store rejects a
+        // zero-length SECRET tag), and load() already treats a missing key
+        // as ''.
+        if (settings.defaultCode.isNotEmpty) {
+            await _store.write(codeKey, settings.defaultCode);
+        } else {
+            await _store.delete(codeKey);
+        }
+        if (settings.defaultPairing.isNotEmpty) {
+            await _store.write(pairingKey, settings.defaultPairing);
+        } else {
+            await _store.delete(pairingKey);
+        }
     }
 
     Future<void> reset() async {

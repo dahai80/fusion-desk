@@ -41,6 +41,23 @@ void main() {
             expect(loaded.certSha256, 'ab' * 32);
         });
 
+        test('empty code and pairing are deleted, never written empty', () async {
+            final backing = FakeStore();
+            backing.values['settings.default_code'] = 'stale';
+            final store = ConnectionSettingsStore(backing);
+            await store.save(ConnectionSettings(
+                endpoint: Uri.parse('https://host:8443'),
+                certSha256: 'a' * 64,
+                defaultCode: '',
+                defaultPairing: '',
+            ));
+            // Some platforms reject empty secrets outright (the OHOS asset
+            // store rejects a zero-length SECRET tag), so an empty value
+            // must clear the key instead of writing ''.
+            expect(backing.values.containsKey('settings.default_code'), isFalse);
+            expect(backing.values.containsKey('settings.default_pairing'), isFalse);
+        });
+
         test('reset deletes all four keys', () async {
             final backing = FakeStore();
             final store = ConnectionSettingsStore(backing);

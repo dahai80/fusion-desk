@@ -28,7 +28,10 @@ function aliasQuery(key: string): asset.AssetMap {
 }
 
 function isItemMissing(error: Error): boolean {
-    return error.message.includes('Item not found') || error.message.includes('401');
+    // The asset service reports absence as "The asset is not found."
+    // (code 401 variant) or "Item not found" depending on the API path.
+    const message = error.message.toLowerCase();
+    return message.includes('not found');
 }
 
 /**
@@ -79,6 +82,11 @@ export class SecureStorePlugin implements MethodCallHandler {
             const secret = matches[0].get(asset.Tag.SECRET) as Uint8Array;
             result.success(secret === undefined ? null : fromBytes(secret));
         }).catch((error: Error) => {
+            // A missing asset is the normal "absent" answer, not an error.
+            if (isItemMissing(error)) {
+                result.success(null);
+                return;
+            }
             console.error(`${TAG} read failed: ${error.message}`);
             result.error('read_failed', error.message, null);
         });
@@ -91,8 +99,13 @@ export class SecureStorePlugin implements MethodCallHandler {
         asset.add(addAttrs).then(() => {
             result.success(null);
         }).catch((addError: Error) => {
+            console.warn(`${TAG} add failed (${addError.message}), trying update`);
             // Alias already exists: update in place instead of failing.
-            asset.update(aliasQuery(key), addAttrs).then(() => {
+            // The update attributes must not carry ALIAS - the alias is the
+            // query key and cannot be rewritten.
+            const updateAttrs = new Map<asset.Tag, asset.Value>();
+            updateAttrs.set(asset.Tag.SECRET, toBytes(value));
+            asset.update(aliasQuery(key), updateAttrs).then(() => {
                 result.success(null);
             }).catch((updateError: Error) => {
                 console.error(`${TAG} write failed: ${updateError.message}`);
