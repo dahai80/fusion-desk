@@ -133,6 +133,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     late final HostIdentityStore _identity = HostIdentityStore(MethodSecureStore());
     AuthSession? _session;
     int _loginRevision = 0;
+    bool get _mobileVideoLane => ConsoleClient.supportsVideoLane(Platform.operatingSystem);
     late final SessionCoordinator _coordinator = SessionCoordinator(
         linkFactory: () async {
             final factory = widget.linkFactory;
@@ -149,14 +150,14 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
                 throw StateError('connect before login');
             }
             await client.connect(_auth.endpoint, live.token,
-                splitVideo: Platform.isIOS && live.splitVideo);
+                splitVideo: _mobileVideoLane && live.splitVideo);
             return ConsoleClientLink(client);
         },
         identity: _identity,
         initialQuality: widget.preferredQuality ??
             (Platform.isIOS ? iosInitialQuality : const QualitySettings()),
         saveQuality: Platform.isIOS ? widget.settingsStore.saveIosQuality : null,
-        monitorLink: Platform.isIOS,
+        monitorLink: _mobileVideoLane,
         timerFactory: widget.timerFactory ?? wallTimer,
         policy: widget.reconnectPolicy,
     );

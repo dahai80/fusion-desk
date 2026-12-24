@@ -57,7 +57,7 @@ final class UiStrings {
     String get failedTitle => _pick('Connection failed', '连接失败');
     String get retry => _pick('Retry', '重试');
     String get backToLogin => _pick('Sign in again', '重新登录');
-    String get sessionTitle => _pick('Remote session', '远程会话');
+    String get waitingForVideo => _pick('Connected. Waiting for video…', '已连接，正在等待远程画面…');
     String get waitingForHost => _pick('Waiting for the host…', '等待主机…');
     String get safetyCodeLabel => _pick('Safety code', '安全码');
     String get clipboardCopy => _pick('Copy remote', '复制远端');
