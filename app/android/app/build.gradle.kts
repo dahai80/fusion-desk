@@ -9,7 +9,9 @@ plugins {
 
 android {
     namespace = "com.fusion.desk"
-    compileSdk = flutter.compileSdkVersion
+    // 36 required by mobile_scanner (AAR metadata); the forked Flutter 3.22
+    // default of 34 predates it.
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -30,8 +32,11 @@ android {
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
         // flag during build.
-        versionCode = flutter.versionCode
-        versionName = flutter.versionName
+        // The forked Flutter 3.22 FlutterExtension exposes versionCode() /
+        // versionName() as Groovy methods, not Kotlin getters, so the KTS
+        // template's property access fails to compile under Gradle 9.
+        versionCode = flutter.versionCode()
+        versionName = flutter.versionName()
     }
 
     buildTypes {
@@ -76,6 +81,15 @@ dependencies {
     // Flutter's debug classpath pins androidx.test:runner to 1.3.0 via
     // consistent resolution; a newer androidTest runner cannot resolve.
     androidTestImplementation("androidx.test:runner:1.3.0")
+    // integration_test pulls espresso-core/idling-resource 3.2.0, whose
+    // manifests share the androidx.test.espresso namespace; AGP 9 rejects
+    // duplicates. 3.7.0 gives idling-resource its own namespace.
+    configurations.all {
+        resolutionStrategy {
+            force("androidx.test.espresso:espresso-core:3.7.0")
+            force("androidx.test.espresso:espresso-idling-resource:3.7.0")
+        }
+    }
 }
 
 flutter {
