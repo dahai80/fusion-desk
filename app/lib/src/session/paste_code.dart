@@ -11,16 +11,17 @@ final class PastedCode {
 const String _fullwidthDigits = '０１２３４５６７８９';
 
 PastedCode? parsePastedCode(String raw) {
+    // Web parity: NFKC-style fullwidth digit folding, then strip every
+    // non-digit (connection-form.ts codeDigits) so prose-wrapped codes and
+    // any separator parse the same on mobile.
     final buffer = StringBuffer();
     for (final rune in raw.runes) {
         final ch = String.fromCharCode(rune);
         final fw = _fullwidthDigits.indexOf(ch);
         if (fw >= 0) {
             buffer.writeCharCode(0x30 + fw);
-        } else if (ch == ' ' || ch == '-' || ch == '－') {
-            continue;
-        } else {
-            buffer.write(ch);
+        } else if (rune >= 0x30 && rune <= 0x39) {
+            buffer.writeCharCode(rune);
         }
     }
     final digits = buffer.toString();

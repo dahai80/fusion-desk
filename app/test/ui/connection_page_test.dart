@@ -200,6 +200,26 @@ void main() {
         );
     });
 
+    testWidgets('paste shows an error when the clipboard has no valid code', (tester) async {
+        coordinator = await buildCoordinator(link);
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            (call) async => call.method == 'Clipboard.getData'
+                ? const <String, Object>{'text': 'not a code'}
+                : null,
+        );
+        addTearDown(() {
+            tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+                SystemChannels.platform,
+                null,
+            );
+        });
+        await loginAs(tester, page());
+        await tester.tap(find.byKey(const Key('connect.paste')));
+        await tester.pump();
+        expect(find.byKey(const Key('connect.pasteError')), findsOneWidget);
+    });
+
     testWidgets('remembering is opt-in, restores a masked field and can be turned off', (tester) async {
         coordinator = await buildCoordinator(link);
         final store = ConnectionSettingsStore(FakeStore());

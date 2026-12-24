@@ -64,6 +64,7 @@ final class _ConnectionPageState extends State<ConnectionPage> {
     AuthSession? _session;
     String? _loginError;
     String? _connectCode;
+    String? _pasteError;
     bool _pasting = false;
     String? _importError;
     bool _connecting = false;
@@ -268,12 +269,26 @@ final class _ConnectionPageState extends State<ConnectionPage> {
     bool get _codeFormatValid => _codePattern.hasMatch(_code.text.trim());
 
     Future<void> _pasteCode() async {
-        final data = await Clipboard.getData('text/plain');
-        final parsed = parsePastedCode(data?.text ?? '');
-        if (!mounted || parsed == null) {
+        String? text;
+        try {
+            final data = await Clipboard.getData('text/plain');
+            text = data?.text;
+        } on Object {
+            // Never log clipboard content; only record the read failure.
+            debugPrint('connection: clipboard read failed');
+        }
+        final parsed = parsePastedCode(text ?? '');
+        if (!mounted) {
+            return;
+        }
+        if (parsed == null) {
+            setState(() {
+                _pasteError = widget.strings.pasteCodeInvalid;
+            });
             return;
         }
         setState(() {
+            _pasteError = null;
             _code.text = parsed.code;
             if (parsed.pairing != null) {
                 _pairing.text = parsed.pairing!;
@@ -283,7 +298,7 @@ final class _ConnectionPageState extends State<ConnectionPage> {
 
     void _connect() {
         FocusScope.of(context).unfocus();
-        _connectCode = _code.text;
+        _connectCode = _code.text.trim();
         setState(() {
             _connecting = true;
             _showImportedToast = false;
@@ -536,6 +551,17 @@ final class _ConnectionPageState extends State<ConnectionPage> {
                 busy: _connecting,
                 progressKey: const Key('connect.progress'),
             ),
+            if (_pasteError != null)
+                Padding(
+                    key: const Key('connect.pasteError'),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Text(
+                        _pasteError!,
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                        ),
+                    ),
+                ),
             StreamBuilder<SessionViewState>(
                 stream: widget.coordinator.states,
                 initialData:
