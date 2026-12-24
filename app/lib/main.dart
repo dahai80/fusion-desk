@@ -12,6 +12,7 @@ import 'src/auth/native_auth_models.dart';
 import 'src/input/coordinates.dart';
 import 'src/input/ime_bridge.dart';
 import 'src/input/input_controller.dart';
+import 'src/platform/deep_link_client.dart';
 import 'src/platform/method_secure_store.dart';
 import 'src/platform/secure_store.dart';
 import 'src/protocol/media_parser.dart';
@@ -180,6 +181,8 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     Size? _decodedSize;
     StreamSubscription<Uint8List>? _mediaSub;
     StreamSubscription<RemoteDisplays?>? _displaysSub;
+final DeepLinkClient _deepLinks = DeepLinkClient();
+StreamSubscription<Uri>? _deepLinkSub;
     Future<void> _mediaChain = Future<void>.value();
     int _mediaEpoch = 0;
     int? _sessionGeneration;
@@ -198,6 +201,41 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         WidgetsBinding.instance.addObserver(this);
         _mediaSub = _coordinator.media.listen(_onMedia);
         _displaysSub = _coordinator.displays.listen(_onDisplays);
+        _deepLinkSub = _deepLinks.links.listen(_onDeepLink);
+        unawaited(_consumeInitialDeepLink());
+        unawaited(_setSwitcherMasking(true));
+    }
+
+    // Privacy default: remote-control content must not appear in app-switcher
+    // previews or screenshots (iOS masking view, Android FLAG_SECURE). The
+    // platform layers implement setObscurePreviews; absence is not an error.
+    Future<void> _setSwitcherMasking(bool enabled) async {
+        try {
+            await const MethodChannel('fusion.desk/lifecycle')
+                .invokeMethod<bool>('setObscurePreviews', <String, Object>{'enabled': enabled});
+        } on PlatformException catch (error) {
+            debugPrint('lifecycle: masking toggle failed: ${error.code}');
+        } on MissingPluginException {
+            debugPrint('lifecycle: masking bridge absent');
+        }
+    }
+
+    Future<void> _consumeInitialDeepLink() async {
+        final url = await _deepLinks.initialUrl();
+        if (url != null) {
+            await _onDeepLink(url);
+        }
+    }
+
+    Future<void> _onDeepLink(Uri url) async {
+        // A deep link is an import: apply the same payload path as QR/paste,
+        // which tears down the previous session and token first. Invalid
+        // links never mutate stored settings.
+        try {
+            await _importText(url.toString());
+        } on FormatException catch (error) {
+            debugPrint('deeplink: rejected import link: ${error.message}');
+        }
     }
 
     @override
@@ -220,6 +258,9 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         _mediaSub = null;
         unawaited(_displaysSub?.cancel());
         _displaysSub = null;
+        unawaited(_deepLinkSub?.cancel());
+        _deepLinkSub = null;
+        unawaited(_deepLinks.dispose());
         _displayConfirmationTimer?.cancel();
         _restoreSessionOrientation();
         unawaited(_coordinator.dispose());
@@ -521,7 +562,11 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     }
 
     void _onConnected(SessionConnected state, BuildContext context) {
-        Navigator.of(context).push(
+        _pushSessionPage(context);
+    }
+
+    void _pushSessionPage(BuildContext pageHostContext) {
+        Navigator.of(pageHostContext).push(
             MaterialPageRoute<void>(
                 builder: (pageContext) => SessionPage(
                     strings: UiStrings(_locale),
@@ -675,6 +720,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
                         unawaited(_coordinator.logout());
                     },
                     onConnected: (state) => _onConnected(state, context),
+                    onReopenSession: () => _pushSessionPage(context),
                     onOpenSettings: () => _openSettings(context),
                     onScanQr: () => _scanQr(context),
                     onImportText: _importText,

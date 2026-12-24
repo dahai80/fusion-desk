@@ -87,6 +87,9 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     _chromeTimer?.cancel();
     _imeClient.close();
     _hardwareFocus.dispose();
+    // Pop keeps the session alive (keep-alive handoff), but held keys and
+    // latched modifiers must not leak to the host while the page is gone.
+    widget.onInputEvents(widget.input.releaseAll());
     super.dispose();
   }
 

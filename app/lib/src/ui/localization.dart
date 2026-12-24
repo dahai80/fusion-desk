@@ -115,6 +115,7 @@ final class UiStrings {
     );
     String get notConfigured => _pick('Not configured', '未配置');
     String get sessionQuality => _pick('Picture quality', '画质');
+    String get sessionReturn => _pick('Return to session', '返回会话');
 String get sessionKeyboard => _pick('Keyboard', '键盘');
     String get sessionDisplays => _pick('Switch display', '切换显示器');
     String displayName(int number) => _pick('Display $number', '显示器 $number');

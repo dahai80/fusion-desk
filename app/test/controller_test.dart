@@ -103,6 +103,102 @@ void main() {
         expect(link.open, isFalse);
     });
 
+    testWidgets('popping the session shows a reopen banner and the session stays live', (tester) async {
+        final link = await connect(tester);
+        expect(find.byKey(const Key('session.videoTap')), findsOneWidget);
+
+        tester.state<NavigatorState>(find.byType(Navigator)).pop();
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('session.reopen')), findsOneWidget);
+        expect(link.open, isTrue);
+        expect(find.byKey(const Key('session.videoTap')), findsNothing);
+
+        await tester.tap(find.byKey(const Key('session.reopen')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('session.videoTap')), findsOneWidget);
+    });
+
+    testWidgets('controller enables switcher masking at startup', (tester) async {
+        final lifecycleCalls = <MethodCall>[];
+        const lifecycleChannel = MethodChannel('fusion.desk/lifecycle');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(lifecycleChannel, (call) async {
+                lifecycleCalls.add(call);
+                return true;
+            });
+        addTearDown(() {
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+                .setMockMethodCallHandler(lifecycleChannel, null);
+        });
+        await tester.pumpWidget(FusionDeskController(
+            endpoint: endpoint,
+            settingsStore: ConnectionSettingsStore(FakeStore()),
+            secureStore: FakeStore(),
+            initialSettings: settings(),
+            authFactory: (ep, s) => FakeAuthClient(ep, s, 'a' * 64),
+            linkFactory: (session) async => FakeLink(),
+        ));
+        await tester.pump();
+        await tester.pump();
+
+        final masking = lifecycleCalls
+            .where((call) => call.method == 'setObscurePreviews')
+            .toList();
+        expect(masking, hasLength(1));
+        expect(masking.single.arguments, <String, Object>{'enabled': true});
+    });
+
+    testWidgets('warm deep link applies the import payload', (tester) async {
+        final secure = FakeStore();
+        final settingsStore = ConnectionSettingsStore(FakeStore());
+        const dlChannel = MethodChannel('fusion.desk/deep_link');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(dlChannel, (call) async => null);
+        addTearDown(() {
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+                .setMockMethodCallHandler(dlChannel, null);
+        });
+        final token = 'a' * 64;
+        await tester.pumpWidget(FusionDeskController(
+            endpoint: endpoint,
+            settingsStore: settingsStore,
+            secureStore: secure,
+            initialSettings: settings(),
+            authFactory: (ep, s) => FakeAuthClient(ep, s, token),
+            linkFactory: (session) async => FakeLink(),
+        ));
+        await tester.pump();
+        await tester.pump();
+        await tester.enterText(find.byKey(const Key('login.password')), 'secret');
+        await tester.tap(find.byKey(const Key('login.submit')));
+        await tester.pump();
+        await tester.pump();
+        expect(secure.values[nativeTokenStorageKey], token);
+
+        final newEndpoint = Uri.parse('https://linked.example');
+        final cert = 'c' * 64;
+        final link = 'fusiondesk://connect?v=1&endpoint='
+            '${Uri.encodeQueryComponent(newEndpoint.toString())}'
+            '&code=777&cert=$cert';
+        final message = const StandardMethodCodec().encodeMethodCall(
+            MethodCall('onLink', <String, Object?>{'url': link}),
+        );
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            'fusion.desk/deep_link',
+            message,
+            (_) {},
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(secure.values[nativeTokenStorageKey], isNull);
+        expect(find.byKey(const Key('login.password')), findsOneWidget);
+        final stored = await settingsStore.load();
+        expect(stored.endpoint, newEndpoint);
+        expect(stored.defaultCode, '777');
+    });
+
     testWidgets('connected IME commit reaches the live input command', (tester) async {
         final link = await connect(tester);
         await tester.tap(find.byKey(const Key('session.keyboard')));

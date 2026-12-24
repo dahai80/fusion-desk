@@ -192,11 +192,27 @@ Fixed this sweep (each fix TDD, RED before GREEN):
 - iOS deployment target 15.5 (iOS #9)
 - H.265 iOS gate + av1 default reject (iOS #5 / Android #6)
 
-Decide then fix (owner decisions, none silently made):
-- deep link scheme registration + delivery mechanism (iOS #1 / Android #1)
-- pop semantics: disconnect vs live-handoff banner (iOS #2 / Android #2)
-- app-switcher masking default + settings toggle (iOS #8)
-- FLAG_SECURE default (Android #10)
-- strict cert pinning design (iOS #7 / Android #8) - security-sensitive
+Second fix batch (owner decisions taken 2026-12-24, each Flutter-side
+fix TDD, RED before GREEN; native wiring is device-gated):
+- deep link: scheme registered on both platforms, MethodChannel
+  'fusion.desk/deep_link' with cold-start buffering; Dart applies the
+  payload through the normal import path (test 'warm deep link applies
+  the import payload'). iOS/Android native delivery needs device
+  verification.
+- pop semantics: keep-alive chosen. Popping the session page releases
+  held input but keeps the session (tests 'pop releases held remote
+  input but keeps the session live'); the connection page shows a
+  'Return to session' banner while a session is live (test 'popping
+  the session shows a reopen banner and the session stays live').
+- switcher masking: default ON. The controller calls
+  setObscurePreviews(true) at startup on both platforms (test
+  'controller enables switcher masking at startup'). Android gets
+  FLAG_SECURE through the same call. A settings toggle is deferred.
+- strict pinning: design only, awaiting owner sign-off -
+  docs/superpowers/specs/2026-12-24-strict-cert-pinning-design.md.
+
+Still open (device-gated or future):
 - Android HEVC decode support (Android #6 device item)
 - background video lifecycle behavior (Android #11 device item)
+- deep link native delivery on real devices
+- strict pinning implementation after sign-off

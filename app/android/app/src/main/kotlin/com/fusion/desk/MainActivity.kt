@@ -1,6 +1,8 @@
 package com.fusion.desk
 
+import android.content.Intent
 import android.util.Log
+import com.fusion.desk.platform.DeepLinkPlugin
 import com.fusion.desk.platform.LifecyclePlugin
 import com.fusion.desk.platform.SecureStorePlugin
 import com.fusion.desk.video.VideoPlugin
@@ -10,6 +12,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var lifecyclePlugin: LifecyclePlugin? = null
+    private var deepLinkPlugin: DeepLinkPlugin? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -22,12 +25,23 @@ class MainActivity : FlutterActivity() {
                 .setMethodCallHandler(plugin)
             plugin.attach(this)
         }
+        deepLinkPlugin = DeepLinkPlugin(MethodChannel(messenger, DeepLinkPlugin.CHANNEL_NAME)).also { plugin ->
+            plugin.attach()
+            plugin.handleIntent(intent)
+        }
         VideoPlugin.registerWith(flutterEngine, this)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        deepLinkPlugin?.handleIntent(intent)
     }
 
     override fun onDestroy() {
         lifecyclePlugin?.detach()
         lifecyclePlugin = null
+        deepLinkPlugin = null
         super.onDestroy()
     }
 }

@@ -26,6 +26,7 @@ final class ConnectionPage extends StatefulWidget {
         this.settings,
         this.onHostKeyRecovery,
         this.onConnected,
+        this.onReopenSession,
         this.onOpenSettings,
         this.onScanQr,
         this.onImportText,
@@ -41,6 +42,7 @@ final class ConnectionPage extends StatefulWidget {
     final Future<AuthSession> Function(String password) onLogin;
     final void Function()? onHostKeyRecovery;
     final void Function(SessionConnected state)? onConnected;
+    final void Function()? onReopenSession;
     final void Function()? onOpenSettings;
     final void Function()? onScanQr;
     final Future<void> Function(String text)? onImportText;
@@ -275,6 +277,20 @@ final class _ConnectionPageState extends State<ConnectionPage> {
                             child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
+                                    if (_connectedHandedOff)
+                                        Padding(
+                                            padding: const EdgeInsets.only(
+                                                bottom: 16,
+                                                left: 16,
+                                                right: 16,
+                                            ),
+                                            child: OutlinedButton.icon(
+                                                key: const Key('session.reopen'),
+                                                onPressed: widget.onReopenSession,
+                                                icon: const Icon(Icons.desktop_windows_outlined),
+                                                label: Text(strings.sessionReturn),
+                                            ),
+                                        ),
                                     if (_showImportedToast)
                                         Padding(
                                             padding: const EdgeInsets.only(
