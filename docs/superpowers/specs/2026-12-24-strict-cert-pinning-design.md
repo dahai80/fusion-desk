@@ -1,8 +1,13 @@
 # Strict Certificate Pinning — Design (owner sign-off required)
 
-Status: design only, not implemented. Security-sensitive; this document
-exists so the owner can approve or amend the approach before any code
-changes.
+Status: IMPLEMENTED 2026-12-24 (owner approved). Deviations from the
+draft: the enrolled DER lives in the settings store (public key
+material, no secrecy requirement) rather than the Keychain; a
+hand-edited digest after verify drops the DER instead of pairing it
+with the wrong certificate; the dedicated PinMismatch failure copy is
+deferred - strict-mode mismatch surfaces as the generic connection
+failure because Dart cannot distinguish handshake causes. Device gate:
+mitmproxy with a trusted CA must fail against a pinned endpoint.
 
 ## Problem
 

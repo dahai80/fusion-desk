@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -29,6 +30,7 @@ import 'src/ui/diagnostics_page.dart';
 import 'src/ui/localization.dart';
 import 'src/ui/scan_page.dart';
 import 'src/ui/session_page.dart';
+import 'src/session/pinned_tls.dart';
 import 'src/ui/settings_page.dart';
 import 'src/ui/theme.dart';
 import 'src/video/native_video_controller.dart';
@@ -63,29 +65,16 @@ void main() async {
         ? settings.certSha256
         : certDefine.toLowerCase();
     if (certSha256.isNotEmpty) {
-        HttpOverrides.global = _PinnedOverrides(certSha256);
+        HttpOverrides.global = pinnedTlsOverrides(
+            digest: certSha256,
+            derB64: settings.certDerB64,
+        );
     }
     runApp(FusionDeskController(
         endpoint: settings.endpoint ?? fallback,
         settingsStore: settingsStore,
         initialSettings: settings,
     ));
-}
-
-class _PinnedOverrides extends HttpOverrides {
-    _PinnedOverrides(this.expected);
-
-    final String expected;
-
-    @override
-    HttpClient createHttpClient(SecurityContext? context) {
-        final client = super.createHttpClient(context);
-        client.badCertificateCallback = (cert, host, port) {
-            final digest = sha256.convert(cert.der).toString();
-            return digest == expected;
-        };
-        return client;
-    }
 }
 
 typedef AuthFactory = AuthClient Function(Uri endpoint, SecureStore store);
@@ -514,13 +503,15 @@ StreamSubscription<Uri>? _deepLinkSub;
         _settings = await widget.settingsStore.load();
         _auth.endpoint = _settings.endpoint ?? widget.endpoint;
         final cert = _settings.certSha256;
-        HttpOverrides.global = cert.isNotEmpty ? _PinnedOverrides(cert) : null;
+        HttpOverrides.global = cert.isNotEmpty
+            ? pinnedTlsOverrides(digest: cert, derB64: _settings.certDerB64)
+            : null;
         final session = await _auth.login(password);
         _session = session;
         return session;
     }
 
-    Future<String?> _verifyFingerprint(Uri endpoint) async {
+    Future<CertProbe?> _verifyFingerprint(Uri endpoint) async {
         // Read the peer certificate from an independent TLS handshake that
         // never bypasses the global pin. The endpoint is the one currently
         // edited in Settings, which may not be persisted yet.
@@ -534,7 +525,10 @@ StreamSubscription<Uri>? _deepLinkSub;
             if (cert == null) {
                 return null;
             }
-            return sha256.convert(cert.der).toString();
+            return CertProbe(
+                digest: sha256.convert(cert.der).toString(),
+                derB64: base64Encode(cert.der),
+            );
         } on Exception catch (error) {
             debugPrint('settings: fingerprint probe failed $error');
             return null;
@@ -639,7 +633,10 @@ StreamSubscription<Uri>? _deepLinkSub;
             defaultPairing: _settings.defaultPairing,
         );
         await widget.settingsStore.save(merged);
-        HttpOverrides.global = _PinnedOverrides(payload.certSha256);
+        // Import payloads carry only the digest: this pins in digest-only
+        // fallback mode until the operator re-verifies in Settings to enroll
+        // the DER and switch to strict enforcement.
+        HttpOverrides.global = pinnedTlsOverrides(digest: payload.certSha256);
         _auth.endpoint = payload.endpoint;
         if (mounted) {
             setState(() => _settings = merged);

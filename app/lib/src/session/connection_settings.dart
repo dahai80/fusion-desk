@@ -8,6 +8,7 @@ final class ConnectionSettings {
         required this.certSha256,
         required this.defaultCode,
         required this.defaultPairing,
+        this.certDerB64 = '',
     });
 
     final Uri? endpoint;
@@ -15,17 +16,25 @@ final class ConnectionSettings {
     final String defaultCode;
     final String defaultPairing;
 
+    /// Base64 DER of the pinned leaf certificate. Empty means digest-only
+    /// pinning (TOFU fallback); present means strict enforcement: the DER is
+    /// installed as the only trusted certificate at handshake time. Public
+    /// key material — no secrecy requirement.
+    final String certDerB64;
+
     ConnectionSettings copyWith({
         Uri? endpoint,
         String? certSha256,
         String? defaultCode,
         String? defaultPairing,
+        String? certDerB64,
     }) {
         return ConnectionSettings(
             endpoint: endpoint ?? this.endpoint,
             certSha256: certSha256 ?? this.certSha256,
             defaultCode: defaultCode ?? this.defaultCode,
             defaultPairing: defaultPairing ?? this.defaultPairing,
+            certDerB64: certDerB64 ?? this.certDerB64,
         );
     }
 }
@@ -35,6 +44,7 @@ final class ConnectionSettingsStore {
 
     static const endpointKey = 'settings.endpoint';
     static const certKey = 'settings.web_cert_sha256';
+    static const certDerKey = 'settings.cert_der_b64';
     static const codeKey = 'settings.default_code';
     static const pairingKey = 'settings.default_pairing';
 
@@ -56,6 +66,7 @@ final class ConnectionSettingsStore {
         return ConnectionSettings(
             endpoint: endpoint,
             certSha256: cert,
+            certDerB64: await _store.read(certDerKey) ?? '',
             defaultCode: await _store.read(codeKey) ?? '',
             defaultPairing: await _store.read(pairingKey) ?? '',
         );
@@ -77,6 +88,11 @@ final class ConnectionSettingsStore {
             await _store.delete(endpointKey);
         }
         await _store.write(certKey, settings.certSha256.toLowerCase());
+        if (settings.certDerB64.isNotEmpty) {
+            await _store.write(certDerKey, settings.certDerB64);
+        } else {
+            await _store.delete(certDerKey);
+        }
         await _store.write(codeKey, settings.defaultCode);
         await _store.write(pairingKey, settings.defaultPairing);
     }
@@ -84,6 +100,7 @@ final class ConnectionSettingsStore {
     Future<void> reset() async {
         await _store.delete(endpointKey);
         await _store.delete(certKey);
+        await _store.delete(certDerKey);
         await _store.delete(codeKey);
         await _store.delete(pairingKey);
     }

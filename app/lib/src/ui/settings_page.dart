@@ -5,6 +5,16 @@ import 'components.dart';
 import 'localization.dart';
 import 'theme.dart';
 
+/// Result of a live TLS probe against the edited endpoint: the leaf
+/// digest shown to the operator plus the DER bytes enrolled for strict
+/// pinning.
+final class CertProbe {
+    const CertProbe({required this.digest, this.derB64 = ''});
+
+    final String digest;
+    final String derB64;
+}
+
 final class SettingsPage extends StatefulWidget {
     const SettingsPage({
         required this.store,
@@ -15,7 +25,7 @@ final class SettingsPage extends StatefulWidget {
 
     final ConnectionSettingsStore store;
     final UiStrings strings;
-    final Future<String?> Function(Uri endpoint) onVerifyFingerprint;
+    final Future<CertProbe?> Function(Uri endpoint) onVerifyFingerprint;
 
     @override
     State<SettingsPage> createState() => _SettingsPageState();
@@ -29,6 +39,8 @@ final class _SettingsPageState extends State<SettingsPage> {
     String? _error;
     bool _saved = false;
     bool _loaded = false;
+    String _probedDer = '';
+    String _probedDigest = '';
 
     @override
     void initState() {
@@ -78,6 +90,13 @@ final class _SettingsPageState extends State<SettingsPage> {
             certSha256: _cert.text.trim(),
             defaultCode: _code.text.trim(),
             defaultPairing: _pairing.text.trim(),
+            // The probed DER enrolls only when the digest field still shows
+            // the probed fingerprint; a hand-edited digest would make the
+            // DER describe the wrong certificate.
+            certDerB64:
+                _cert.text.trim().toLowerCase() == _probedDigest
+                    ? _probedDer
+                    : '',
         ));
         if (!mounted) {
             return;
@@ -93,12 +112,14 @@ final class _SettingsPageState extends State<SettingsPage> {
         if (endpoint == null) {
             return;
         }
-        final fingerprint = await widget.onVerifyFingerprint(endpoint);
-        if (!mounted || fingerprint == null) {
+        final probe = await widget.onVerifyFingerprint(endpoint);
+        if (!mounted || probe == null) {
             return;
         }
         setState(() {
-            _cert.text = fingerprint;
+            _cert.text = probe.digest;
+            _probedDer = probe.derB64;
+            _probedDigest = probe.digest.toLowerCase();
         });
     }
 
