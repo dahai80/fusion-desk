@@ -15,6 +15,7 @@ final class FakeVideoChannel implements VideoChannel {
     int? nextTextureId = 7;
     DecoderStatus startStatus = DecoderStatus.hardware;
     bool decodeResult = true;
+    Completer<bool>? decodeGate;
     Completer<int?>? textureGate;
     Completer<DecoderStatus>? startGate;
     final List<VideoFrame> decoded = <VideoFrame>[];
@@ -41,6 +42,7 @@ final class FakeVideoChannel implements VideoChannel {
 
     @override
     Future<bool> decode(VideoFrame frame) async {
+        if (decodeGate != null) return decodeGate!.future;
         if (!decodeResult) {
             return false;
         }
@@ -107,6 +109,21 @@ void main() {
         controller = build();
         controller.generation = 1;
         controller.onRequestKeyframe = keyframeRequests.add;
+    });
+
+    test('late iOS decode callbacks cannot end a reset video session', () async {
+        await prime();
+        final gate = channel.decodeGate = Completer<bool>();
+        final batch = List.generate(8, (i) => submit(i + 1, bytes: idrAnnexb));
+        controller.reset();
+        channel.decodeGate = null;
+        gate.complete(false);
+        final results = await Future.wait(batch);
+        expect(results.every((r) => r.reason == 'staleGeneration' && r.shouldAck), isTrue);
+        expect(controller.statistics.terminal, isFalse);
+        expect(controller.statistics.decodeFailures, 0);
+        expect(keyframeRequests, isEmpty);
+        expect((await submit(9, bytes: idrAnnexb)).accepted, isTrue);
     });
 
     group('prepare', () {

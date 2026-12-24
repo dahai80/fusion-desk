@@ -32,6 +32,7 @@ final class SessionPage extends StatefulWidget {
     required this.onLogout,
     required this.onOpenDiagnostics,
     this.onSelectDisplay,
+    this.onProbeTextTarget,
     this.onToggleFullscreen,
     this.onToggleLandscape,
     super.key,
@@ -48,6 +49,7 @@ final class SessionPage extends StatefulWidget {
   final void Function() onLogout;
   final void Function() onOpenDiagnostics;
   final void Function(int index)? onSelectDisplay;
+  final Future<bool?> Function(MouseMoveInput? point)? onProbeTextTarget;
   final VoidCallback? onToggleFullscreen;
   final VoidCallback? onToggleLandscape;
 
@@ -61,12 +63,17 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   final _hardwareFocus = FocusNode(skipTraversal: true);
   late final SystemImeClient _imeClient;
   Timer? _chromeTimer;
+  Timer? _holdTimer;
+  MouseMoveInput? _tapTarget;
   bool _chromeVisible = true;
   bool _keyboardVisible = false;
+  int _textRevision = 0;
+  bool _autoKeyboard = false;
+  Timer? _focusTimer;
   bool _systemImeHidden = false;
   double _lastKeyboardInset = 0;
   final Set<LogicalKeyboardKey> _latchedModifiers = <LogicalKeyboardKey>{};
-  QualitySettings _quality = const QualitySettings();
+  late QualitySettings _quality = widget.coordinator.quality;
 
   @override
   void initState() {
@@ -84,8 +91,13 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _invalidateTextCheck();
     _chromeTimer?.cancel();
+    _holdTimer?.cancel();
     _imeClient.close();
+    if (widget.input.selecting) {
+      widget.onInputEvents(widget.input.releaseAll());
+    }
     _hardwareFocus.dispose();
     // Pop keeps the session alive (keep-alive handoff), but held keys and
     // latched modifiers must not leak to the host while the page is gone.
@@ -129,6 +141,8 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   }
 
   void _showQualitySheet() {
+    _invalidateTextCheck();
+    if (widget.input.selecting) _send(widget.input.releaseAll());
     debugPrint('session: opening quality sheet');
     showModalBottomSheet<void>(
       context: context,
@@ -190,7 +204,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                                 _quality.bitrateKbps == preset.settings.bitrateKbps &&
                                 _quality.maxShort == preset.settings.maxShort,
                             onSelected: (_) {
-                              unawaited(_applyQuality(preset.settings));
+                              unawaited(_applyQuality(preset.settings.copyWith(adaptive: _quality.adaptive)));
                               Navigator.of(sheetContext).pop();
                             },
                           ),
@@ -231,36 +245,105 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     );
   }
 
+  void _invalidateTextCheck() {
+    _textRevision++;
+    _focusTimer?.cancel();
+    _focusTimer = null;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      _invalidateTextCheck();
+    } else if (_autoKeyboard) {
+      _watchFocus();
+    }
+  }
+
+  // A focus report alone can refer to the old field after tapping a button.
+  // Only a hit at the actual click position can open the keyboard.
+  Future<void> _followTap(MouseMoveInput point) async {
+    final probe = widget.onProbeTextTarget;
+    if (probe == null) return;
+    final revision = _textRevision;
+    final generation = widget.coordinator.generation;
+    final editable = await probe(point);
+    if (!mounted || revision != _textRevision || generation != widget.coordinator.generation ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    if (editable == true) {
+      _autoKeyboard = true;
+      if (!_keyboardVisible) _showKeyboard();
+    } else if (editable == false) {
+      _handleKeyboardClosed();
+      return;
+    }
+    _watchFocus();
+  }
+
+  // Local Mac clicks and dialogs can move focus without a phone tap. Only
+  // watch an auto-opened keyboard, and tolerate a transient AX miss.
+  void _watchFocus({bool missed = false}) {
+    _focusTimer?.cancel();
+    final probe = widget.onProbeTextTarget;
+    if (!_autoKeyboard || !_keyboardVisible || probe == null) return;
+    final revision = _textRevision;
+    final generation = widget.coordinator.generation;
+    _focusTimer = Timer(Duration(milliseconds: missed ? 350 : 1200), () async {
+      if (!mounted || revision != _textRevision || generation != widget.coordinator.generation) return;
+      final focused = await probe(null);
+      if (!mounted || revision != _textRevision || generation != widget.coordinator.generation) return;
+      if (focused == false && missed) {
+        _handleKeyboardClosed();
+      } else {
+        _watchFocus(missed: focused == false);
+      }
+    });
+  }
+
   void _toggleKeyboard() {
+    _invalidateTextCheck();
+    _autoKeyboard = false;
     if (_keyboardVisible) {
       _hideKeyboard();
       return;
     }
+    _showKeyboard();
+  }
+
+  void _showKeyboard() {
     _chromeTimer?.cancel();
     _systemImeHidden = false;
     setState(() {
       _keyboardVisible = true;
       _chromeVisible = true;
     });
+    _hardwareFocus.requestFocus();
     _imeClient.show();
-    setState(() {});
   }
 
-  void _hideKeyboard() {
+  void _hideKeyboard({bool releaseInput = true}) {
+    _invalidateTextCheck();
+    _autoKeyboard = false;
+    if (!_keyboardVisible) return;
     _chromeTimer?.cancel();
     _imeClient.close();
+    _hardwareFocus.requestFocus();
     _latchedModifiers.clear();
     setState(() {
       _keyboardVisible = false;
       _chromeVisible = false;
     });
-    _send(widget.input.releaseAll());
+    if (releaseInput) _send(widget.input.releaseAll());
   }
 
   void _handleKeyboardClosed() {
     if (!mounted || !_keyboardVisible) {
       return;
     }
+    _invalidateTextCheck();
+    _autoKeyboard = false;
     _imeClient.close();
     _chromeTimer?.cancel();
     _latchedModifiers.clear();
@@ -275,12 +358,19 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   // Sticky modifier: first tap sends the key down and keeps it held, second
   // tap releases it. Keyboard close clears the set together with releaseAll.
   void _toggleLatchedModifier(LogicalKeyboardKey key) {
-    if (_latchedModifiers.remove(key)) {
+    final release = _latchedModifiers.contains(key);
+    setState(() {
+      if (release) {
+        _latchedModifiers.remove(key);
+      } else {
+        _latchedModifiers.add(key);
+      }
+    });
+    if (release) {
       debugPrint('session: key bar released modifier ${key.keyLabel}');
       _send(widget.input.keyUp(key));
       return;
     }
-    _latchedModifiers.add(key);
     debugPrint('session: key bar latched modifier ${key.keyLabel}');
     _send(widget.input.keyDown(key));
   }
@@ -289,6 +379,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     debugPrint('session: key bar tap ${key.keyLabel}');
     _send(widget.input.keyDown(key));
     _send(widget.input.keyUp(key));
+    if (_autoKeyboard && key == LogicalKeyboardKey.escape) _handleKeyboardClosed();
   }
 
   // Shift+Tab as one atomic chord: Claude Code's CLI cycles permission
@@ -310,6 +401,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
       _send(widget.input.keyDown(event.logicalKey, repeat: event is KeyRepeatEvent));
     } else if (event is KeyUpEvent) {
       _send(widget.input.keyUp(event.logicalKey));
+      if (_autoKeyboard && event.logicalKey == LogicalKeyboardKey.escape) _handleKeyboardClosed();
     }
   }
 
@@ -418,26 +510,37 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                 return Row(
                   children: [
                     const Spacer(),
-                    Expanded(child: _statsPill(stats, compact: constraints.maxWidth < 520)),
+                    Expanded(
+                      child: IgnorePointer(
+                        child: _statsPill(stats, compact: constraints.maxWidth < 520),
+                      ),
+                    ),
                     const SizedBox(width: 12),
                     GlassButton(
                       buttonKey: const Key('session.diagnostics'),
                       semanticsLabel: widget.strings.diagnostics,
-                      onPressed: widget.onOpenDiagnostics,
+                      onPressed: () {
+                        if (widget.input.selecting) _send(widget.input.releaseAll());
+                        _invalidateTextCheck();
+                        widget.onOpenDiagnostics();
+                      },
                       child: const Icon(Icons.insights),
                     ),
                     const SizedBox(width: 12),
                     GlassButton(
                       buttonKey: const Key('session.logout'),
                       semanticsLabel: widget.strings.logout,
-                      onPressed: widget.onLogout,
+                      onPressed: () {
+                        _send(widget.input.releaseAll());
+                        widget.onLogout();
+                      },
                       child: const Icon(Icons.logout),
                     ),
                   ],
                 );
               },
             ),
-            _statusBanners(decoderFailed),
+            IgnorePointer(child: _statusBanners(decoderFailed)),
           ],
         ),
       ),
@@ -508,9 +611,9 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
             ),
             _compactAction(
               const Key('session.keyboard'),
-              widget.strings.sessionKeyboard,
+              _keyboardVisible ? widget.strings.hideKeyboard : widget.strings.sessionKeyboard,
               _toggleKeyboard,
-              Icons.keyboard,
+              _keyboardVisible ? Icons.keyboard_hide : Icons.keyboard,
             ),
             const SizedBox(width: 8),
             if (_keyboardVisible || _systemImeHidden || widget.onToggleLandscape != null) ...[
@@ -602,7 +705,14 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                 tooltip: widget.strings.sessionDisplays,
                 icon: const Icon(Icons.monitor, size: 20),
                 padding: EdgeInsets.zero,
-                onSelected: onSelectDisplay,
+                onSelected: (index) {
+                  if (index != displays.current) {
+                    _invalidateTextCheck();
+                    // The display switch already releases held input.
+                    if (_autoKeyboard) _hideKeyboard(releaseInput: false);
+                  }
+                  onSelectDisplay(index);
+                },
                 itemBuilder: (context) => displays.displays.map((display) {
                   return PopupMenuItem<int>(
                     key: Key('session.display.${display.index}'),
@@ -702,72 +812,77 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
       );
     }
 
+    final shortcuts = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          keyCap(
+            const Key('session.keybar.escape'),
+            'Esc',
+            () => _tapKey(LogicalKeyboardKey.escape),
+          ),
+          keyCap(const Key('session.keybar.tab'), 'Tab', () => _tapKey(LogicalKeyboardKey.tab)),
+          keyCap(const Key('session.keybar.shiftTab'), '⇧Tab', _tapShiftTab),
+          keyCap(
+            const Key('session.keybar.ctrl'),
+            'Ctrl',
+            () => _toggleLatchedModifier(LogicalKeyboardKey.controlLeft),
+            latched: _latchedModifiers.contains(LogicalKeyboardKey.controlLeft),
+          ),
+          keyCap(
+            const Key('session.keybar.alt'),
+            'Alt',
+            () => _toggleLatchedModifier(LogicalKeyboardKey.altLeft),
+            latched: _latchedModifiers.contains(LogicalKeyboardKey.altLeft),
+          ),
+          keyCap(
+            const Key('session.keybar.cmd'),
+            'Cmd',
+            () => _toggleLatchedModifier(LogicalKeyboardKey.metaLeft),
+            latched: _latchedModifiers.contains(LogicalKeyboardKey.metaLeft),
+          ),
+          const SizedBox(width: 12),
+          iconCap(
+            const Key('session.keybar.arrowLeft'),
+            Icons.arrow_left,
+            () => _tapKey(LogicalKeyboardKey.arrowLeft),
+          ),
+          iconCap(
+            const Key('session.keybar.arrowUp'),
+            Icons.arrow_drop_up,
+            () => _tapKey(LogicalKeyboardKey.arrowUp),
+          ),
+          iconCap(
+            const Key('session.keybar.arrowDown'),
+            Icons.arrow_drop_down,
+            () => _tapKey(LogicalKeyboardKey.arrowDown),
+          ),
+          iconCap(
+            const Key('session.keybar.arrowRight'),
+            Icons.arrow_right,
+            () => _tapKey(LogicalKeyboardKey.arrowRight),
+          ),
+        ],
+      ),
+    );
     return SafeArea(
       top: false,
       child: Container(
         key: const Key('session.keybar'),
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              keyCap(
-                const Key('session.keybar.escape'),
-                'Esc',
-                () => _tapKey(LogicalKeyboardKey.escape),
-              ),
-              keyCap(
-                const Key('session.keybar.tab'),
-                'Tab',
-                () => _tapKey(LogicalKeyboardKey.tab),
-              ),
-              keyCap(
-                const Key('session.keybar.shiftTab'),
-                '⇧Tab',
-                _tapShiftTab,
-              ),
-              keyCap(
-                const Key('session.keybar.ctrl'),
-                'Ctrl',
-                () => _toggleLatchedModifier(LogicalKeyboardKey.controlLeft),
-                latched: _latchedModifiers.contains(LogicalKeyboardKey.controlLeft),
-              ),
-              keyCap(
-                const Key('session.keybar.alt'),
-                'Alt',
-                () => _toggleLatchedModifier(LogicalKeyboardKey.altLeft),
-                latched: _latchedModifiers.contains(LogicalKeyboardKey.altLeft),
-              ),
-              keyCap(
-                const Key('session.keybar.cmd'),
-                'Cmd',
-                () => _toggleLatchedModifier(LogicalKeyboardKey.metaLeft),
-                latched: _latchedModifiers.contains(LogicalKeyboardKey.metaLeft),
-              ),
-              const SizedBox(width: 12),
-              iconCap(
-                const Key('session.keybar.arrowLeft'),
-                Icons.arrow_left,
-                () => _tapKey(LogicalKeyboardKey.arrowLeft),
-              ),
-              iconCap(
-                const Key('session.keybar.arrowUp'),
-                Icons.arrow_drop_up,
-                () => _tapKey(LogicalKeyboardKey.arrowUp),
-              ),
-              iconCap(
-                const Key('session.keybar.arrowDown'),
-                Icons.arrow_drop_down,
-                () => _tapKey(LogicalKeyboardKey.arrowDown),
-              ),
-              iconCap(
-                const Key('session.keybar.arrowRight'),
-                Icons.arrow_right,
-                () => _tapKey(LogicalKeyboardKey.arrowRight),
-              ),
-            ],
-          ),
+        child: Row(
+          children: [
+            Expanded(child: shortcuts),
+            IconButton(
+              key: const Key('session.hideKeyboard'),
+              tooltip: widget.strings.hideKeyboard,
+              onPressed: _hideKeyboard,
+              color: Colors.white,
+              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+              icon: const Icon(Icons.keyboard_hide),
+            ),
+          ],
         ),
       ),
     );
@@ -820,11 +935,17 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
             key: const Key('session.videoTap'),
             behavior: HitTestBehavior.opaque,
             onPointerDown: (event) {
+              _invalidateTextCheck();
               _chromeTimer?.cancel();
-              setState(() {
-                _chromeVisible = true;
-                _armChromeTimer();
-              });
+              _holdTimer?.cancel();
+              if (widget.input.videoRect.contains(event.localPosition)) {
+                _holdTimer = Timer(widget.input.longPressDelay, () {
+                  if (widget.input.armLongPress(event.pointer)) {
+                    unawaited(HapticFeedback.selectionClick());
+                  }
+                });
+              }
+              if (!_chromeVisible) setState(() => _chromeVisible = true);
               _send(
                 widget.input.pointerDown(
                   event.pointer,
@@ -843,22 +964,37 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
               );
             },
             onPointerUp: (event) {
-              _send(
-                widget.input.pointerUp(
-                  event.pointer,
-                  event.localPosition,
-                  event.timeStamp.inMilliseconds,
-                ),
+              _holdTimer?.cancel();
+              final events = widget.input.pointerUp(
+                event.pointer,
+                event.localPosition,
+                event.timeStamp.inMilliseconds,
               );
+              _send(events);
+              if (events case [
+                final MouseMoveInput point,
+                MouseButtonInput(button: 'left', down: true),
+                MouseButtonInput(button: 'left', down: false),
+              ]) {
+                unawaited(_followTap(point));
+              } else {
+                _watchFocus();
+              }
+              if (events case [final MouseMoveInput point, MouseButtonInput(down: true), ...]) {
+                setState(() => _tapTarget = point);
+              }
               _armChromeTimer();
             },
             onPointerCancel: (event) {
+              _holdTimer?.cancel();
               _send(widget.input.pointerCancel(event.pointer));
+              _watchFocus();
               _armChromeTimer();
             },
-            child: ValueListenableBuilder<int?>(
-              valueListenable: widget.textureId,
-              builder: (context, textureId, child) {
+            child: ListenableBuilder(
+              listenable: Listenable.merge([widget.textureId, widget.input]),
+              builder: (context, child) {
+                final textureId = widget.textureId.value;
                 if (textureId == null) {
                   return Container(
                     color: Colors.black,
@@ -880,6 +1016,38 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                       height: rect.height,
                       child: Texture(key: const Key('session.texture'), textureId: textureId),
                     ),
+                    if (_tapTarget case final point?)
+                      Positioned(
+                        left: rect.left + point.x * rect.width - 13,
+                        top: rect.top + point.y * rect.height - 13,
+                        child: IgnorePointer(
+                          key: const Key('session.tapTarget'),
+                          child: TweenAnimationBuilder<double>(
+                            key: ObjectKey(point),
+                            tween: Tween(begin: 1.0, end: 0.0),
+                            duration: const Duration(milliseconds: 450),
+                            curve: Curves.easeIn,
+                            onEnd: () {
+                              if (mounted && identical(_tapTarget, point)) {
+                                setState(() => _tapTarget = null);
+                              }
+                            },
+                            builder: (context, opacity, child) =>
+                                Opacity(opacity: opacity, child: child),
+                            child: Container(
+                              width: 26,
+                              height: 26,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white, width: 2),
+                                boxShadow: const [
+                                  BoxShadow(color: Colors.black45, blurRadius: 3),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 );
               },
@@ -893,9 +1061,6 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   void _send(List<InputEvent> events) {
     if (events.isNotEmpty) {
       widget.onInputEvents(events);
-    }
-    if (mounted) {
-      setState(() {});
     }
   }
 

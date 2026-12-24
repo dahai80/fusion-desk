@@ -352,6 +352,9 @@ void main() {
     expect(client.isOpen, isFalse);
     expect(ime.composing, isFalse);
     expect(calls.any((call) => call.method == 'TextInput.clearClient'), isTrue);
+    final methods = calls.map((call) => call.method).toList();
+    expect(methods.indexOf('TextInput.hide'), greaterThanOrEqualTo(0));
+    expect(methods.indexOf('TextInput.hide'), lessThan(methods.indexOf('TextInput.clearClient')));
     expect(sent, isEmpty);
   });
 

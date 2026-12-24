@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show WebSocket, CompressionOptions;
+import 'dart:math' show Random;
 import 'dart:typed_data';
 
 import 'package:web_socket_channel/io.dart';
@@ -33,6 +35,96 @@ final class IoConsoleSocket implements ConsoleSocket {
     Future<void> close(int code) => _channel.sink.close(code);
 }
 
+/// A negotiated pair is one logical console. All client messages, including
+/// real video acknowledgements, go through the control socket. The second
+/// TLS socket receives compressed video only. Failure of either closes both.
+final class _SplitSocket implements ConsoleSocket {
+    _SplitSocket(this._control, this._video) {
+        _subscriptions = [
+            _control.listen((dynamic value) {
+                if (!_closing && !_incoming.isClosed) _incoming.add(value);
+            }, onError: _failed, onDone: _ended),
+            _video.listen((dynamic value) {
+                if (_closing || _incoming.isClosed) return;
+                if (value is! Uint8List || value.length < 28 || value[4] != 1) {
+                    _failed(const TransportFailure(TransportFailureCategory.protocol));
+                    return;
+                }
+                _incoming.add(value);
+            }, onError: _failed, onDone: _ended),
+        ];
+    }
+
+    final WebSocket _control;
+    final WebSocket _video;
+    final _incoming = StreamController<dynamic>(sync: true);
+    late final List<StreamSubscription<dynamic>> _subscriptions;
+    bool _closing = false;
+
+    static Future<ConsoleSocket> open(
+        Uri uri, Map<String, dynamic> headers, Duration ping,
+    ) async {
+        final random = Random.secure();
+        final pair = List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+        Future<WebSocket> lane(String protocol) async {
+            final connecting = WebSocket.connect(
+                uri.toString(),
+                headers: {...headers, 'X-Fusion-Pair': pair},
+                protocols: [protocol],
+                compression: CompressionOptions.compressionOff,
+            );
+            final socket = await connecting.timeout(const Duration(seconds: 14), onTimeout: () {
+                unawaited(connecting.then<void>(_discard, onError: (_) {}));
+                throw const TransportFailure(TransportFailureCategory.network);
+            });
+            if (socket.protocol != protocol) {
+                _discard(socket);
+                throw const TransportFailure(TransportFailureCategory.protocol);
+            }
+            socket.pingInterval = ping;
+            return socket;
+        }
+        final sockets = await Future.wait(
+            [lane('fusion.control.v1'), lane('fusion.video.v1')],
+            eagerError: true,
+            cleanUp: _discard,
+        );
+        return _SplitSocket(sockets[0], sockets[1]);
+    }
+
+    static void _discard(WebSocket socket) {
+        unawaited(socket.close(1000).then<void>((_) {}, onError: (_) {}));
+    }
+
+    @override
+    Stream<dynamic> get stream => _incoming.stream;
+
+    @override
+    Future<void> send(Object data) async => _control.add(data);
+
+    void _failed(Object error) {
+        if (!_closing && !_incoming.isClosed) {
+            _incoming.addError(const TransportClosed(TransportCloseReason.failure));
+        }
+    }
+
+    void _ended() {
+        if (!_closing && !_incoming.isClosed) unawaited(_incoming.close());
+    }
+
+    @override
+    Future<void> close(int code) async {
+        if (_closing) return;
+        _closing = true;
+        for (final s in _subscriptions) {
+            unawaited(s.cancel());
+        }
+        _discard(_control);
+        _discard(_video);
+        if (!_incoming.isClosed) unawaited(_incoming.close());
+    }
+}
+
 sealed class TransportEvent {
     const TransportEvent();
 }
@@ -45,6 +137,10 @@ final class ConsoleText extends TransportEvent {
 
 final class ConsoleBinary extends TransportEvent {
     ConsoleBinary(List<int> bytes) : bytes = Uint8List.fromList(bytes);
+
+    // dart:io owns a fresh buffer per complete WebSocket message. Retain a
+    // read-only view across the synchronous transport and media listeners.
+    ConsoleBinary._owned(Uint8List message) : bytes = message.asUnmodifiableView();
 
     final Uint8List bytes;
 }
@@ -101,11 +197,13 @@ final class WssTransport {
 
     Stream<TransportEvent> get events => _events.stream;
     bool get isClosed => _closed;
+    bool get hasVideoLane => _socket is _SplitSocket;
 
     static Future<WssTransport> connect(
         Uri uri,
         String bearerToken, {
         ConsoleSocketConnector? connector,
+        bool splitVideo = false,
         bool blockWriter = false,
         Duration protocolPingInterval = pingInterval,
     }) async {
@@ -115,7 +213,8 @@ final class WssTransport {
         }
         final headers = <String, dynamic>{'Authorization': 'Bearer $bearerToken'};
         try {
-            final socket = await (connector ?? _connectIo)(uri, headers, protocolPingInterval).timeout(
+            final open = connector ?? (splitVideo ? _SplitSocket.open : _connectIo);
+            final socket = await open(uri, headers, protocolPingInterval).timeout(
                 const Duration(seconds: 15),
             );
             return WssTransport._(socket, blockWriter: blockWriter);
@@ -194,6 +293,8 @@ final class WssTransport {
                 return;
             }
             _events.add(ConsoleText(data));
+        } else if (data is Uint8List && (_socket is IoConsoleSocket || _socket is _SplitSocket)) {
+            _events.add(ConsoleBinary._owned(data));
         } else if (data is List<int>) {
             _events.add(ConsoleBinary(data));
         } else {

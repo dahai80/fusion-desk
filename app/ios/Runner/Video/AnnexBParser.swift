@@ -58,33 +58,33 @@ final class AnnexBParser {
     func feed(_ input: Data) -> [AccessUnit] {
         var combined = Data()
         if carry.isEmpty {
-            combined = input
+            combined = input.startIndex == 0 ? input : Data(input)
         } else {
             combined = carry + input
         }
         carry.removeAll()
 
         var completed: [AccessUnit] = []
-        var index = 0
         var nalStart = -1
         var nalStartCodeLength = 0
         var lastStartCodeStart = -1
-        while index < combined.count {
-            let startCode = Self.matchStartCode(combined, index)
-            if startCode > 0 {
-                if nalStart >= 0 {
-                    if let unit = buildNal(combined, nalStart, index, nalStartCodeLength) {
-                        if let finished = consume(unit) {
-                            completed.append(finished)
-                        }
-                    }
+        // Search the contiguous bytes once. Repeated Foundation Data
+        // subscripting per payload byte is expensive for large IDRs.
+        combined.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            var i = 2
+            while i < bytes.count {
+                defer { i += 1 }
+                guard bytes[i] == 1, bytes[i - 1] == 0, bytes[i - 2] == 0 else { continue }
+                let length = i >= 3 && bytes[i - 3] == 0 ? 4 : 3
+                let start = i + 1 - length
+                if nalStart >= 0,
+                   let unit = buildNal(combined, nalStart, start, nalStartCodeLength),
+                   let finished = consume(unit) {
+                    completed.append(finished)
                 }
-                lastStartCodeStart = index
-                nalStart = index + startCode
-                nalStartCodeLength = startCode
-                index += startCode
-            } else {
-                index += 1
+                lastStartCodeStart = start
+                nalStart = i + 1
+                nalStartCodeLength = length
             }
         }
 
@@ -129,18 +129,6 @@ final class AnnexBParser {
     func flush() -> [AccessUnit] {
         guard let unit = assembleAccessUnit() else { return [] }
         return [unit]
-    }
-
-    private static func matchStartCode(_ input: Data, _ index: Int) -> Int {
-        if input[index] != 0x00 { return 0 }
-        if index + 2 < input.count && input[index + 1] == 0x00 && input[index + 2] == 0x01 {
-            return 3
-        }
-        if index + 3 < input.count && input[index + 1] == 0x00 &&
-            input[index + 2] == 0x00 && input[index + 3] == 0x01 {
-            return 4
-        }
-        return 0
     }
 
     private func buildNal(_ input: Data, _ start: Int, _ end: Int, _ startCodeLength: Int) -> NalUnit? {

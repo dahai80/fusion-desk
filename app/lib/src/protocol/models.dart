@@ -9,6 +9,7 @@ final class ConnectOptions {
     this.resume,
     this.hostKey,
     this.pairing,
+    this.settings,
   });
 
   final int id;
@@ -18,6 +19,7 @@ final class ConnectOptions {
   final List<int>? resume;
   final String? hostKey;
   final String? pairing;
+  final Map<String, Object>? settings;
 
   Map<String, Object?> toJson() {
     return {
@@ -32,7 +34,7 @@ final class ConnectOptions {
       'audio': false,
       // The vendored QualitySettings schema has no serde defaults: every
       // field below is mandatory or the relay rejects the whole command.
-      'settings': const {
+      'settings': settings ?? const {
         'fps': 60,
         'bitrateKbps': 8000,
         'maxShort': 1080,

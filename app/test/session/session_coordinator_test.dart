@@ -97,6 +97,11 @@ final class FakeLink implements ConsoleLink {
     final sentBinary = <Uint8List>[];
 
     @override
+    void sendNotification(Map<String, Object> message) {
+        commands.add(message);
+    }
+
+    @override
     void sendBinary(Uint8List bytes) {
         sentBinary.add(Uint8List.fromList(bytes));
     }
@@ -730,6 +735,20 @@ void main() {
     });
 
     group('lifecycle', () {
+        test('resuming keeps a live session and never redials after disconnect', () async {
+            await runConnect('ok');
+            coordinator.onAppBackground();
+            coordinator.onAppForeground();
+            await settle();
+            expect(links.single.commands.last['cmd'], 'keyframe');
+            await coordinator.disconnect();
+            coordinator.onAppBackground();
+            coordinator.onAppForeground();
+            await settle();
+            expect(links.single.commands.where((c) => c['cmd'] == 'connect'), hasLength(1));
+            expect(states.last, isA<SessionEnded>());
+        });
+
         test('background pauses reconnect and foreground resumes', () async {
             await runConnect('failed');
             expect(timers, isNotEmpty);
@@ -954,6 +973,7 @@ void main() {
 
             expect(frames, hasLength(3));
             expect(links.single.sentBinary, unorderedEquals(<Uint8List>[
+                encodeAck(7, 41, 0),
                 encodeAck(7, 42, 0),
                 encodeAck(7, 9, 1),
             ]));
@@ -987,6 +1007,29 @@ void main() {
 
             expect(staleLink.sentBinary, isEmpty);
             expect(links.last.sentBinary, <Uint8List>[encodeAck(99, 8, 0)]);
+        });
+
+        test('reconnect binds early frames to the new SID before Keychain writes finish', () async {
+            await runConnect('ok');
+            final stale = links.single;
+            stale.emitBinary(videoPacket(sequence: 17, stream: 0));
+            await settle();
+            stale.drop();
+            await settle();
+            timers.last.fire();
+            await settle();
+            final current = links.last;
+            current.emitBinary(videoPacket(sequence: 1, stream: 0));
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+            expect(current.sentBinary, isEmpty);
+            final gate = Completer<void>();
+            store.writeGate = gate;
+            current.succeed(sessionInfo(sid: 99));
+            await settle();
+            expect(current.sentBinary, [encodeAck(99, 1, 0)]);
+            expect(stale.sentBinary, [encodeAck(7, 17, 0)]);
+            gate.complete();
+            await settle();
         });
 
         test('dispose cancels pending video acknowledgements', () async {
