@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fusion_desk/src/auth/native_auth_models.dart';
 import 'package:fusion_desk/src/session/connection_settings.dart';
@@ -110,6 +111,93 @@ void main() {
         await loginAs(tester, page());
         expect(find.byKey(const Key('connect.code')), findsOneWidget);
         expect(find.byKey(const Key('connect.submit')), findsOneWidget);
+    });
+
+    testWidgets('password field opts into autofill hints', (tester) async {
+        coordinator = await buildCoordinator(link);
+        await tester.pumpWidget(
+            MaterialApp(theme: fusionTheme(Brightness.light), home: page()),
+        );
+        final field = tester.widget<TextField>(
+            find.byKey(const Key('login.password')),
+        );
+        expect(field.autofillHints, contains(AutofillHints.password));
+    });
+
+    testWidgets('connect stays disabled until the code matches the six-digit format', (tester) async {
+        coordinator = await buildCoordinator(link);
+        await loginAs(tester, page());
+        await tester.enterText(find.byKey(const Key('connect.code')), '023456');
+        await tester.pump();
+        expect(
+            tester.widget<FilledButton>(
+                find.byKey(const Key('connect.submit')),
+            ).onPressed,
+            isNull,
+        );
+        await tester.enterText(find.byKey(const Key('connect.code')), '342666');
+        await tester.pump();
+        expect(
+            tester.widget<FilledButton>(
+                find.byKey(const Key('connect.submit')),
+            ).onPressed,
+            isNotNull,
+        );
+    });
+
+    testWidgets('paste fills the code field from the clipboard', (tester) async {
+        coordinator = await buildCoordinator(link);
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            (call) async => call.method == 'Clipboard.getData'
+                ? const <String, Object>{'text': '342666'}
+                : null,
+        );
+        addTearDown(() {
+            tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+                SystemChannels.platform,
+                null,
+            );
+        });
+        await loginAs(tester, page());
+        await tester.tap(find.byKey(const Key('connect.paste')));
+        await tester.pump();
+        expect(
+            tester.widget<TextField>(find.byKey(const Key('connect.code'))).controller!.text,
+            '342666',
+        );
+    });
+
+    testWidgets('paste splits a 12-digit clipboard into code and pairing', (tester) async {
+        coordinator = await buildCoordinator(link);
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            (call) async => call.method == 'Clipboard.getData'
+                ? const <String, Object>{'text': '123456789012'}
+                : null,
+        );
+        addTearDown(() {
+            tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+                SystemChannels.platform,
+                null,
+            );
+        });
+        await loginAs(tester, page());
+        await tester.tap(find.byKey(const Key('connect.paste')));
+        await tester.pump();
+        expect(
+            tester.widget<TextField>(find.byKey(const Key('connect.code'))).controller!.text,
+            '123456',
+        );
+        await tester.tap(find.byKey(const Key('connect.submit')));
+        await tester.pump();
+        link.fail('pairingRequired');
+        await tester.pump();
+        await tester.pump();
+        expect(
+            tester.widget<TextField>(find.byKey(const Key('pairing.code'))).controller!.text,
+            '789012',
+        );
     });
 
     testWidgets('remembering is opt-in, restores a masked field and can be turned off', (tester) async {
@@ -233,6 +321,8 @@ void main() {
         await tester.pump();
         expect(find.byKey(const Key('pairing.code')), findsOneWidget);
         await tester.enterText(find.byKey(const Key('pairing.code')), '999');
+        await tester.ensureVisible(find.byKey(const Key('pairing.submit')));
+        await tester.pump();
         await tester.tap(find.byKey(const Key('pairing.submit')));
         await tester.pump();
         await tester.pump();
@@ -265,6 +355,8 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(find.byKey(const Key('failed.banner')), findsOneWidget);
+        await tester.ensureVisible(find.byKey(const Key('failed.retry')));
+        await tester.pump();
         await tester.tap(find.byKey(const Key('failed.retry')));
         await tester.pump();
         await tester.pump();
@@ -387,6 +479,8 @@ void main() {
         await tester.pump();
         // Submit the pairing challenge without typing: the persisted default
         // pairing code should be used automatically.
+        await tester.ensureVisible(find.byKey(const Key('pairing.submit')));
+        await tester.pump();
         await tester.tap(find.byKey(const Key('pairing.submit')));
         await tester.pump();
         await tester.pump();

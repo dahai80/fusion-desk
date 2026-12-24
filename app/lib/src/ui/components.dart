@@ -143,6 +143,7 @@ final class FieldRow extends StatelessWidget {
         this.keyboardType,
         this.onSubmitted,
         this.fieldKey,
+        this.autofillHints,
         super.key,
     });
 
@@ -153,6 +154,7 @@ final class FieldRow extends StatelessWidget {
     final TextInputType? keyboardType;
     final void Function(String)? onSubmitted;
     final Key? fieldKey;
+    final List<String>? autofillHints;
 
     @override
     Widget build(BuildContext context) {
@@ -180,6 +182,7 @@ final class FieldRow extends StatelessWidget {
                                     autocorrect: !obscure,
                                     enableSuggestions: !obscure,
                                     keyboardType: keyboardType,
+                                    autofillHints: autofillHints,
                                     onSubmitted: onSubmitted,
                                     style: theme.textTheme.bodyLarge,
                                     decoration: InputDecoration(

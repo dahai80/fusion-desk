@@ -27,6 +27,7 @@
 | `app/` | 共享 Flutter 控制端，Android/iOS 原生硬件解码（开发中，未发布） |
 
 ## 原生移动端（开发中）
+
 正在为 Android 与 iOS 构建共享 Flutter 控制端（原生硬件视频解码）。鸿蒙方面：自维护 Flutter fork（stock 3.22.1 + OpenHarmony SIG delta）已可构建 debug HAP 并通过共享控制端测试套件（407/407）；设备侧签名与真机验证已完成扫码导入、安全存储、遮罩链路与 Android 真机双指缩放手势，mitmproxy 负向门与 deep link 真机验证仍待完成。浏览器控制台仍是生产路径。原生应用尚未达到生产可用——真机验收、签名发布与 72 小时浸泡仍是未完成门槛。详见 `docs/mobile-controller.md`、`docs/verification/native-release-gate.md`、`docs/verification/harmonyos-flutter-spike.md` 与 `docs/verification/ios-android-typical-issues.md`。
 
 ### 首次安装一键导入（二维码与链接）

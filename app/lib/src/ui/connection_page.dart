@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../auth/native_auth_models.dart';
 import '../session/connection_settings.dart';
+import '../session/paste_code.dart';
 import '../session/session_coordinator.dart';
 import '../session/session_models.dart';
 import 'components.dart';
@@ -261,6 +263,24 @@ final class _ConnectionPageState extends State<ConnectionPage> {
         }
     }
 
+    static final RegExp _codePattern = RegExp(r'^[1-9]\d{5}$');
+
+    bool get _codeFormatValid => _codePattern.hasMatch(_code.text.trim());
+
+    Future<void> _pasteCode() async {
+        final data = await Clipboard.getData('text/plain');
+        final parsed = parsePastedCode(data?.text ?? '');
+        if (!mounted || parsed == null) {
+            return;
+        }
+        setState(() {
+            _code.text = parsed.code;
+            if (parsed.pairing != null) {
+                _pairing.text = parsed.pairing!;
+            }
+        });
+    }
+
     void _connect() {
         FocusScope.of(context).unfocus();
         _connectCode = _code.text;
@@ -437,29 +457,32 @@ final class _ConnectionPageState extends State<ConnectionPage> {
                         semanticsLabel: strings.expiredTitle,
                     ),
                 ),
-            GroupedCard(
-                title: strings.settingsSessionGroup,
-                children: [
-                    FieldRow(
-                        fieldKey: const Key('login.password'),
-                        controller: _password,
-                        label: strings.passwordLabel,
-                        semanticsLabel: strings.passwordLabel,
-                        obscure: true,
-                        onSubmitted: (_) => _login(),
-                    ),
-                    if (_canRemember)
-                        SettingsRow(
-                            label: strings.rememberPassword,
-                            trailing: Switch.adaptive(
-                                key: const Key('login.rememberPassword'),
-                                value: _rememberPassword,
-                                onChanged: _loggingIn || _forgettingPassword
-                                    ? null
-                                    : _toggleRemember,
-                            ),
+            AutofillGroup(
+                child: GroupedCard(
+                    title: strings.settingsSessionGroup,
+                    children: [
+                        FieldRow(
+                            fieldKey: const Key('login.password'),
+                            controller: _password,
+                            label: strings.passwordLabel,
+                            semanticsLabel: strings.passwordLabel,
+                            obscure: true,
+                            autofillHints: const [AutofillHints.password],
+                            onSubmitted: (_) => _login(),
                         ),
-                ],
+                        if (_canRemember)
+                            SettingsRow(
+                                label: strings.rememberPassword,
+                                trailing: Switch.adaptive(
+                                    key: const Key('login.rememberPassword'),
+                                    value: _rememberPassword,
+                                    onChanged: _loggingIn || _forgettingPassword
+                                        ? null
+                                        : _toggleRemember,
+                                ),
+                            ),
+                    ],
+                ),
             ),
             if (_loginError != null)
                 Padding(
@@ -496,13 +519,20 @@ final class _ConnectionPageState extends State<ConnectionPage> {
                         keyboardType: TextInputType.number,
                         onSubmitted: (_) => _connect(),
                     ),
+                    SettingsRow(
+                        rowKey: const Key('connect.paste'),
+                        label: strings.pasteCode,
+                        leading: const Icon(Icons.content_paste, size: 22),
+                        onTap: _pasteCode,
+                    ),
                 ],
             ),
             PrimaryButton(
                 buttonKey: const Key('connect.submit'),
                 label: _connecting ? strings.connecting : strings.connectButton,
-                onPressed:
-                    (_code.text.isEmpty || !_endpointConfigured) ? null : _connect,
+                onPressed: (_codeFormatValid && _endpointConfigured)
+                    ? _connect
+                    : null,
                 busy: _connecting,
                 progressKey: const Key('connect.progress'),
             ),
