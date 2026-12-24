@@ -30,7 +30,9 @@
 
 正在为 Android 与 iOS 构建共享 Flutter 控制端（原生硬件视频解码）。鸿蒙方面：自维护 Flutter fork（stock 3.22.1 + OpenHarmony SIG delta）已可构建 debug HAP 并通过共享控制端测试套件（355/355）；设备侧签名与真机验证仍未完成。浏览器控制台仍是生产路径。原生应用尚未达到生产可用——真机验收、签名发布与 72 小时浸泡仍是未完成门槛。详见 `docs/mobile-controller.md`、`docs/verification/native-release-gate.md`、`docs/verification/harmonyos-flutter-spike.md` 与 `docs/verification/ios-android-typical-issues.md`。
 
-### 首次安装一键导入（二维码）
+### 首次安装一键导入（二维码与链接）
+
+导入链接使用 `fusiondesk://` scheme，双端移动平台均已注册：扫二维码（相机）或从任意应用打开链接都会走同一条一键导入路径，导入前先拆除既有会话与令牌。严格证书 pinning 已在 `docs/superpowers/specs/2026-12-24-strict-cert-pinning-design.md` 完成设计，待 owner 签核后实施。
 
 Mac 上安装并运行 fusion-desk 后，生成一键导入链接与二维码：
 

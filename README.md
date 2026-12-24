@@ -42,7 +42,14 @@ still open. See `docs/mobile-controller.md`,
 `docs/verification/harmonyos-flutter-spike.md`, and
 `docs/verification/ios-android-typical-issues.md`.
 
-### First-install import (QR)
+### First-install import (QR and deep link)
+
+Import links use the `fusiondesk://` scheme on both mobile platforms:
+scanning the QR (camera) or opening a link from any app applies the
+same one-tap import, tearing down any previous session and token first.
+Strict certificate pinning is designed in
+`docs/superpowers/specs/2026-12-24-strict-cert-pinning-design.md` and
+awaits owner sign-off before implementation.
 
 After fusion-desk is installed and running on your Mac, generate a one-tap
 import link and QR code:
