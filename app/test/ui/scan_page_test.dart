@@ -66,7 +66,7 @@ void main() {
         expect(find.byKey(const Key('scan.manual')), findsOneWidget);
     });
 
-    testWidgets('unsupported camera platform offers the system scanner and delivers its payload', (tester) async {
+    testWidgets('unsupported camera platform launches the system scanner automatically and delivers its payload', (tester) async {
         final link =
             'fusiondesk://connect?v=1&endpoint=https%3A%2F%2Fdesk.example'
             '&code=123456&cert=${'a' * 64}';
@@ -80,11 +80,8 @@ void main() {
                 systemScanner: () async => link,
             ),
         );
-        await tester.pump();
-        expect(find.byKey(const Key('scan.system')), findsOneWidget);
-        expect(find.byKey(const Key('scan.manual')), findsNothing);
-        await tester.tap(find.byKey(const Key('scan.system')));
-        await tester.pump();
+        // No tap: entering the page on a system-scanner platform must open
+        // the scanner by itself.
         expect(received?.code, '123456');
     });
 
@@ -98,8 +95,8 @@ void main() {
                 systemScanner: () async => null,
             ),
         );
-        await tester.tap(find.byKey(const Key('scan.system')));
         await tester.pump();
+        // Cancel lands back on the page with a retry button and no error.
         expect(find.byKey(const Key('scan.system')), findsOneWidget);
         expect(find.byKey(const Key('scan.error')), findsNothing);
     });
@@ -114,7 +111,6 @@ void main() {
                 systemScanner: () async => throw StateError('no scan kit'),
             ),
         );
-        await tester.tap(find.byKey(const Key('scan.system')));
         await tester.pump();
         expect(find.byKey(const Key('scan.manual')), findsOneWidget);
         expect(find.byKey(const Key('scan.system')), findsNothing);

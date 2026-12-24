@@ -81,10 +81,14 @@ final class _ScanPageState extends State<ScanPage> {
             if (_scanOnce != null) {
                 // OHOS path: the plugin has no OHOS build, but the platform
                 // ships a system scanner (Scan Kit) reachable over a
-                // platform channel. Offer it instead of the camera preview.
-                debugPrint('scan: using the system scanner on this platform');
+                // platform channel. Launch it immediately - entering the
+                // scan page IS the intent to scan. Cancel lands back here
+                // with the retry button.
+                debugPrint('scan: launching the system scanner on this platform');
                 _granted = true;
                 _systemScan = true;
+                _scanning = true;
+                unawaited(_runSystemScan());
                 return;
             }
             // No system scanner either: go straight to the manual fallback
@@ -216,6 +220,16 @@ final class _ScanPageState extends State<ScanPage> {
             return;
         }
         setState(() => _scanning = true);
+        await _runSystemScan();
+    }
+
+    /// Shared body for the auto-launch (initState, no initial setState)
+    /// and the retry button. Assumes _scanning is already true.
+    Future<void> _runSystemScan() async {
+        final scan = _scanOnce;
+        if (scan == null) {
+            return;
+        }
         try {
             final raw = await scan();
             if (!mounted) {
