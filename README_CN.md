@@ -161,7 +161,7 @@ powershell -ExecutionPolicy Bypass -File packaging\windows\install.ps1 -Pkg fusi
 
 ## 状态
 
-0.1.x：macOS（Apple Silicon）被控端 + 加固的浏览器控制端；Linux/Windows host 已可编译，真机验收进行中。控制端浏览器预期支持：macOS/Windows 上的 Chrome/Edge、Android Chrome、iOS Safari、鸿蒙浏览器——目前仅在 macOS Chrome 上完成验证，真机矩阵与 72 小时真实训练浸泡测试仍在进行中。全部验收门通过且所有者批准切换前，生产环境继续使用 CrossDesk。
+0.1.x：macOS（Apple Silicon）被控端 + 加固的浏览器控制端；Linux/Windows host 已可编译，真机验收进行中。控制端浏览器预期支持：macOS/Windows 上的 Chrome/Edge、Android Chrome、iOS Safari、鸿蒙浏览器——目前仅在 macOS Chrome 上完成验证，真机矩阵与 72 小时真实训练浸泡测试仍在进行中。所有者已于 2026-12-24 批准从 CrossDesk 切换到原生 Flutter 控制端；72 小时浸泡测试与真机矩阵验收门仍作为开放项跟踪。
 
 ## 许可
 

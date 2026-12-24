@@ -254,8 +254,9 @@ Linux/Windows hosts compile but are pending real-machine acceptance.
 Controller browsers expected to work: Chrome/Edge on macOS and Windows,
 Chrome on Android, Safari on iOS, and the HarmonyOS browser — validated
 so far only on macOS Chrome; the real-device matrix and a 72-hour
-real-training soak are still pending. CrossDesk stays the production
-path until every acceptance gate passes and the owner approves cutover.
+real-training soak are still pending. The owner approved the cutover
+from CrossDesk to the native Flutter controller on 2026-12-24; the
+72-hour soak and real-device matrix gates remain tracked as open items.
 
 ## License
 
