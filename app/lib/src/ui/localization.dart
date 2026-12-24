@@ -104,6 +104,7 @@ final class UiStrings {
     String get importConfirm => _pick('Import', '导入');
     String get scanQr => _pick('Scan QR', '扫码导入');
     String get pasteImport => _pick('Paste import link', '粘贴导入链接');
+String get pasteCode => _pick('Paste code', '粘贴会话码');
     String get importedToast => _pick(
         'Imported — enter your password to connect',
         '已导入，请输入密码连接',
