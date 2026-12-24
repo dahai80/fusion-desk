@@ -217,11 +217,16 @@ Still open (device-gated or future):
 - deep link native delivery on real devices
 - HarmonyOS QR scan: the mobile_scanner plugin ships no OHOS
   implementation (Android/iOS/web only; no SIG adaptation exists, only
-  camera_ohos). ScanPage now gates on the platform and shows the manual
-  import fallback on OHOS instead of a black preview (test 'unsupported
-  camera platform shows the manual fallback without a camera call').
-  Real camera scanning needs an OHOS scanner port or a Scan Kit
-  platform channel - future work.
+  camera_ohos). RESOLVED this sweep: ScanPage on OHOS now routes through
+  the system scanner - a `fusion.desk/scan` platform channel bridges to
+  @kit.ScanKit's startScanForResult (QR only, album enabled); cancel and
+  failure both resolve null and keep the page usable, and a channel
+  error falls back to manual import. Tests: 'unsupported camera
+  platform offers the system scanner and delivers its payload',
+  'system scanner cancel keeps the page usable', 'system scanner
+  failure shows the manual fallback', 'system scan client returns the
+  scanned string over the channel'. Device gate: real Scan Kit scan on
+  the SGT-AL10 still pending.
 - strict pinning: implemented (see Strict cert pinning above); device
   gate (mitmproxy with a trusted CA must fail) still pending on real
   hardware.

@@ -33,7 +33,7 @@ The same console on a phone (Android Chrome layout):
 A shared Flutter controller with native hardware video decoding is being
 built for Android and iOS. For HarmonyOS, a self-maintained Flutter fork
 (stock 3.22.1 + OpenHarmony SIG delta) now builds debug HAPs and runs the
-shared controller test suite (355/355); device-side signing and physical
+shared controller test suite (371/371); device-side signing and physical
 validation are still open. The browser console remains the production
 controller. Native apps are unavailable for production use —
 physical-device acceptance, signed releases, and the 72-hour soak are
@@ -47,9 +47,11 @@ still open. See `docs/mobile-controller.md`,
 Import links use the `fusiondesk://` scheme on both mobile platforms:
 scanning the QR (camera) or opening a link from any app applies the
 same one-tap import, tearing down any previous session and token first.
-Strict certificate pinning is designed in
-`docs/superpowers/specs/2026-12-24-strict-cert-pinning-design.md` and
-awaits owner sign-off before implementation.
+On HarmonyOS, where the mobile_scanner plugin has no OHOS build, QR
+scanning runs through the system Scan Kit over a platform channel, with
+a manual paste fallback. Strict certificate pinning is implemented
+per `docs/superpowers/specs/2026-12-24-strict-cert-pinning-design.md`
+(device gate still pending on real hardware).
 
 After fusion-desk is installed and running on your Mac, generate a one-tap
 import link and QR code:
