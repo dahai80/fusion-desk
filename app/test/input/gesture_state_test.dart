@@ -128,6 +128,26 @@ void main() {
         expect(outputs.whereType<GestureMove>(), isEmpty);
     });
 
+    test('residual moves from a trailing finger after one finger lifts emit nothing', () {
+        final outputs = <GestureOutput>[
+            ...engine.down(1, 100, 400, 0),
+            ...engine.down(2, 300, 400, 10),
+            ...engine.move(1, 60, 360, 40),
+            ...engine.move(2, 340, 440, 40),
+        ];
+        expect(outputs.whereType<GesturePinch>(), isNotEmpty);
+        // One finger lifts; the trailing finger still drifts on the way up
+        // (typical on touchscreens). Those moves must not emit a pinch with
+        // a collapsed span - scaleDelta would collapse to 0 and reset the
+        // zoom the gesture just applied.
+        outputs.addAll(engine.up(1, 62, 362, 60));
+        outputs.addAll(engine.move(2, 341, 441, 65));
+        outputs.addAll(engine.move(2, 343, 443, 70));
+        outputs.addAll(engine.up(2, 345, 445, 80));
+        expect(outputs.whereType<GesturePinch>().every((p) => p.scaleDelta > 0), isTrue);
+        expect(outputs.whereType<GestureScroll>(), isEmpty);
+    });
+
     test('small incremental pinch zooms without remote scrolling', () {
         final outputs = <GestureOutput>[
             ...engine.down(1, 160, 400, 0),

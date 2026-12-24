@@ -265,6 +265,12 @@ final class GestureEngine {
     }
 
     List<GestureOutput> _twoFingerMove() {
+        if (_two.length < 2) {
+            // One finger already lifted; a trailing move has no span. Emit
+            // nothing - a collapsed span would produce scaleDelta 0 and
+            // reset the zoom the gesture just applied.
+            return const [];
+        }
         final centroid = _centroid();
         final span = _span();
         final previousCentroid = _twoCentroid ?? centroid;
