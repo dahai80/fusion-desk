@@ -85,20 +85,55 @@ void main() {
         expect(received?.code, '123456');
     });
 
-    testWidgets('system scanner cancel keeps the page usable', (tester) async {
+    testWidgets('system scan in flight shows a clean waiting state', (tester) async {
+        final gate = Completer<String?>();
+        addTearDown(gate.complete);
         await pump(
             tester,
             ScanPage(
                 strings: UiStrings(UiLocale.en),
                 onPayload: (_) {},
                 cameraSupported: false,
-                systemScanner: () async => null,
+                systemScanner: () => gate.future,
             ),
         );
+        // While the system scanner opens, no button or banner flashes.
+        expect(find.byKey(const Key('scan.system')), findsNothing);
+        expect(find.textContaining('not supported'), findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    });
+
+    testWidgets('system scanner cancel returns to the previous page', (tester) async {
+        final gate = Completer<String?>();
+        addTearDown(() {
+            if (!gate.isCompleted) {
+                gate.complete(null);
+            }
+        });
+        await tester.pumpWidget(
+            MaterialApp(
+                theme: fusionTheme(Brightness.light),
+                home: const Text('previous page'),
+            ),
+        );
+        unawaited(tester.state<NavigatorState>(find.byType(Navigator)).push(
+            MaterialPageRoute<void>(
+                builder: (_) => ScanPage(
+                    strings: UiStrings(UiLocale.en),
+                    onPayload: (_) {},
+                    cameraSupported: false,
+                    systemScanner: () => gate.future,
+                ),
+            ),
+        ));
         await tester.pump();
-        // Cancel lands back on the page with a retry button and no error.
-        expect(find.byKey(const Key('scan.system')), findsOneWidget);
-        expect(find.byKey(const Key('scan.error')), findsNothing);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('previous page'), findsNothing);
+        // Cancel pops the scan page instead of stranding the user on it.
+        gate.complete(null);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('previous page'), findsOneWidget);
     });
 
     testWidgets('system scanner failure shows the manual fallback', (tester) async {

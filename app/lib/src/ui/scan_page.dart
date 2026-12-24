@@ -237,6 +237,14 @@ final class _ScanPageState extends State<ScanPage> {
             }
             if (raw != null) {
                 _onRaw(raw);
+                return;
+            }
+            // Cancel: leave the page instead of stranding the user on a
+            // retry screen. If there is nothing to pop back to, stay
+            // usable with the retry button.
+            if (mounted) {
+                setState(() => _scanning = false);
+                unawaited(Navigator.of(context).maybePop());
             }
         } catch (error) {
             debugPrint('scan: system scanner failed $error');
@@ -257,6 +265,20 @@ final class _ScanPageState extends State<ScanPage> {
 
     Widget _systemScanView() {
         final strings = widget.strings;
+        if (_scanning) {
+            // Clean waiting state: the system scanner window is opening.
+            // No banner, no button - nothing to flash before it covers us.
+            return Center(
+                child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                        const CircularProgressIndicator(),
+                        const SizedBox(height: 16),
+                        Text(strings.scanWaiting),
+                    ],
+                ),
+            );
+        }
         return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

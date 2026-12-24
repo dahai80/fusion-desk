@@ -118,6 +118,7 @@ final class UiStrings {
         '此设备暂不支持扫码，请粘贴导入链接或手动输入。',
     );
     String get scanSystemButton => _pick('Open the system scanner', '打开系统扫码');
+    String get scanWaiting => _pick('Opening the scanner…', '正在打开扫码…');
     String get notConfigured => _pick('Not configured', '未配置');
     String get sessionQuality => _pick('Picture quality', '画质');
     String get sessionReturn => _pick('Return to session', '返回会话');
