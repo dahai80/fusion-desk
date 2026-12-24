@@ -472,7 +472,7 @@ void main() {
     coordinator = await buildConnectedCoordinator(tester, link);
     textureId.value = null;
     await pumpPage(tester);
-    expect(find.text('Remote session'), findsOneWidget);
+    expect(find.text('Connected. Waiting for video…'), findsOneWidget);
     expect(find.byKey(const Key('session.texture')), findsNothing);
 
     textureId.value = 9;
@@ -480,7 +480,7 @@ void main() {
 
     expect(find.byKey(const Key('session.texture')), findsOneWidget);
     expect(tester.widget<Texture>(find.byKey(const Key('session.texture'))).textureId, 9);
-    expect(find.text('Remote session'), findsNothing);
+    expect(find.text('Connected. Waiting for video…'), findsNothing);
   });
 
   testWidgets('safety code stays out of the video overlay', (tester) async {

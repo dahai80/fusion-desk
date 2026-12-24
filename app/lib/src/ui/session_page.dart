@@ -1000,7 +1000,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                     color: Colors.black,
                     alignment: Alignment.center,
                     child: Text(
-                      widget.strings.sessionTitle,
+                      widget.strings.waitingForVideo,
                       style: const TextStyle(color: Colors.white),
                     ),
                   );

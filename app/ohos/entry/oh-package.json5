@@ -6,6 +6,7 @@
   "author": "",
   "license": "",
   "dependencies": {
+    "libfusion_video.so": "file:./src/main/cpp/types/libfusion_video",
     "integration_test": "file:../har/integration_test.har"
   }
 }
