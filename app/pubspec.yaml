@@ -1,6 +1,6 @@
 name: fusion_desk
 publish_to: none
-version: 0.4.1+1
+version: 0.4.2+1
 
 dependencies:
     flutter:

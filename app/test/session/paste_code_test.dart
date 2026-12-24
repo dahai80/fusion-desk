@@ -16,6 +16,16 @@ void main() {
         expect(parsed.pairing, '789012');
     });
 
+    test('matches web codeDigits: strips every non-digit', () {
+        // Newline / ideographic space separators, en dash, and prose around
+        // the code must all parse the way the web console's NFKC + \D strip
+        // does.
+        expect(parsePastedCode('123456\n789012')!.pairing, '789012');
+        expect(parsePastedCode('１２３４５６　７８９０１２')!.code, '123456');
+        expect(parsePastedCode('123456 – 789012')!.pairing, '789012');
+        expect(parsePastedCode('your code is 342666')!.code, '342666');
+    });
+
     test('accepts a bare six-digit code', () {
         final parsed = parsePastedCode(' 342666 ');
         expect(parsed, isNotNull);
