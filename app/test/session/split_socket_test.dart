@@ -8,6 +8,13 @@ import 'package:fusion_desk/src/protocol/ack_coalescer.dart';
 import 'package:fusion_desk/src/session/console_client.dart';
 
 void main() {
+  test('HarmonyOS opts into the same negotiated video lane as iOS', () {
+    expect(ConsoleClient.supportsVideoLane('ohos'), isTrue);
+    expect(ConsoleClient.supportsVideoLane('ios'), isTrue);
+    expect(ConsoleClient.supportsVideoLane('android'), isFalse);
+    expect(ConsoleClient.supportsVideoLane('linux'), isFalse);
+  });
+
   test('a stalled video lane leaves control usable and receives no client input', () async {
     final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final client = ConsoleClient();

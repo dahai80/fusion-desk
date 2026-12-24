@@ -30,6 +30,10 @@ final class ConsoleClient {
 
     bool get hasVideoLane => _transport?.hasVideoLane ?? false;
 
+    // These controllers can keep input and acknowledgements flowing while
+    // a large keyframe is still in flight on the separate video socket.
+    static bool supportsVideoLane(String os) => os == 'ios' || os == 'ohos';
+
     Future<void> connect(Uri endpoint, String bearerToken, {bool splitVideo = false}) async {
         final previous = _transport;
         _transport = null;
