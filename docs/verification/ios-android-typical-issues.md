@@ -215,4 +215,13 @@ Still open (device-gated or future):
 - Android HEVC decode support (Android #6 device item)
 - background video lifecycle behavior (Android #11 device item)
 - deep link native delivery on real devices
-- strict pinning implementation after sign-off
+- HarmonyOS QR scan: the mobile_scanner plugin ships no OHOS
+  implementation (Android/iOS/web only; no SIG adaptation exists, only
+  camera_ohos). ScanPage now gates on the platform and shows the manual
+  import fallback on OHOS instead of a black preview (test 'unsupported
+  camera platform shows the manual fallback without a camera call').
+  Real camera scanning needs an OHOS scanner port or a Scan Kit
+  platform channel - future work.
+- strict pinning: implemented (see Strict cert pinning above); device
+  gate (mitmproxy with a trusted CA must fail) still pending on real
+  hardware.

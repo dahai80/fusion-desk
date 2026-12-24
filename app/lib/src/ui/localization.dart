@@ -113,6 +113,10 @@ final class UiStrings {
         'Camera access is off. Enable it in system settings, or paste the import link instead.',
         '相机权限未开启。可在系统设置中开启，或改用粘贴链接导入。',
     );
+    String get scanUnsupported => _pick(
+        'Camera scanning is not supported on this device yet. Paste the import link or enter manually instead.',
+        '此设备暂不支持扫码，请粘贴导入链接或手动输入。',
+    );
     String get notConfigured => _pick('Not configured', '未配置');
     String get sessionQuality => _pick('Picture quality', '画质');
     String get sessionReturn => _pick('Return to session', '返回会话');

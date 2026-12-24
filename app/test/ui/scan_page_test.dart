@@ -49,6 +49,21 @@ void main() {
         expect(find.byKey(const Key('scan.manual')), findsOneWidget);
     });
 
+    testWidgets('unsupported camera platform shows the manual fallback without a camera call', (tester) async {
+        await pump(
+            tester,
+            ScanPage(
+                strings: UiStrings(UiLocale.en),
+                onPayload: (_) {},
+                permissionGranted: () async => true,
+                barcodeStream: const Stream<String>.empty(),
+                cameraSupported: false,
+            ),
+        );
+        expect(find.textContaining('not supported'), findsOneWidget);
+        expect(find.byKey(const Key('scan.manual')), findsOneWidget);
+    });
+
     testWidgets('valid payload is delivered once and debounced', (tester) async {
         final controller = StreamController<String>();
         addTearDown(controller.close);
