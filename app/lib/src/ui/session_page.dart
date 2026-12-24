@@ -99,6 +99,9 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
       widget.onInputEvents(widget.input.releaseAll());
     }
     _hardwareFocus.dispose();
+    // Pop keeps the session alive (keep-alive handoff), but held keys and
+    // latched modifiers must not leak to the host while the page is gone.
+    widget.onInputEvents(widget.input.releaseAll());
     super.dispose();
   }
 
@@ -381,13 +384,16 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
 
   // Shift+Tab as one atomic chord: Claude Code's CLI cycles permission
   // modes with it, and a latched-shift + tab sequence is two taps to get
-  // wrong. Shift is held only for the duration of the chord.
+  // wrong. Shift is held only for the duration of the chord, and all four
+  // events go out in one input command so the host cannot reorder them.
   void _tapShiftTab() {
     debugPrint('session: key bar chord Shift+Tab');
-    _send(widget.input.keyDown(LogicalKeyboardKey.shiftLeft));
-    _send(widget.input.keyDown(LogicalKeyboardKey.tab));
-    _send(widget.input.keyUp(LogicalKeyboardKey.tab));
-    _send(widget.input.keyUp(LogicalKeyboardKey.shiftLeft));
+    _send(<InputEvent>[
+      ...widget.input.keyDown(LogicalKeyboardKey.shiftLeft),
+      ...widget.input.keyDown(LogicalKeyboardKey.tab),
+      ...widget.input.keyUp(LogicalKeyboardKey.tab),
+      ...widget.input.keyUp(LogicalKeyboardKey.shiftLeft),
+    ]);
   }
 
   void _handleKeyEvent(KeyEvent event) {

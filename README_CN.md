@@ -28,9 +28,11 @@
 
 ## 原生移动端（开发中）
 
-正在为 Android 与 iOS 构建共享 Flutter 控制端（原生硬件视频解码）；鸿蒙在可行性门禁处被阻塞。浏览器控制台仍是生产路径。原生应用尚未达到生产可用——真机验收、签名发布与 72 小时浸泡仍是未完成门槛。详见 `docs/mobile-controller.md` 与 `docs/verification/native-release-gate.md`。
+正在为 Android 与 iOS 构建共享 Flutter 控制端（原生硬件视频解码）。鸿蒙方面：自维护 Flutter fork（stock 3.22.1 + OpenHarmony SIG delta）已可构建 debug HAP 并通过共享控制端测试套件（373/373）；设备侧签名与真机验证已完成扫码导入、安全存储与遮罩链路，mitmproxy 负向门与 deep link 真机验证仍待完成。浏览器控制台仍是生产路径。原生应用尚未达到生产可用——真机验收、签名发布与 72 小时浸泡仍是未完成门槛。详见 `docs/mobile-controller.md`、`docs/verification/native-release-gate.md`、`docs/verification/harmonyos-flutter-spike.md` 与 `docs/verification/ios-android-typical-issues.md`。
 
-### 首次安装一键导入（二维码）
+### 首次安装一键导入（二维码与链接）
+
+导入链接使用 `fusiondesk://` scheme，双端移动平台均已注册：扫二维码（相机）或从任意应用打开链接都会走同一条一键导入路径，导入前先拆除既有会话与令牌。鸿蒙端因 mobile_scanner 无 OHOS 实现，扫码改走系统 Scan Kit（platform channel），并保留手动粘贴兜底。严格证书 pinning 已按 `docs/superpowers/specs/2026-12-24-strict-cert-pinning-design.md` 实施（设备级 mitmproxy 负向门仍待真机验证）。
 
 Mac 上安装并运行 fusion-desk 后，生成一键导入链接与二维码：
 
@@ -159,7 +161,7 @@ powershell -ExecutionPolicy Bypass -File packaging\windows\install.ps1 -Pkg fusi
 
 ## 状态
 
-0.1.x：macOS（Apple Silicon）被控端 + 加固的浏览器控制端；Linux/Windows host 已可编译，真机验收进行中。控制端浏览器预期支持：macOS/Windows 上的 Chrome/Edge、Android Chrome、iOS Safari、鸿蒙浏览器——目前仅在 macOS Chrome 上完成验证，真机矩阵与 72 小时真实训练浸泡测试仍在进行中。全部验收门通过且所有者批准切换前，生产环境继续使用 CrossDesk。
+0.1.x：macOS（Apple Silicon）被控端 + 加固的浏览器控制端；Linux/Windows host 已可编译，真机验收进行中。控制端浏览器预期支持：macOS/Windows 上的 Chrome/Edge、Android Chrome、iOS Safari、鸿蒙浏览器——目前仅在 macOS Chrome 上完成验证，真机矩阵与 72 小时真实训练浸泡测试仍在进行中。所有者已于 2026-12-24 批准从 CrossDesk 切换到原生 Flutter 控制端；72 小时浸泡测试与真机矩阵验收门仍作为开放项跟踪。
 
 ## 许可
 

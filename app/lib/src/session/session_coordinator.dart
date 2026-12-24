@@ -315,6 +315,10 @@ final class SessionCoordinator {
         if (code != null) {
             await _identity.clearResumeToken(code);
         }
+        // The user ended the session explicitly: clearing the code stops
+        // foreground/host-online auto-resume from reviving it.
+        _code = null;
+        _pairing = null;
         _diag('session $gen disconnected by user');
         _setState(const SessionEnded());
     }
@@ -331,21 +335,32 @@ final class SessionCoordinator {
         _connected = false;
         _clearDisplays();
         _clipboard.clear();
-        final code = _code;
-        _code = null;
-        _monitor?.reset();
-        _pairing = null;
+        final oldEvents = _eventSub;
+        final oldClosed = _closedSub;
+        final oldMedia = _mediaSub;
+        _eventSub = null;
+        _closedSub = null;
+        _mediaSub = null;
         final link = _link;
         _link = null;
+        unawaited(oldEvents?.cancel());
+        unawaited(oldClosed?.cancel());
+        unawaited(oldMedia?.cancel());
         try {
             await link?.close();
         } on Object {
             _diag('console link close failed during logout');
         }
+        final code = _code;
+        _code = null;
+        _monitor?.reset();
+        _pairing = null;
         if (code != null) {
             await _identity.forget(code);
         }
-        _diag('identity cleared on logout');
+        // Logout clears the auto-resume latch too: the host-online and
+        // foreground paths must not rebuild a session the user logged out of.
+        _diag('identity cleared on logout, link closed');
         _setState(const SessionIdle());
     }
 

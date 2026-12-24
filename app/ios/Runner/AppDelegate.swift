@@ -23,5 +23,6 @@ import UIKit
         VideoPlugin.register(with: registrar)
         SecureStorePlugin.register(with: registrar)
         LifecyclePlugin.register(with: registrar)
+        DeepLinkPlugin.register(with: registrar)
     }
 }

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fusion_desk/src/session/connection_settings.dart';
@@ -81,7 +83,7 @@ void main() {
             strings: UiStrings(UiLocale.en),
             onVerifyFingerprint: (endpoint) async {
                 probed = endpoint;
-                return 'c' * 64;
+                return CertProbe(digest: 'c' * 64);
             },
         )));
         await tester.pumpAndSettle();
@@ -91,6 +93,70 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('c' * 64), findsOneWidget);
         expect(probed, Uri.parse('https://mac.local:8443'));
+    });
+
+    testWidgets('verify then save enrolls the probed DER', (tester) async {
+        final backing = FakeStore();
+        final store = ConnectionSettingsStore(backing);
+        final derB64 = base64Encode(List<int>.generate(64, (i) => i % 256));
+        await tester.pumpWidget(wrap(SettingsPage(
+            store: store,
+            strings: UiStrings(UiLocale.en),
+            onVerifyFingerprint: (endpoint) async =>
+                CertProbe(digest: 'c' * 64, derB64: derB64),
+        )));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+            find.byKey(const Key('settings.endpoint')), 'https://mac.local:8443');
+        await tester.tap(find.byKey(const Key('settings.verify')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('settings.save')));
+        await tester.pumpAndSettle();
+        final saved = await store.load();
+        expect(saved.certSha256, 'c' * 64);
+        expect(saved.certDerB64, derB64);
+    });
+
+    testWidgets('hand-edited digest after verify drops the stale DER', (tester) async {
+        final backing = FakeStore();
+        final store = ConnectionSettingsStore(backing);
+        final derB64 = base64Encode(List<int>.generate(64, (i) => i % 256));
+        await tester.pumpWidget(wrap(SettingsPage(
+            store: store,
+            strings: UiStrings(UiLocale.en),
+            onVerifyFingerprint: (endpoint) async =>
+                CertProbe(digest: 'c' * 64, derB64: derB64),
+        )));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+            find.byKey(const Key('settings.endpoint')), 'https://mac.local:8443');
+        await tester.tap(find.byKey(const Key('settings.verify')));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(const Key('settings.cert')), 'd' * 64);
+        await tester.tap(find.byKey(const Key('settings.save')));
+        await tester.pumpAndSettle();
+        final saved = await store.load();
+        expect(saved.certSha256, 'd' * 64);
+        expect(saved.certDerB64, isEmpty);
+    });
+
+    testWidgets('settings store round-trips the pinned DER and reset clears it', (tester) async {
+        final backing = FakeStore();
+        final store = ConnectionSettingsStore(backing);
+        final derB64 = base64Encode(List<int>.filled(32, 7));
+        await store.save(ConnectionSettings(
+            endpoint: Uri.parse('https://mac.local:8443'),
+            certSha256: 'b' * 64,
+            defaultCode: '123456',
+            defaultPairing: '',
+            certDerB64: derB64,
+        ));
+        final loaded = await store.load();
+        expect(loaded.certDerB64, derB64);
+
+        await store.reset();
+        final cleared = await store.load();
+        expect(cleared.certDerB64, isEmpty);
     });
 
     testWidgets('reset identity requires confirmation then resets', (tester) async {

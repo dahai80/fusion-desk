@@ -1,6 +1,6 @@
 name: fusion_desk
 publish_to: none
-version: 0.3.0+1
+version: 0.4.0+1
 
 dependencies:
     flutter:
@@ -11,7 +11,7 @@ dependencies:
     mobile_scanner: ^6.0.11
 
 environment:
-    sdk: "3.14.3"
+    sdk: ">=3.4.0 <4.0.0"
 
 dev_dependencies:
     flutter_test:

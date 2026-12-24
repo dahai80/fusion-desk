@@ -765,6 +765,32 @@ void main() {
             expect(links.single.commands.length, greaterThan(before));
         });
 
+        test('foreground after explicit disconnect does not revive the session', () async {
+            await runConnect('ok');
+
+            await coordinator.disconnect();
+            await settle();
+            final before = links.single.commands.length;
+            coordinator.onAppForeground();
+            await settle();
+
+            expect(links.single.commands.length, before);
+            expect(states.last, isA<SessionEnded>());
+        });
+
+        test('foreground after logout does not revive the session', () async {
+            await runConnect('ok');
+
+            await coordinator.logout();
+            await settle();
+            final before = links.single.commands.length;
+            coordinator.onAppForeground();
+            await settle();
+
+            expect(links.single.commands.length, before);
+            expect(states.last, isA<SessionIdle>());
+        });
+
         test('disconnect sends the command and clears state', () async {
             await runConnect('ok');
             links.single.emit(<String, dynamic>{
@@ -794,6 +820,17 @@ void main() {
 
             expect(await identity.hostKey('123456'), isNull);
             expect(await identity.resumeToken('123456'), isNull);
+            expect(states.last, isA<SessionIdle>());
+        });
+
+        test('logout closes the live link so imports cannot reuse it', () async {
+            await runConnect('ok');
+            expect(links.single.open, isTrue);
+
+            await coordinator.logout();
+            await settle();
+
+            expect(links.single.open, isFalse);
             expect(states.last, isA<SessionIdle>());
         });
 

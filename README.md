@@ -31,13 +31,27 @@ The same console on a phone (Android Chrome layout):
 ## Native mobile apps (under development)
 
 A shared Flutter controller with native hardware video decoding is being
-built for Android and iOS; HarmonyOS is blocked at a feasibility gate. The
-browser console remains the production controller. Native apps are
-unavailable for production use — physical-device acceptance, signed
-releases, and the 72-hour soak are still open. See
-`docs/mobile-controller.md` and `docs/verification/native-release-gate.md`.
+built for Android and iOS. For HarmonyOS, a self-maintained Flutter fork
+(stock 3.22.1 + OpenHarmony SIG delta) now builds debug HAPs and runs the
+shared controller test suite (373/373); device-side signing and Scan Kit scan/import verified on device; mitmproxy negative gate and deep link still pending on
+validation are still open. The browser console remains the production
+controller. Native apps are unavailable for production use —
+physical-device acceptance, signed releases, and the 72-hour soak are
+still open. See `docs/mobile-controller.md`,
+`docs/verification/native-release-gate.md`,
+`docs/verification/harmonyos-flutter-spike.md`, and
+`docs/verification/ios-android-typical-issues.md`.
 
-### First-install import (QR)
+### First-install import (QR and deep link)
+
+Import links use the `fusiondesk://` scheme on both mobile platforms:
+scanning the QR (camera) or opening a link from any app applies the
+same one-tap import, tearing down any previous session and token first.
+On HarmonyOS, where the mobile_scanner plugin has no OHOS build, QR
+scanning runs through the system Scan Kit over a platform channel, with
+a manual paste fallback. Strict certificate pinning is implemented
+per `docs/superpowers/specs/2026-12-24-strict-cert-pinning-design.md`
+(device gate still pending on real hardware).
 
 After fusion-desk is installed and running on your Mac, generate a one-tap
 import link and QR code:
@@ -242,8 +256,9 @@ Linux/Windows hosts compile but are pending real-machine acceptance.
 Controller browsers expected to work: Chrome/Edge on macOS and Windows,
 Chrome on Android, Safari on iOS, and the HarmonyOS browser — validated
 so far only on macOS Chrome; the real-device matrix and a 72-hour
-real-training soak are still pending. CrossDesk stays the production
-path until every acceptance gate passes and the owner approves cutover.
+real-training soak are still pending. The owner approved the cutover
+from CrossDesk to the native Flutter controller on 2026-12-24; the
+72-hour soak and real-device matrix gates remain tracked as open items.
 
 ## License
 

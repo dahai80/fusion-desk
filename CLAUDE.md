@@ -12,7 +12,7 @@ The implementation design is maintained outside this repository at `/Users/dahai
 
 fusion-desk observes and controls an existing logged-in macOS Aqua console from Android, macOS, and Windows browsers, plus native Android/iOS controller apps under development in `app/` (shared Flutter frontend, native hardware decoding; see `docs/mobile-controller.md`). It targets long-running training workloads, not gaming, virtual sessions, pre-login access, or general device management.
 
-Production completion requires real-device acceptance and a 72-hour run beside a real training workload, with CrossDesk still operational until the full gate passes. A compiling tree, disabled feature, localhost-only demo, or passing unit tests alone is not completion. Keep training independent of remote-desktop availability.
+The owner approved the cutover from CrossDesk to the native Flutter controller on 2026-12-24; production completion still requires real-device acceptance and a 72-hour run beside a real training workload, which remain tracked as open gates. A compiling tree, disabled feature, localhost-only demo, or passing unit tests alone is not completion. Keep training independent of remote-desktop availability.
 
 ## Intended Architecture
 

@@ -61,6 +61,7 @@ void main() {
   late InputController input;
   late ValueNotifier<int?> textureId;
   final sent = <Map<String, Object>>[];
+  int batches = 0;
   var statistics = VideoStatistics(status: DecoderStatus.hardware);
 
   Future<void> pumpPage(
@@ -70,28 +71,55 @@ void main() {
     void Function()? onOpenDiagnostics,
     void Function(int index)? onSelectDisplay,
     void Function()? onToggleLandscape,
+    bool asRoute = false,
   }) async {
+    final sessionPage = SessionPage(
+      strings: UiStrings(UiLocale.en),
+      coordinator: coordinator,
+      input: input,
+      ime: ime,
+      textureId: textureId,
+      readStatistics: () => statistics,
+      onInputEvents: (events) {
+        batches++;
+        for (final event in events) {
+          sent.add(event.toJson());
+        }
+      },
+      onSelectDisplay: onSelectDisplay,
+      onDisconnect: onDisconnect ?? () {},
+      onLogout: onLogout ?? () {},
+      onOpenDiagnostics: onOpenDiagnostics ?? () {},
+      onToggleLandscape: onToggleLandscape,
+    );
+    if (asRoute) {
+      // The root route cannot pop; tests that exercise pop paths push the
+      // session page onto a navigator instead of mounting it as home.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: fusionTheme(Brightness.light),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => sessionPage),
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      return;
+    }
     await tester.pumpWidget(
       MaterialApp(
         theme: fusionTheme(Brightness.light),
-        home: SessionPage(
-          strings: UiStrings(UiLocale.en),
-          coordinator: coordinator,
-          input: input,
-          ime: ime,
-          textureId: textureId,
-          readStatistics: () => statistics,
-          onInputEvents: (events) {
-            for (final event in events) {
-              sent.add(event.toJson());
-            }
-          },
-          onSelectDisplay: onSelectDisplay,
-          onDisconnect: onDisconnect ?? () {},
-          onLogout: onLogout ?? () {},
-          onOpenDiagnostics: onOpenDiagnostics ?? () {},
-          onToggleLandscape: onToggleLandscape,
-        ),
+        home: sessionPage,
       ),
     );
     await tester.pump();
@@ -101,6 +129,7 @@ void main() {
     link = FakeLink();
     ime = ImeBridge();
     sent.clear();
+    batches = 0;
     statistics = VideoStatistics(status: DecoderStatus.hardware);
     textureId = ValueNotifier<int?>(3);
     input = InputController(mapper: ViewportMapper(videoWidth: 1920, videoHeight: 1080), ime: ime);
@@ -402,6 +431,16 @@ void main() {
     ]);
   });
 
+  testWidgets('key bar shift+tab arrives as one input batch', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('session.keybar.shiftTab')));
+    await tester.pump();
+    expect(batches, 1);
+  });
+
   testWidgets('disconnect releases held remote input', (tester) async {
     coordinator = await buildConnectedCoordinator(tester, link);
     await pumpPage(tester);
@@ -412,6 +451,21 @@ void main() {
     await tester.tap(find.byKey(const Key('session.disconnect')));
     await tester.pump();
     expect(sent.where((event) => event['type'] == 'releaseAll'), hasLength(1));
+  });
+
+  testWidgets('pop releases held remote input but keeps the session live', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester, asRoute: true);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    sent.clear();
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pumpAndSettle();
+    expect(sent.where((event) => event['type'] == 'releaseAll'), hasLength(1));
+    // Keep-alive semantics: the session is not torn down by the pop.
+    expect(coordinator.states, isNotNull);
+    expect(link.open, isTrue);
   });
 
   testWidgets('late texture readiness replaces the session placeholder', (tester) async {

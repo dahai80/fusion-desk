@@ -28,7 +28,9 @@ void main() {
         defaultPairing: '',
     );
 
-    Future<FakeLink> connect(WidgetTester tester) async {
+    FakeStore? lastSecure;
+
+    Future<FakeLink> connect(WidgetTester tester, {bool Function(VideoCodec codec)? codecGate}) async {
         tester.view.physicalSize = const Size(1200, 2400);
         tester.view.devicePixelRatio = 3;
         addTearDown(tester.view.resetPhysicalSize);
@@ -57,13 +59,16 @@ void main() {
                 .setMockMethodCallHandler(identityChannel, null);
         });
         final link = FakeLink();
+        final secure = FakeStore();
+        lastSecure = secure;
         await tester.pumpWidget(FusionDeskController(
             endpoint: endpoint,
             settingsStore: ConnectionSettingsStore(FakeStore()),
-            secureStore: FakeStore(),
+            secureStore: secure,
             initialSettings: settings(),
             authFactory: (ep, secure) => FakeAuthClient(ep, secure, 'a' * 64),
             linkFactory: (session) async => link,
+            codecGate: codecGate,
         ));
         await tester.pump();
         await tester.pump();
@@ -383,6 +388,115 @@ void main() {
             {'cmd': 'keyframe', 'sid': 7, 'stream': 0},
         ]);
         expect(link.commands.where((c) => c['cmd'] == 'connect'), hasLength(1));
+    });
+
+    testWidgets('ui logout deletes the native token and returns to login', (tester) async {
+        final link = await connect(tester);
+        final secure = lastSecure!;
+        expect(await secure.read(nativeTokenStorageKey), isNotNull);
+
+        await tester.tap(find.byKey(const Key('session.logout')));
+        await tester.pumpAndSettle();
+
+        expect(await secure.read(nativeTokenStorageKey), isNull);
+        expect(find.byKey(const Key('login.password')), findsOneWidget);
+        expect(link.open, isFalse);
+    });
+
+    testWidgets('popping the session shows a reopen banner and the session stays live', (tester) async {
+        final link = await connect(tester);
+        expect(find.byKey(const Key('session.videoTap')), findsOneWidget);
+
+        tester.state<NavigatorState>(find.byType(Navigator)).pop();
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('session.reopen')), findsOneWidget);
+        expect(link.open, isTrue);
+        expect(find.byKey(const Key('session.videoTap')), findsNothing);
+
+        await tester.tap(find.byKey(const Key('session.reopen')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('session.videoTap')), findsOneWidget);
+    });
+
+    testWidgets('controller enables switcher masking at startup', (tester) async {
+        final lifecycleCalls = <MethodCall>[];
+        const lifecycleChannel = MethodChannel('fusion.desk/lifecycle');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(lifecycleChannel, (call) async {
+                lifecycleCalls.add(call);
+                return true;
+            });
+        addTearDown(() {
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+                .setMockMethodCallHandler(lifecycleChannel, null);
+        });
+        await tester.pumpWidget(FusionDeskController(
+            endpoint: endpoint,
+            settingsStore: ConnectionSettingsStore(FakeStore()),
+            secureStore: FakeStore(),
+            initialSettings: settings(),
+            authFactory: (ep, s) => FakeAuthClient(ep, s, 'a' * 64),
+            linkFactory: (session) async => FakeLink(),
+        ));
+        await tester.pump();
+        await tester.pump();
+
+        final masking = lifecycleCalls
+            .where((call) => call.method == 'setObscurePreviews')
+            .toList();
+        expect(masking, hasLength(1));
+        expect(masking.single.arguments, <String, Object>{'enabled': true});
+    });
+
+    testWidgets('warm deep link applies the import payload', (tester) async {
+        final secure = FakeStore();
+        final settingsStore = ConnectionSettingsStore(FakeStore());
+        const dlChannel = MethodChannel('fusion.desk/deep_link');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(dlChannel, (call) async => null);
+        addTearDown(() {
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+                .setMockMethodCallHandler(dlChannel, null);
+        });
+        final token = 'a' * 64;
+        await tester.pumpWidget(FusionDeskController(
+            endpoint: endpoint,
+            settingsStore: settingsStore,
+            secureStore: secure,
+            initialSettings: settings(),
+            authFactory: (ep, s) => FakeAuthClient(ep, s, token),
+            linkFactory: (session) async => FakeLink(),
+        ));
+        await tester.pump();
+        await tester.pump();
+        await tester.enterText(find.byKey(const Key('login.password')), 'secret');
+        await tester.tap(find.byKey(const Key('login.submit')));
+        await tester.pump();
+        await tester.pump();
+        expect(secure.values[nativeTokenStorageKey], token);
+
+        final newEndpoint = Uri.parse('https://linked.example');
+        final cert = 'c' * 64;
+        final link = 'fusiondesk://connect?v=1&endpoint='
+            '${Uri.encodeQueryComponent(newEndpoint.toString())}'
+            '&code=777&cert=$cert';
+        final message = const StandardMethodCodec().encodeMethodCall(
+            MethodCall('onLink', <String, Object?>{'url': link}),
+        );
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            'fusion.desk/deep_link',
+            message,
+            (_) {},
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(secure.values[nativeTokenStorageKey], isNull);
+        expect(find.byKey(const Key('login.password')), findsOneWidget);
+        final stored = await settingsStore.load();
+        expect(stored.endpoint, newEndpoint);
+        expect(stored.defaultCode, '777');
     });
 
     testWidgets('connected IME commit reaches the live input command', (tester) async {
@@ -1564,6 +1678,68 @@ void main() {
         expect(started, hasLength(2));
         expect(started.last.arguments['codec'], 'h265');
         expect(calls.where((call) => call.method == 'decode'), hasLength(2));
+    });
+
+    testWidgets('codec gate drops h265 packets before decoder start', (tester) async {
+        final link = await connect(tester, codecGate: (codec) => codec != VideoCodec.h265);
+        final calls = <MethodCall>[];
+        const videoChannel = MethodChannel('fusion.desk/video');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(videoChannel, (call) async {
+                calls.add(call);
+                switch (call.method) {
+                    case 'createTexture':
+                        return 17;
+                    case 'start':
+                        return <String, Object>{'hardware': true, 'decoderName': 'fake-hardware'};
+                    case 'decode':
+                        return <String, Object>{'accepted': true, 'width': 1920, 'height': 1080};
+                    default:
+                        return null;
+                }
+            });
+        addTearDown(() {
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+                .setMockMethodCallHandler(videoChannel, null);
+        });
+        link.emitBinary(videoPacket(sequence: 1, codec: 1));
+        await tester.pumpAndSettle();
+        expect(calls.where((call) => call.method == 'start'), isEmpty);
+        expect(calls.where((call) => call.method == 'decode'), isEmpty);
+        // An allowed codec still reaches the decoder.
+        link.emitBinary(videoPacket(sequence: 2, codec: 0));
+        await tester.pumpAndSettle();
+        final started = calls.where((call) => call.method == 'start').toList();
+        expect(started, hasLength(1));
+        expect(started.single.arguments['codec'], 'h264');
+    });
+
+    testWidgets('default gate rejects av1 without an injected gate', (tester) async {
+        final link = await connect(tester);
+        final calls = <MethodCall>[];
+        const videoChannel = MethodChannel('fusion.desk/video');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(videoChannel, (call) async {
+                calls.add(call);
+                switch (call.method) {
+                    case 'createTexture':
+                        return 17;
+                    case 'start':
+                        return <String, Object>{'hardware': true, 'decoderName': 'fake-hardware'};
+                    case 'decode':
+                        return <String, Object>{'accepted': true, 'width': 1920, 'height': 1080};
+                    default:
+                        return null;
+                }
+            });
+        addTearDown(() {
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+                .setMockMethodCallHandler(videoChannel, null);
+        });
+        link.emitBinary(videoPacket(sequence: 1, codec: 2));
+        await tester.pumpAndSettle();
+        expect(calls.where((call) => call.method == 'start'), isEmpty);
+        expect(calls.where((call) => call.method == 'decode'), isEmpty);
     });
 
     testWidgets('first frame makes the connected session render its texture', (tester) async {
