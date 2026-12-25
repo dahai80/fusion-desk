@@ -523,8 +523,8 @@ void main() {
     expect(tester.getSize(find.byKey(const Key('session.chrome'))).height, 28);
   });
 
-  testWidgets('clipboard copy exposes the cached remote text', (tester) async {
-    mockClipboard();
+  testWidgets('copy remote injects Cmd+C and adopts the pushed text', (tester) async {
+    final clip = mockClipboard();
     coordinator = await buildConnectedCoordinator(tester, link);
     await pumpPage(tester);
     await tester.pump(const Duration(seconds: 4));
@@ -533,16 +533,19 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('session.keyboard')));
     await tester.pump();
-    link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'remote secret'});
-    await tester.pump();
-    await tester.pump();
     await tester.tap(find.byKey(const Key('clipboard.copy')));
     await tester.pump();
-    final data = await Clipboard.getData('text/plain');
-    expect(data?.text, 'remote secret');
+    final keys = sent.where((event) => event['type'] == 'key').toList();
+    expect(keys, isNotEmpty);
+    final codes = keys.map((event) => event['code']).toList();
+    expect(codes.first, 'MetaLeft');
+    expect(codes, containsAll(<String>['MetaLeft', 'KeyC']));
+    link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'selected text'});
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(clip.text, 'selected text');
   });
 
-  testWidgets('clipboard paste sends the local text to the session', (tester) async {
+  testWidgets('clipboard paste sends the local text and injects Cmd+V', (tester) async {
     mockClipboard();
     coordinator = await buildConnectedCoordinator(tester, link);
     await pumpPage(tester);
@@ -550,10 +553,84 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('clipboard.paste')));
     await tester.pump();
-    await tester.pump();
     final clipboards = link.commands.where((command) => command['cmd'] == 'clipboard').toList();
     expect(clipboards, isNotEmpty);
     expect(clipboards.last['text'], 'pasted-text');
+    await tester.pump(const Duration(milliseconds: 400));
+    final keys = sent.where((event) => event['type'] == 'key').toList();
+    expect(keys, isNotEmpty);
+    final codes = keys.map((event) => event['code']).toList();
+    expect(codes.first, 'MetaLeft');
+    expect(codes, containsAll(<String>['MetaLeft', 'KeyV']));
+  });
+
+  testWidgets('connect-window push is cached without writing the system clipboard', (tester) async {
+    final clip = mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    // The initial sync push lands right after connect; it must update the
+    // Copy remote cache but never overwrite the phone clipboard the user
+    // may have just pushed.
+    link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'stale mac text'});
+    await tester.pump();
+    await tester.pump();
+    expect(clip.text, isNot('stale mac text'));
+    expect(coordinator.receiveRemoteText(), 'stale mac text');
+  });
+
+  testWidgets('remote clipboard push writes the system clipboard', (tester) async {
+    final clip = mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.pump(const Duration(seconds: 4));
+    // The first push after our connect push is the stale pre-session text and
+    // is cache-only; a later push reflects a live Mac change and auto-writes.
+    link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'stale pushed'});
+    await tester.pump();
+    await tester.pump();
+    link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'auto pushed'});
+    await tester.pump();
+    await tester.pump();
+    expect(clip.text, 'auto pushed');
+  });
+
+  testWidgets('connecting pushes the local clipboard to the host', (tester) async {
+    mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.pump(const Duration(seconds: 4));
+    final clipboards = link.commands.where((command) => command['cmd'] == 'clipboard').toList();
+    expect(clipboards, isNotEmpty);
+    expect(clipboards.last['text'], 'pasted-text');
+  });
+
+  testWidgets('returning to the foreground pushes a changed local clipboard', (tester) async {
+    final clip = mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.pump(const Duration(seconds: 4));
+    clip.text = 'phone later';
+    coordinator.onAppForeground();
+    await tester.pump();
+    await tester.pump();
+    final clipboards = link.commands.where((command) => command['cmd'] == 'clipboard').toList();
+    expect(clipboards, isNotEmpty);
+    expect(clipboards.last['text'], 'phone later');
+  });
+
+  testWidgets('clipboard copy without remote text shows a hint instead of nothing', (tester) async {
+    mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.tap(find.byKey(const Key('session.videoTap')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('clipboard.copy')));
+    await tester.pump(const Duration(milliseconds: 1600));
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.textContaining('No remote clipboard text'), findsOneWidget);
   });
 
   testWidgets('reconnect banner does not overlap the toolbar', (tester) async {
@@ -751,6 +828,8 @@ void main() {
     tester.view.viewInsets = const FakeViewPadding(bottom: 240);
     addTearDown(tester.view.resetViewInsets);
     await tester.pump();
+    link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'stale after hide'});
+    await tester.pump();
     link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'remote after hide'});
     await tester.pump();
 
@@ -778,6 +857,8 @@ void main() {
     await tester.pump();
     final clipboards = link.commands.where((command) => command['cmd'] == 'clipboard').toList();
     expect(clipboards.last['text'], 'local after hide');
+    // Drain the copy wait loop and the paste Cmd+V delay timers.
+    await tester.pump(const Duration(milliseconds: 1600));
 
     await tester.tap(find.byKey(const Key('session.keyboard')));
     await tester.pump();

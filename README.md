@@ -1,7 +1,7 @@
 # fusion-desk
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/Release-v0.4.2-0f172a)](https://github.com/dahai80/fusion-desk/releases)
+[![Release](https://img.shields.io/badge/Release-v0.4.3-0f172a)](https://github.com/dahai80/fusion-desk/releases)
 [![Clients](https://img.shields.io/badge/Clients-Web_%7C_Android_%7C_iOS_%7C_HarmonyOS*_-0284c7)](#platform-support)
 [![Stack](https://img.shields.io/badge/Part_of-Fusion_Local_AI_Stack-10b981)](https://github.com/dahai80)
 
@@ -176,6 +176,7 @@ Open `https://<host-mesh-ip>:<web-port>` in Chrome on your phone or another comp
 - **Quality presets (live-switchable)**: *Balanced* (1080p·30fps·4 Mbps) suits supervision; *HD* or *Original* when you need to read small text; *Data saver* over weak links. A resolution cap and adaptive bitrate are available; choices apply live without reconnecting.
 - **Touch** — Tap to click. Slide one finger to pan a zoomed view, or hold until the ring appears (400 ms) and move to drag with the left mouse button. Pinch to zoom. Double-tap a zoomed view to fit it again.
 - **Typing** — Tap an editable field on a Mac with Accessibility access, or use the keyboard button in the toolbar. Composing text stays local (underlined) and is sent only when confirmed; password and unconfirmed fields are masked.
+- **Clipboard** — Bidirectional automatic sync: text copied on either side reaches the other at connect, on app resume, and on change, so a plain Cmd+V on the Mac pastes the phone text and the phone clipboard always mirrors the Mac. The **Copy remote** and **Paste local** buttons drive real Cmd+C/Cmd+V shortcuts on the host (Paste local first writes the text to the Mac clipboard). Clipboard content never appears in logs — diagnostics record lengths only.
 - **Direct terminal**: shell into the host without a full desktop stream (disabled by default; enable in `host.toml`).
 - **Session end**: closing the tab ends the session; the host can lock the screen on disconnect (`lock_on_end`).
 

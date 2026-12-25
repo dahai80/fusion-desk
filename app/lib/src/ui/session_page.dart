@@ -436,21 +436,75 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     return true;
   }
 
+  /// Sends a real modifier+key shortcut to the host, e.g. Cmd+C or Cmd+V.
+  /// The host keeps modifier keys sticky, so the plain key event in between
+  /// carries the command flag and lands on the focused Mac app. Raw key
+  /// events bypass the IME tracker on purpose: the shortcut must fire even
+  /// while the system keyboard is composing.
+  void _sendShortcut(String modifier, String key) {
+    _send(<InputEvent>[
+      KeyInput(code: modifier, down: true),
+      KeyInput(code: key, down: true),
+      KeyInput(code: key, down: false),
+      KeyInput(code: modifier, down: false),
+    ]);
+  }
+
   Future<void> _copyRemote() async {
-    final text = widget.coordinator.receiveRemoteText();
-    if (text == null || text.isEmpty) {
+    debugPrint('session: copy tapped, injecting Cmd+C');
+    _sendShortcut('MetaLeft', 'KeyC');
+    // The host notices the clipboard change on its next poll and pushes the
+    // new text; adopt the first push that differs from what we already had.
+    final before = widget.coordinator.receiveRemoteText();
+    for (var i = 0; i < 15; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final text = widget.coordinator.receiveRemoteText();
+      if (text != null && text.isNotEmpty && text != before) {
+        await Clipboard.setData(ClipboardData(text: text));
+        debugPrint('session: copy adopted pushed text, ${text.length} chars');
+        return;
+      }
+    }
+    // No fresh push: either nothing was selected (no clipboard change) or
+    // the selection matches the last push. The cache is then already the
+    // right text.
+    final cached = widget.coordinator.receiveRemoteText();
+    debugPrint(
+      'session: copy fallback, cached '
+      '${cached == null || cached.isEmpty ? 'unavailable' : '${cached.length} chars'}',
+    );
+    if (cached != null && cached.isNotEmpty) {
+      await Clipboard.setData(ClipboardData(text: cached));
       return;
     }
-    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(widget.strings.clipboardEmpty)),
+      );
+    }
   }
 
   Future<void> _pasteLocal() async {
     final data = await Clipboard.getData('text/plain');
     final text = data?.text;
+    debugPrint(
+      'session: paste tapped, local clipboard '
+      '${text == null ? 'unreadable' : '${text.length} chars'}',
+    );
     if (text == null || text.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(widget.strings.clipboardEmptyLocal)),
+        );
+      }
       return;
     }
     await widget.coordinator.sendLocalText(text);
+    // Give the host a moment to write the Mac clipboard before the Cmd+V
+    // lands, otherwise the focused app pastes the previous content.
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    debugPrint('session: paste injecting Cmd+V, ${text.length} chars');
+    _sendShortcut('MetaLeft', 'KeyV');
   }
 
   @override
@@ -724,7 +778,9 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                         else
                           const SizedBox(width: 16),
                         const SizedBox(width: 8),
-                        Text(widget.strings.displayName(display.index + 1)),
+                        Text(display.name.trim().isNotEmpty
+                            ? display.name.trim()
+                            : widget.strings.displayName(display.index + 1)),
                       ],
                     ),
                   );

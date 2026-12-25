@@ -41,7 +41,7 @@ if [ -d "$FUSION_DESK_HOME/bin" ] && [ -x "$FUSION_DESK_HOME/bin/fusion-desk-hos
     cp -R "$FUSION_DESK_HOME/bin" "$FUSION_DESK_HOME/share" "$FUSION_DESK_HOME/versions/$OLD/" 2>/dev/null || true
 fi
 
-cp "$SRC/bin/"* "$FUSION_DESK_HOME/bin/"
+cp -R "$SRC/bin/"* "$FUSION_DESK_HOME/bin/"
 cp -R "$SRC/share/web" "$SRC/share/config" "$SRC/share/launchd" "$SRC/share/VERSION" "$FUSION_DESK_HOME/share/"
 chmod +x "$FUSION_DESK_HOME/bin/"*.sh
 if [ -f "$FUSION_DESK_HOME/bin/fusion-desk-qr.sh" ]; then

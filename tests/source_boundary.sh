@@ -26,12 +26,17 @@ for path in android ios .git .github; do
 done
 
 [ -f "$ROOT/third_party/airhand-files.sha256" ] || fail "missing source manifest"
+# Hash into a temp file first: piping xargs straight into diff under
+# pipefail turns an occasional xargs/shasum SIGPIPE race into a false FAIL.
+manifest_now=$(mktemp)
+trap 'rm -f "$manifest_now"' EXIT
 (
     cd "$ROOT/vendor/airhand"
     /usr/bin/find . -type f \
         ! -path './client/dist/*' ! -path './client/src-tauri/gen/*' ! -path './target/*' \
-        -print | LC_ALL=C sort | xargs shasum -a 256
-) | diff - "$ROOT/third_party/airhand-files.sha256" \
+        -print | LC_ALL=C sort | xargs shasum -a 256 > "$manifest_now"
+) || fail "hashing vendored files failed"
+diff "$manifest_now" "$ROOT/third_party/airhand-files.sha256" \
     || fail "vendored content differs from manifest (or generated files drifted in)"
 
 if /usr/bin/grep -R -l -E '/Users/dahai/(harness|fusion/fusion-remote)|tmp_file-for-apikey' \

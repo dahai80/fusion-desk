@@ -107,6 +107,14 @@ final class UiStrings {
     String get pasteCode => _pick('Paste code', '粘贴会话码');
     String get pasteCodeInvalid =>
         _pick('No valid session code on clipboard', '剪贴板中没有有效的会话码');
+    String get clipboardEmpty => _pick(
+        'No remote clipboard text yet. Copy something on the Mac while connected to sync it.',
+        '暂无远端剪贴板内容，连接期间在 Mac 上复制即可同步到手机。',
+    );
+    String get clipboardEmptyLocal => _pick(
+        'Local clipboard is empty. Copy some text on this device first.',
+        '本机剪贴板为空，请先在本机复制文字。',
+    );
     String get importedToast => _pick(
         'Imported — enter your password to connect',
         '已导入，请输入密码连接',

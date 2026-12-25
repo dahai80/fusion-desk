@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+
 import '../input/input_controller.dart';
 import '../protocol/ack_coalescer.dart';
 import '../protocol/keyframe_gate.dart';
@@ -238,6 +241,10 @@ final class SessionCoordinator {
         StreamController<RemoteDisplays?>.broadcast(sync: true);
 
     int _generation = 0;
+    String? _pushedClipboard;
+    // Set when the connect push went out: the host's pre-session push is then
+    // older than our text and must not auto-write over the phone clipboard.
+    bool _suppressNextAutoWrite = false;
     String? _code;
     String? _pairing;
     ConsoleLink? _link;
@@ -254,6 +261,9 @@ final class SessionCoordinator {
     RemoteDisplays? _currentDisplays;
 
     RemoteDisplays? get currentDisplays => _currentDisplays;
+
+    /// Connect code of the active or last session, or null when idle.
+    String? get code => _code;
 
     Stream<RemoteDisplays?> get displays => _displays.stream;
 
@@ -364,18 +374,61 @@ final class SessionCoordinator {
         _setState(const SessionIdle());
     }
 
+    /// Pushes the phone clipboard to the host so a plain Cmd+V on the Mac
+    /// pastes it, matching mainstream remote desktop tools. Skips when no
+    /// session is active, the clipboard is empty, or the text is already
+    /// what we last exchanged with the host. Never logs the content itself.
+    /// [initial] marks the connect-time push: the host's pre-session push is
+    /// then older than our text and gets cached instead of auto-written.
+    Future<void> pushLocalClipboard({bool initial = false}) async {
+        if (!_connected || _disposed) {
+            debugPrint('clipboard: local push skipped, session not active');
+            return;
+        }
+        final ClipboardData? data;
+        try {
+            data = await Clipboard.getData('text/plain');
+        } catch (error) {
+            debugPrint('clipboard: local push could not read system clipboard: $error');
+            return;
+        }
+        final text = data?.text;
+        if (text == null || text.isEmpty) {
+            debugPrint('clipboard: local push skipped, clipboard empty');
+            return;
+        }
+        if (text == _pushedClipboard) {
+            debugPrint('clipboard: local push skipped, unchanged');
+            return;
+        }
+        debugPrint('clipboard: pushing local clipboard, ${text.length} chars');
+        await sendLocalText(text);
+        _pushedClipboard = text;
+        if (initial) {
+            _suppressNextAutoWrite = true;
+        }
+    }
+
     Future<void> sendLocalText(String text) async {
         final sid = _sessionId;
         final link = _link;
+        debugPrint(
+            'clipboard: send requested, ${text.length} chars, '
+            'sid=$sid linkOpen=${link?.open ?? false}',
+        );
         if (sid == 0 || link == null || !link.open) {
+            debugPrint('clipboard: send dropped, session not active');
             return;
         }
         unawaited(
             link
                 .sendCommand(<String, Object>{'cmd': 'clipboard', 'sid': sid, 'text': text})
                 .then(
-                    (_) {},
-                    onError: (Object error) => _diag('clipboard send failed: $error'),
+                    (_) => debugPrint('clipboard: send acknowledged'),
+                    onError: (Object error) {
+                        debugPrint('clipboard: send failed: $error');
+                        _diag('clipboard send failed: $error');
+                    },
                 ),
         );
     }
@@ -568,6 +621,12 @@ final class SessionCoordinator {
             _watchVideo();
             requestKeyframe(0);
         }
+        // The user may have copied something in another app while we were
+        // backgrounded; Android gives no change notification, so compare
+        // the clipboard on every resume. Unchanged text is skipped inside.
+        if (_connected && !_disposed) {
+            unawaited(pushLocalClipboard());
+        }
         // A lifecycle transition must not start a second handshake or
         // reconnect a session that the user or host already ended.
         if (!wasPaused || _disposed || _code == null ||
@@ -725,7 +784,11 @@ final class SessionCoordinator {
         _pairing = null;
         _sessionId = sid;
         _connected = true;
+        _pushedClipboard = null;
         if (!_paused) _watchVideo();
+        // Bidirectional clipboard parity: hand the Mac our clipboard right
+        // away so the user can Cmd+V without touching any button.
+        unawaited(pushLocalClipboard(initial: true));
         _policy.reset();
         _diag('session $gen connected, sid $sid');
         _setState(SessionConnected(info: RemoteSessionInfo.fromMap(code, ok)));
@@ -902,9 +965,32 @@ final class SessionCoordinator {
 
     void _onRemoteText(int gen, Object? text) {
         if (_generation != gen || _disposed || text is! String) {
+            debugPrint(
+                'clipboard: remote text dropped, gen=${_generation == gen}, '
+                'disposed=$_disposed, isString=${text is String}',
+            );
             return;
         }
+        debugPrint('clipboard: remote text received, ${text.length} chars');
         _clipboard.store(text);
+        if (_suppressNextAutoWrite) {
+            // Our connect push is newer than this pre-session host push; only
+            // refresh the cache so Paste local and Copy remote stay correct.
+            debugPrint('clipboard: stale connect push cached without auto-write');
+            _suppressNextAutoWrite = false;
+            return;
+        }
+        // Remember the text as already known so a foreground push does not
+        // echo it straight back to the host. Never log the content itself.
+        _pushedClipboard = text;
+        // Mirror the pushed host clipboard into the system clipboard so the
+        // text is directly pasteable in other apps without tapping Copy.
+        // Never log the content itself.
+        unawaited(
+            Clipboard.setData(ClipboardData(text: text)).catchError((Object error) {
+                debugPrint('clipboard: auto-write failed: $error');
+            }),
+        );
     }
 
     void _onSessionClosed(int gen, Map<String, dynamic> event) {

@@ -203,6 +203,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     int? _sessionGeneration;
     int? _pendingDisplay;
     int? _confirmedDisplay;
+    bool _displayRestoreTried = false;
     Timer? _displayConfirmationTimer;
     bool _restartDecoder = false;
     bool _resumeKeyframeRequired = false;
@@ -313,6 +314,22 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             ]));
     }
 
+    /// Lands the session back on the display the user chose last time, once
+    /// per session, right after the host reports its displays. A stored index
+    /// that no longer exists (monitor unplugged) is silently ignored.
+    Future<void> _restoreDisplay(RemoteDisplays displays) async {
+        final code = _coordinator.code;
+        if (code == null) {
+            return;
+        }
+        final index = await _identity.displayIndex(code);
+        if (index == null || !mounted) {
+            return;
+        }
+        debugPrint('video: restoring remembered display $index');
+        await _selectDisplay(index);
+    }
+
     Future<void> _selectDisplay(int index) async {
         final displays = _coordinator.currentDisplays;
         if (displays == null ||
@@ -337,6 +354,10 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             return;
         }
         if (accepted) {
+            final code = _coordinator.code;
+            if (code != null) {
+                unawaited(_identity.saveDisplayIndex(code, index));
+            }
             return;
         }
         _displayConfirmationTimer?.cancel();
@@ -354,11 +375,16 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             _advanceMediaEpoch();
             _pendingDisplay = null;
             _confirmedDisplay = null;
+            _displayRestoreTried = false;
             _restartDecoder = _decodedSize != null;
             _video.reset();
         }
         if (displays == null) {
             return;
+        }
+        if (!_displayRestoreTried) {
+            _displayRestoreTried = true;
+            unawaited(_restoreDisplay(displays));
         }
         final pending = _pendingDisplay;
         if (pending == null || displays.current != pending || !displays.shown.contains(pending)) {
