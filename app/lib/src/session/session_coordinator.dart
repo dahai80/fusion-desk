@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+
 import '../input/input_controller.dart';
 import '../protocol/ack_coalescer.dart';
 import '../protocol/keyframe_gate.dart';
@@ -367,15 +370,23 @@ final class SessionCoordinator {
     Future<void> sendLocalText(String text) async {
         final sid = _sessionId;
         final link = _link;
+        debugPrint(
+            'clipboard: send requested, ${text.length} chars, '
+            'sid=$sid linkOpen=${link?.open ?? false}',
+        );
         if (sid == 0 || link == null || !link.open) {
+            debugPrint('clipboard: send dropped, session not active');
             return;
         }
         unawaited(
             link
                 .sendCommand(<String, Object>{'cmd': 'clipboard', 'sid': sid, 'text': text})
                 .then(
-                    (_) {},
-                    onError: (Object error) => _diag('clipboard send failed: $error'),
+                    (_) => debugPrint('clipboard: send acknowledged'),
+                    onError: (Object error) {
+                        debugPrint('clipboard: send failed: $error');
+                        _diag('clipboard send failed: $error');
+                    },
                 ),
         );
     }
@@ -902,9 +913,22 @@ final class SessionCoordinator {
 
     void _onRemoteText(int gen, Object? text) {
         if (_generation != gen || _disposed || text is! String) {
+            debugPrint(
+                'clipboard: remote text dropped, gen=${_generation == gen}, '
+                'disposed=$_disposed, isString=${text is String}',
+            );
             return;
         }
+        debugPrint('clipboard: remote text received, ${text.length} chars');
         _clipboard.store(text);
+        // Mirror the pushed host clipboard into the system clipboard so the
+        // text is directly pasteable in other apps without tapping Copy.
+        // Never log the content itself.
+        unawaited(
+            Clipboard.setData(ClipboardData(text: text)).catchError((Object error) {
+                debugPrint('clipboard: auto-write failed: $error');
+            }),
+        );
     }
 
     void _onSessionClosed(int gen, Map<String, dynamic> event) {

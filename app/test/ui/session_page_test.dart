@@ -556,6 +556,38 @@ void main() {
     expect(clipboards.last['text'], 'pasted-text');
   });
 
+  testWidgets('clipboard push writes the system clipboard automatically', (tester) async {
+    final clip = mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.byKey(const Key('clipboard.copy')), findsNothing);
+    await tester.tap(find.byKey(const Key('session.videoTap')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'auto pushed'});
+    await tester.pump();
+    await tester.pump();
+    expect(clip.text, 'auto pushed');
+  });
+
+  testWidgets('clipboard copy without remote text shows a hint instead of nothing', (tester) async {
+    mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.tap(find.byKey(const Key('session.videoTap')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('clipboard.copy')));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.textContaining('No remote clipboard text'), findsOneWidget);
+  });
+
   testWidgets('reconnect banner does not overlap the toolbar', (tester) async {
     coordinator = await buildConnectedCoordinator(tester, link);
     await pumpPage(tester);

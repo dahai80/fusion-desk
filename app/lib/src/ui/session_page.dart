@@ -438,16 +438,35 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
 
   Future<void> _copyRemote() async {
     final text = widget.coordinator.receiveRemoteText();
+    debugPrint(
+      'session: copy tapped, remote text '
+      '${text == null ? 'unavailable' : '${text.length} chars'}',
+    );
     if (text == null || text.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(widget.strings.clipboardEmpty)),
+        );
+      }
       return;
     }
     await Clipboard.setData(ClipboardData(text: text));
+    debugPrint('session: copy wrote the system clipboard');
   }
 
   Future<void> _pasteLocal() async {
     final data = await Clipboard.getData('text/plain');
     final text = data?.text;
+    debugPrint(
+      'session: paste tapped, local clipboard '
+      '${text == null ? 'unreadable' : '${text.length} chars'}',
+    );
     if (text == null || text.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(widget.strings.clipboardEmptyLocal)),
+        );
+      }
       return;
     }
     await widget.coordinator.sendLocalText(text);
