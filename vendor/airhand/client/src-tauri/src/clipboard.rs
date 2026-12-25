@@ -459,6 +459,17 @@ impl ClipSync {
         }
     }
 
+    /// Like [`ClipSync::new`], but treats the clipboard content that already
+    /// exists when the session starts as a change, so the first poll pushes it
+    /// once (fusion: sqlpxc/airhand#398).
+    pub fn new_syncing_current() -> Self {
+        Self {
+            last_seq: 0,
+            synced: Arc::new(AtomicU64::new(0)),
+            applied: Mutex::new(None),
+        }
+    }
+
     /// 本机剪贴板有新内容（文本、图片或复制的文件，且不是对端刚写入的）时返回它。
     pub fn poll(&mut self) -> Option<Clip> {
         // 写入过程中不读取中间状态，否则 A、B 连续更新时会把短暂的 A 当成本机变化回传。

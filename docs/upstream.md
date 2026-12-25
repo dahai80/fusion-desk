@@ -26,6 +26,15 @@ live in `crates/fusion-desk-web` and `web-ui`.
 
 Run `bash scripts/check-source-boundary.sh` before builds and releases.
 
+## Fusion clipboard initial sync
+
+`ClipSync::new_syncing_current()` (`client/src-tauri/src/clipboard.rs`) is a
+variant constructor whose `last_seq` baseline is zero, so the first
+clipboard tick after `enable_input` treats the pre-session host clipboard
+as a change and pushes it once. `host/session.rs` uses it instead of
+`ClipSync::new()`. Upstream request: sqlpxc/airhand#398. Drop this patch
+if upstream ships an equivalent.
+
 ## Fusion touch input
 
 The Mac adapter consumes three optional input events before injection.

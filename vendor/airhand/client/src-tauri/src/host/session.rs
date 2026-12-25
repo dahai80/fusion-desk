@@ -748,7 +748,9 @@ impl Desktop {
         if std::env::var_os("DISPLAY").is_none_or(|v| v.is_empty()) {
             return;
         }
-        self.clip = Some(ClipSync::new());
+        // Push the pre-session host clipboard once so the controller starts
+        // with the current state (fusion: sqlpxc/airhand#398).
+        self.clip = Some(ClipSync::new_syncing_current());
     }
 
     fn missing_permissions(&self) -> (bool, bool) {

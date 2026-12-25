@@ -46,7 +46,7 @@ d6afd4ba9fb99ec7b4f05c6795e62a995a944cf0341b55b08557bed4ff721208  ./client/src-t
 f144e72472555c57161a8c1e231e487992662f1762647297a063b087f0759237  ./client/src-tauri/src/awdl/helper.rs
 fbffc7aea506b10fcee21a905a039cde8c06783ccb8d029aacdcac845a0a0d8e  ./client/src-tauri/src/awdl/mod.rs
 a5c004d878e276175bcc655983621433bf65cf657c5943c6d5cbc7edb709a50a  ./client/src-tauri/src/awdl/probe.rs
-586e7212a9d2e35cc4da50aa30003892d461f8601a7905d0e69bede05cf3fcc0  ./client/src-tauri/src/clipboard.rs
+6bc5d885cb6d9329d55113090301cb9ffc1a95bd6367e5b330c5d96e829912b6  ./client/src-tauri/src/clipboard.rs
 c3e171993e44252b88286c9b2417d4cb14c7726297d14d8eff9aa10bf0204249  ./client/src-tauri/src/clipboard/image.rs
 ff2e307f80465d8e5c8081a6b75ee0f8ed0782678271c44252d29d5c74331398  ./client/src-tauri/src/clipfiles/linux.rs
 9312a13ec84fae2e0f41dd27e2bc71e51ec714024436c3e91acadf74d2770b83  ./client/src-tauri/src/clipfiles/macos/mod.rs
@@ -128,7 +128,7 @@ d8d4b7e3f24c3680336c52c38ef79fe35ef7ed47fb5026db0d09e2f4dacea5a3  ./client/src-t
 92f0c27c45074c8956f1bab407076a72f29463245da02eb6bd5583450fa89c0e  ./client/src-tauri/src/host/pipeline.rs
 98767ae1f1b2bed46867e788e794cdcf46ef0f90e9cac381012cf251d0254956  ./client/src-tauri/src/host/power.rs
 5216ff5926f28838cfb4ce529531542ca1933b2b8d7b3dcb7056b46b61848409  ./client/src-tauri/src/host/sck.rs
-1112a745cb8c3b2eff8046ae605be8e0dda454c94251d2638fc0c499df67b0df  ./client/src-tauri/src/host/session.rs
+939eee94931f7f213b81032586c86a381ff642f69279128939671ca24bb32490  ./client/src-tauri/src/host/session.rs
 9ee6417eef17509d5a144e1dec22108b71d6a78e2a65497fee90aee34ed8031a  ./client/src-tauri/src/host/terminal/conpty.rs
 c499affa2b81385552cff8a6ec51bac32574fdc5dfb7b3d133ac2a961c0c5e50  ./client/src-tauri/src/host/terminal/helper.rs
 74f25cddf79d96de6b5db9bcca3231ef64615777c9c7e3a0fd5206e456cffc0e  ./client/src-tauri/src/host/terminal/mod.rs
