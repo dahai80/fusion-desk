@@ -748,7 +748,11 @@ impl Desktop {
         if std::env::var_os("DISPLAY").is_none_or(|v| v.is_empty()) {
             return;
         }
-        self.clip = Some(ClipSync::new());
+        // Push the pre-session host clipboard once so the controller starts
+        // with the current state and Copy remote has content immediately
+        // (fusion: sqlpxc/airhand#398). The controller pushes its own
+        // clipboard on connect, so both sides converge on the phone text.
+        self.clip = Some(ClipSync::new_syncing_current());
     }
 
     fn missing_permissions(&self) -> (bool, bool) {
