@@ -1,8 +1,21 @@
 # fusion-desk（中文说明）
 
-从手机或另一台电脑的浏览器，私密地观察和操控一台**已登录**的桌面。面向长时间训练任务的旁观与介入：不建第二个会话、不新增公网暴露，全部流量走既有 Headscale/WireGuard 私有网络。基于 MIT 协议的 Airhand 源码加固改造并全面品牌化为 fusion-desk，见 `third_party/NOTICE`。
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/badge/Release-v0.4.2-0f172a)](https://github.com/dahai80/fusion-desk/releases)
+
+**本地优先远程桌面，仅走 Headscale/WireGuard 私有网络 — 零公网端口、默认失败关闭（fail-closed）。用浏览器或手机直接操控已登录的 macOS 桌面。**
 
 > English documentation: [README.md](README.md)。
+
+fusion-desk 是 **[Fusion 100% 本地优先 AI 生态](https://github.com/dahai80)** 的远程操控入口：在手机上以**只读**模式监看长时间运行的本地模型训练或 coding-agent 会话，需要时随时用完整键鼠介入 — 不建虚拟副屏、不新增用户会话、不暴露任何公网端口。
+
+## 为什么选 fusion-desk？
+
+- **直连已登录桌面，零额外开销**：直接观察和操控机器已登录的物理桌面控制台 — 不建第二个虚拟显示器，不新开用户会话。
+- **仅私有网络，零云端中继**：全部访问走既有 Headscale/WireGuard 专网。中继仅监听回环（`127.0.0.1`）；fusion-desk 不开任何公网端口，不依赖任何第三方服务器。
+- **默认失败关闭**：强制 HTTPS、随机可撤销的内存会话、严格的证书与中继指纹锁定（拒绝 TOFU）、拒绝通配符监听、密码绝不写入二维码、可选断开即锁屏。
+- **为 AI 训练与 CLI 工作流而生**：*只读 / 远程桌面* 即时切换，五档画质会话内热切（Data saver 到 Original），移动端键栏提供 `Esc`、`Tab` 与原子化 `Shift+Tab`（用于远程 CLI 权限模式切换）。
+- **Apache 2.0 许可**：宽松、可商用。基于 MIT 协议的 Airhand 源码加固改造并全面品牌化，见 [`third_party/NOTICE`](third_party/NOTICE)。
 
 ## 界面预览
 
@@ -16,7 +29,48 @@
 
 *截图展示控制台界面；Android/iOS/Windows 真机上的实时会话截图将随真机验收矩阵推进陆续补充。*
 
-## 组件
+## 与同类工具对比
+
+以下各工具在各自领域都很强。fusion-desk 有意以「大而全」换取宽松的 Apache 2.0 许可、私有网络上的严格 fail-closed 安全，以及本地 AI 工作流的人机工学。
+
+| 维度 | fusion-desk | CrossDesk | TailRemote | RustDesk |
+|---|---|---|---|---|
+| 许可证 | **Apache 2.0**（宽松） | AGPL-3.0 | AGPL-3.0 | AGPL-3.0（+ 付费 Server Pro） |
+| 网络模型 | 仅私有网络（Headscale/WireGuard）；中继仅回环；零公网端口 | 公网或自建信令；直连 LAN 模式 | 基于 Tailscale/LAN 的 P2P（亦支持 Headscale、NetBird、ZeroTier、自定义 WireGuard） | 公网或自建 `hbbs`/`hbbr` 中继 |
+| 传输安全 | 强制 HTTPS，严格证书/中继指纹锁定（拒绝 TOFU） | 加密会话；ID + 密码 | WireGuard 传输；Tailscale HTTPS 证书 | 端到端加密；直连 IP 模式不加密 |
+| 浏览器控制端 | 内置加固 Web 控制台 | 内置 Web 客户端 | 内置（WebRTC，最高 120 fps） | Web 控制台需付费 Server Pro |
+| 鸿蒙客户端 | 第一方 Flutter fork（开发中） | 无 | 无 | 社区移植（非官方） |
+| 桌面会话模型 | 直连已登录桌面 | 物理桌面 | 原生 ~0.5 MB 宿主程序直传已登录桌面 | 物理桌面、无人值守、登录界面 |
+| 侧重点 | 本地 AI 训练监看 + 远程 CLI 操作；Fusion 生态一员 | Rust 跨平台远控；面向 AI Agent 的 MCP 服务端 | 极小宿主体积、120 fps HEVC WebRTC、跑分优先 | TeamViewer 替代品、IT 运维管理 |
+| 成熟度 | 0.4.x；macOS 宿主已投产，Linux/Windows 宿主与原生客户端推进中 | 跨平台发布 | macOS/Windows/Linux 宿主与 iPad/Android/桌面/Steam Deck 客户端已发布 | 非常成熟，社区庞大 |
+
+如何选择：
+
+- **fusion-desk** — 你想要可自由审计或嵌入的 Apache 2.0 代码库、拒绝公网中继/TOFU/通配符监听、在 Headscale/WireGuard 上以只读模式监看本地 AI 训练，或需要通往原生鸿蒙控制的路径。
+- **CrossDesk** — 你想要 Rust 实现的 P2P 远控，并带 MCP 服务端让 AI Agent 驱动会话。
+- **TailRemote** — 你想要最小的宿主体积（~0.5 MB）与基于 Tailscale 的 120 fps HEVC 串流，且 AGPL-3.0 可接受。
+- **RustDesk** — 你需要久经考验的 TeamViewer 替代品，含文件传输与设备群管理。
+
+## 平台支持
+
+下表反映当前实际验证状态；只有真机验证通过后才会声明生产可用。
+
+| 层 | macOS (Apple Silicon) | Linux (x86_64) | Windows | 鸿蒙 / Android / iOS |
+|---|---|---|---|---|
+| 宿主（`fusion-desk-host`） | **生产**（0.4.x） | 实验（musl 可编译；真机验收待完成） | 实验（mingw 可编译；真机验收待完成） | — |
+| 浏览器控制台（`web-ui`） | **已验证**（Chrome） | 预期可用（Chrome/Edge） | 预期可用（Chrome/Edge） | 预期可用（Android Chrome、iOS Safari、鸿蒙浏览器） |
+| 原生应用（`app/`，Flutter） | — | — | — | 开发中；见[原生移动控制端](#原生移动控制端开发中) |
+
+## 架构
+
+所有远程流量都在你的 WireGuard/Headscale 私有网内终结。内嵌中继被封装为仅回环监听，端到端强制严格 TLS 与指纹锁定：
+
+```mermaid
+flowchart LR
+  C["浏览器 / 原生客户端\n(Web · Android · iOS · 鸿蒙)"] -->|"仅私有网络\n(Headscale / WireGuard)"| W["fusion-desk-web\nHTTPS · 认证 · 证书锁定"]
+  W -->|"127.0.0.1 回环"| R["fusion-desk-relay\n固定版本中继封装"]
+  R --> H["fusion-desk-host\n已登录桌面"]
+```
 
 | 组件 | 职责 |
 |---|---|
@@ -26,13 +80,119 @@
 | `web-ui` | fusion-desk 浏览器界面（React/Tailwind，深色模式） |
 | `app/` | 共享 Flutter 控制端，Android/iOS 原生硬件解码（开发中，未发布） |
 
-## 原生移动端（开发中）
+## 安装
 
-正在为 Android 与 iOS 构建共享 Flutter 控制端（原生硬件视频解码）。鸿蒙方面：自维护 Flutter fork（stock 3.22.1 + OpenHarmony SIG delta）已可构建 debug HAP 并通过共享控制端测试套件（407/407）；设备侧签名与真机验证已完成扫码导入、安全存储、遮罩链路与 Android 真机双指缩放手势，mitmproxy 负向门与 deep link 真机验证仍待完成。浏览器控制台仍是生产路径。原生应用尚未达到生产可用——真机验收、签名发布与 72 小时浸泡仍是未完成门槛。详见 `docs/mobile-controller.md`、`docs/verification/native-release-gate.md`、`docs/verification/harmonyos-flutter-spike.md` 与 `docs/verification/ios-android-typical-issues.md`。
+### 方式 A — macOS 安装包（推荐）
 
-### 首次安装一键导入（二维码与链接）
+从 [GitHub Releases](https://github.com/dahai80/fusion-desk/releases) 下载 `fusion-desk-<version>.pkg`，先清除隔离属性（当前未签名），再安装：
 
-导入链接使用 `fusiondesk://` scheme，双端移动平台均已注册：扫二维码（相机）或从任意应用打开链接都会走同一条一键导入路径，导入前先拆除既有会话与令牌。鸿蒙端因 mobile_scanner 无 OHOS 实现，扫码改走系统 Scan Kit（platform channel），并保留手动粘贴兜底。严格证书 pinning 已按 `docs/superpowers/specs/2026-12-24-strict-cert-pinning-design.md` 实施（设备级 mitmproxy 负向门仍待真机验证）。
+```bash
+# 清除 Gatekeeper 隔离标记
+xattr -d com.apple.quarantine ~/Downloads/fusion-desk-*.pkg
+# 然后双击安装，或直接命令行安装（跳过 Gatekeeper 提示）：
+sudo installer -pkg ~/Downloads/fusion-desk-*.pkg -target /
+```
+
+不用终端的替代路径：系统设置 → 隐私与安全性 → 在弹出阻止对话框后点"仍要打开"。
+
+安装器将二进制放入 `/opt/fusion-desk`，把运行时 home 复制到 `~/.fusion-desk`，并注册用户 LaunchAgent（`com.fusion.desk.{host,relay,web}`）。除下次登录外不会自动启动；见下文「首次运行」。
+
+### 方式 B — macOS 源码构建
+
+需要 Rust（stable，aarch64）与 Node/Bun（Web UI）：
+
+```bash
+git clone https://github.com/dahai80/fusion-desk.git
+cd fusion-desk
+bash scripts/build.sh              # 二进制 + Web UI
+bash scripts/package-macos.sh      # 带版本号的 tarball
+bash scripts/install-local.sh build/fusion-desk-*.tar.gz
+```
+
+### 方式 C — Linux（Ubuntu，x86_64）— 实验性
+
+Linux 宿主支持可编译，但**尚未在真实机器上验证**；验收完成前请视为实验性。
+
+```bash
+bash scripts/build-linux.sh        # musl 静态二进制（需 musl 工具链）
+bash scripts/package-linux.sh      # 含 systemd 用户单元的 tarball
+bash scripts/install-linux-local.sh build/fusion-desk-*-linux-x86_64.tar.gz
+# 一次性 root 步骤（X11 会话环境导入），然后：
+sudo cp ~/.fusion-desk/share/systemd/95fusion-desk-import /etc/X11/Xsession.d/
+systemctl --user enable --now fusion-desk-relay.service fusion-desk-web.service
+systemctl --user start fusion-desk-host.service   # 在 X11 会话内执行
+```
+
+### 方式 D — Windows — 实验性
+
+Windows 宿主支持可编译（mingw 交叉检查），但**尚未在真实机器上验证**。
+
+```powershell
+# 在 macOS/Linux 交叉或本地构建：
+bash scripts/build-windows.sh
+# 在 Windows 机器上，普通 PowerShell 中：
+powershell -ExecutionPolicy Bypass -File packaging\windows\install.ps1 -Pkg fusion-desk-*.tar.gz
+```
+
+`install.ps1` 注册登录计划任务（`FusionDeskHost` 崩溃后不自动重启；`FusionDeskRelay`/`FusionDeskWeb` 自动重启）。
+
+## 首次运行
+
+### 1. 配置宿主
+
+复制配置示例并填写：
+
+```bash
+mkdir -p ~/.fusion-desk/etc
+cp ~/.fusion-desk/share/config/*.example.toml ~/.fusion-desk/etc/
+# 编辑 etc/host.toml、etc/relay.toml、etc/web.toml
+```
+
+宿主首次启动时生成 6 位控制码与配对密钥；密钥只存在 `~/.fusion-desk`，永不同步。
+
+### 2. 启动服务（macOS）
+
+```bash
+bash ~/.fusion-desk/bin/start.sh start relay web
+# 宿主运行在你的 GUI 会话中：
+launchctl load ~/Library/LaunchAgents/com.fusion.desk.host.plist
+launchctl start com.fusion.desk.host
+```
+
+### 3. 信任 Web 证书
+
+在每个控制设备上安装并信任 Web TLS 证书。见 [docs/certificate-enrollment.md](docs/certificate-enrollment.md)。
+
+### 4. 连接
+
+在手机或另一台电脑的 Chrome 中打开 `https://<宿主网格IP>:<web端口>`，用 `web.toml` 中的用户名（默认 `admin`）和 Web 密码登录，输入宿主 6 位控制码，选择画质档位。
+
+## 日常使用
+
+- **旁观**：打开控制台，选 *View only*，只看不碰会话。
+- **介入**：选 *Remote desktop* 获得完整键鼠；会话走专网，网格可达之处皆可操作。
+- **画质档位（会话内热切）**：*Balanced*（1080p·30fps·4 Mbps）适合监看；需要读小字用 *HD* 或 *Original*；弱网用 *Data saver*。另有分辨率上限与自适应码率；切换即时生效，无需重连。
+- **触控** — 点按即单击。放大后单指滑动平移；按住出现圆环（400 ms）后移动即左键拖拽。双指捏合缩放；双击恢复适配。
+- **输入** — 在开启辅助功能权限的 Mac 上点按可编辑字段，或点工具栏键盘按钮。组字中的文本留在本地（带下划线），确认后才发送；密码与未确认字段脱敏显示。
+- **直连终端**：不传完整桌面直接 shell 进宿主（默认关闭；在 `host.toml` 中开启）。
+- **会话结束**：关闭标签页即结束会话；宿主可配置断开即锁屏（`lock_on_end`）。
+
+### Web 账户与会话
+
+登录表单支持浏览器密码管理器。「记住此设备」默认开启：会话最长保留 7 天，用户名预填 30 天 — 共享设备请取消勾选。登出会清除两个 cookie。Web 服务会话保存在内存中，重启服务需重新登录。
+
+在 **Settings → General → Web account** 中选 **Change password**（15–128 字符）。保存后所有浏览器立即登出，宿主配对码不受影响。见[恢复与升级](docs/operations.md#web-account)。
+
+## 原生移动控制端（开发中）
+
+**浏览器控制台仍是生产路径**。并行地，共享 Flutter 控制端（`app/`，原生硬件视频解码）正在为 **Android**、**iOS** 与**鸿蒙**开发：
+
+- **Android（真机已验证）**：首帧、双显示器切换、远程输入、系统 IME 文本上屏、键栏、画质档位、跨设备剪贴板同步，均已对 macOS 宿主真机验证。
+- **鸿蒙**：基于自维护 Flutter fork（stock 3.22.1 + OpenHarmony SIG delta），可构建 debug HAP 并通过共享控制端测试套件（419/419）；设备侧签名与系统 Scan Kit 扫码导入已真机验证。
+- **iOS**：模拟器可构建并进入登录界面。
+- **面向开发者的移动 UX**：整段手势的捏合/滚动消歧、单连接多显示器切换、系统 IME 导航键透传、键盘上方键栏（`Esc`、`Tab`、原子化 `Shift+Tab`、锁存 Ctrl/Alt/Cmd、方向键）。
+
+### 一键扫码与链接导入
 
 Mac 上安装并运行 fusion-desk 后，生成一键导入链接与二维码：
 
@@ -40,129 +200,44 @@ Mac 上安装并运行 fusion-desk 后，生成一键导入链接与二维码：
 ~/.fusion-desk/bin/fusion-desk-qr
 ```
 
-该脚本读取当前网关地址、主机会话码与 Web TLS 证书，输出 `fusiondesk://connect` 链接和终端二维码（需先 `brew install qrencode`；未安装时仍输出链接供手动粘贴）。在 Flutter 应用中点击"扫码导入"，对准终端扫码，然后输入访问密码。密码绝不编入二维码或链接——只有地址、会话码和证书指纹参与传输。也可在"设置"页手动编辑网关地址、证书 SHA-256、默认会话码与配对码。
+该工具读取实时网关地址、当前宿主会话码与 Web TLS 证书，输出 `fusiondesk://connect` 链接与 ANSI 二维码（`brew install qrencode` 可渲染二维码；不装也仍会打印链接供手动粘贴）。Flutter 应用内点 **Scan QR**（鸿蒙端走系统 Scan Kit platform channel），对准终端扫码，然后输入访问密码。**密码绝不写入二维码或链接** — 链接只携带端点、会话码与证书指纹。
 
-开发会话中，点击工具栏键盘按钮打开系统输入法。候选文字只保留在本地，提交后才作为远端输入发送。键盘打开时，编辑与导航键（删除、Esc、Tab、方向键、Home/End、翻页）直通远端主机，避免 Gboard 类输入法吞键。键盘上方提供按键条：Esc、Tab、Shift+Tab、可锁存的 Ctrl/Alt/Cmd 修饰键与方向键；Shift+Tab 作为原子组合键发送（用于切换远端 Claude Code CLI 的权限模式）。视频保持远端画面比例，占系统键盘上方剩余空间。双指缩放按整段手势识别，避免小幅连续缩放被误判为远端滚动。远端 Mac 有多台显示器时，会话工具栏提供 Display 1、Display 2 等选项；选择后复用现有主机 `view` 命令替换单路画面，不会另建连接。画质面板提供与浏览器控制台相同的预设（省流/平衡/流畅/高清/原生）、分辨率上限与自适应码率开关；选择通过链路 settings 命令对当前会话实时生效，重连后恢复默认。这些路径已有 Flutter 测试覆盖。Android 真机上首帧、双屏切换、远端输入、系统输入法上屏、按键条与画质面板均已对 macOS 主机验证；iOS 模拟器可构建并进入登录页。Android 签名发布管线已就绪，物理场景矩阵、iOS 真机证据与 72 小时浸泡仍未完成，不视为生产发布。
+> **发布门槛状态**：原生应用**尚未达到生产可用**。真机场景矩阵、iOS 真机证据、鸿蒙 mitmproxy 负向 pinning 与 deep link 门、签名移动端发布、72 小时连续训练浸泡仍未完成。
+>
+> 详见：[docs/mobile-controller.md](docs/mobile-controller.md) · [docs/mobile-verification.md](docs/mobile-verification.md) · [docs/verification/native-release-gate.md](docs/verification/native-release-gate.md)
 
-## 安装
+## 运维与回滚
 
-### 方式一 — macOS 安装包（推荐）
+- 部署手册：[docs/deployment.md](docs/deployment.md)
+- 恢复、升级、回滚：[docs/operations.md](docs/operations.md)
+- 证书信任安装：[docs/certificate-enrollment.md](docs/certificate-enrollment.md)
 
-从 [GitHub Releases](https://github.com/dahai80/fusion-desk/releases) 下载 `fusion-desk-<版本>.pkg`：
+升级：新 tarball 直接覆盖旧安装 — 安装器把上一版本保留在 `~/.fusion-desk/versions/`，可即时回滚。
 
-```bash
-# 安装包未签名（暂无 Apple Developer ID），直接双击会被 Gatekeeper 拦截。
-# 先清除隔离属性：
-xattr -d com.apple.quarantine ~/Downloads/fusion-desk-*.pkg
-# 然后双击安装，或直接命令行安装（绕过 Gatekeeper 弹窗）：
-sudo installer -pkg fusion-desk-*.pkg -target /
-```
+## 安全姿态
 
-不想用终端：被拦后到 系统设置 → 隐私与安全性 → 点"仍要打开"。
+fusion-desk 处处**默认失败关闭**：
 
-安装器将二进制放入 `/opt/fusion-desk`，运行目录复制到 `~/.fusion-desk`，并注册用户级 LaunchAgent（`com.fusion.desk.{host,relay,web}`）。除下次登录外不会自动启动，见下方「首次使用」。
+- **零公网暴露**：中继仅回环监听；外部访问只走私有网络。fusion-desk 不开任何公网端口。
+- **拒绝 TOFU 与通配符**：强制中继指纹锁定；通配符监听与缺失证书在启动时即拒绝。
+- **加固的浏览器会话**：强制 HTTPS 登录，随机可撤销的内存会话。不记住设备时会话 30 分钟空闲或 12 小时总时长过期。账户变更要求匹配的 HTTPS Origin。
+- **零密钥二维码**：配对密钥只存在 `~/.fusion-desk`，永不同步、永不入库；二维码导入链接不含访问密码。
+- **最小攻击面**：无后台开发更新器、无特权助手、无第三方中继或托管客户端。可选断开自动锁屏（`lock_on_end`）。
 
-### 方式二 — macOS 源码构建
+## 反馈与生态
 
-需要 Rust（stable，aarch64）与 Node/Bun（web UI）：
+fusion-desk 开源且持续演进。欢迎下载试用并反馈：
 
-```bash
-git clone https://github.com/dahai80/fusion-desk.git
-cd fusion-desk
-bash scripts/build.sh              # 二进制 + web UI
-bash scripts/package-macos.sh      # 版本化 tar 包
-bash scripts/install-local.sh build/fusion-desk-*.tar.gz
-```
+- Issue 与功能建议：[github.com/dahai80/fusion-desk/issues](https://github.com/dahai80/fusion-desk/issues)
+- 联系邮箱：121743945@qq.com
+- 了解完整的 100% 本地优先 AI 生态：[github.com/dahai80](https://github.com/dahai80)
 
-### 方式三 — Linux（Ubuntu，x86_64）— 进行中
+## 许可证
 
-Linux host 代码已可编译，但**尚未在真机验收**；验收完成前视为实验性。
+fusion-desk 采用 Apache License 2.0。见 [LICENSE](LICENSE)。
 
-```bash
-bash scripts/build-linux.sh        # musl 静态二进制（需 musl 工具链）
-bash scripts/package-linux.sh      # 含 systemd user unit 的 tar 包
-bash scripts/install-linux-local.sh build/fusion-desk-*-linux-x86_64.tar.gz
-# 一次性 root 步骤（导入 X11 会话环境），然后：
-sudo cp ~/.fusion-desk/share/systemd/95fusion-desk-import /etc/X11/Xsession.d/
-systemctl --user enable --now fusion-desk-relay.service fusion-desk-web.service
-systemctl --user start fusion-desk-host.service   # 在 X11 会话内执行
-```
+保留的第三方源码遵循其原许可证与声明。Airhand 源码基线为 MIT 许可（见 [`third_party/AIRHAND-LICENSE`](third_party/AIRHAND-LICENSE) 与 [`third_party/NOTICE`](third_party/NOTICE)）。
 
-### 方式四 — Windows — 进行中
 
-Windows host 已通过 mingw 交叉编译检查，但**尚未在真机验收**。
 
-```powershell
-# 在 macOS/Linux 交叉构建或原生构建：
-bash scripts/build-windows.sh
-# 在 Windows 机器上，普通 PowerShell 执行：
-powershell -ExecutionPolicy Bypass -File packaging\windows\install.ps1 -Pkg fusion-desk-*.tar.gz
-```
 
-`install.ps1` 注册登录触发的计划任务（`FusionDeskHost` 崩溃后**不会**自动重启；`FusionDeskRelay`/`FusionDeskWeb` 会重启）。
-
-## 首次使用
-
-1. **配置 host**。复制配置模板并填写：
-
-   ```bash
-   mkdir -p ~/.fusion-desk/etc
-   cp ~/.fusion-desk/share/config/*.example.toml ~/.fusion-desk/etc/
-   # 编辑 etc/host.toml、etc/relay.toml、etc/web.toml
-   ```
-
-   host 首次启动会生成 6 位控制码与配对密钥；密钥只保留在 `~/.fusion-desk`，不会同步到任何地方。
-
-2. **启动服务**（macOS）：
-
-   ```bash
-   bash ~/.fusion-desk/bin/start.sh start relay web
-   # host 运行在你的 GUI 会话中：
-   launchctl load ~/Library/LaunchAgents/com.fusion.desk.host.plist
-   launchctl start com.fusion.desk.host
-   ```
-
-3. **信任 web 证书**。每台控制端设备都要做一次，见
-   [docs/certificate-enrollment.md](docs/certificate-enrollment.md)。
-
-4. **连接**。在手机或另一台电脑的 Chrome 打开 `https://<host-mesh-IP>:<web-端口>`，使用 `web.toml` 里的用户名（默认 `admin`）和网页密码登录，再输入被控端的 6 位控制码，选择画质档位。
-
-## 网页账户
-
-登录页默认勾选「在此设备上保持登录 7 天」，用户名会在本机预填 30 天。共用设备可取消勾选。浏览器的密码管理器可以保存和自动填充密码。退出登录会清除本站的会话和用户名记录，网页服务重启后需要重新登录。
-
-打开 **设置 → 通用 → 网页账户 → 修改密码**，输入当前密码，再输入两次新密码（15 至 128 个字符，须与当前密码不同）。保存后所有设备要重新登录，被控端配对码保持不变。忘记密码时参照[恢复步骤](docs/operations.md#web-account)。
-
-## 日常使用
-
-- **旁观**：控制台选 *View only*，只看不动，适合盯训练进度。
-- **介入**：选 *Remote desktop* 获得完整键鼠控制；会话走 mesh，tailnet 能到的地方都能用。
-- **触控**　轻点执行单击，放大后单指滑动画面。按住约 0.4 秒，等圆环出现再拖动，就能移动远端窗口或选择文字。双指缩放，放大后双击恢复适应窗口。
-- **打字**　Mac 开启辅助功能后，轻点识别到的输入框，手机会自动请求弹出键盘。浏览器拦截、识别太晚或应用没有提供输入框信息时，可点工具栏的键盘按钮。
-- **输入预览**　快捷键上方显示这次在手机上输入的文字。下划线标出正在组词的部分，选词确认后才发送。密码框和未确认的输入框显示圆点。离开输入框后预览清空，不读取远端已有文字。
-- **画质**：*Balanced*（1080p·30fps·4 Mbps）适合日常监督；需要看清小字选 *HD* 或 *Original*；弱网选 *Data saver*。
-- **终端**：不开完整桌面会话，直接进 host shell（默认关闭，在 host 配置里开启）。
-- **结束**：关掉标签页即结束会话；可在 host 配置开 `lock_on_end`，断开时自动锁屏。
-
-## 运维
-
-- 完整部署手册：[docs/deployment.md](docs/deployment.md)
-- 恢复/升级/回滚：[docs/operations.md](docs/operations.md)
-- 证书信任：[docs/certificate-enrollment.md](docs/certificate-enrollment.md)
-
-升级：直接用新 tar 包重装——安装器会把上一版保留在 `~/.fusion-desk/versions/` 供回滚。
-
-## 安全设计
-
-- 网页账户通过 HTTPS 登录。取消保持登录后，会话在空闲 30 分钟或登录满 12 小时后失效。账户变更会校验请求来源。
-- 中继证书指纹必须显式固定，拒绝 TOFU；拒绝通配监听；拒绝缺失证书——全部快速失败。
-- 中继只监听回环；外部访问只能走私有 mesh。fusion-desk 不打开任何公网端口。
-- 无开发更新器、无特权辅助进程、无第三方中继或托管客户端。密钥只留在部署主机，绝不入库。
-
-## 状态
-
-0.1.x：macOS（Apple Silicon）被控端 + 加固的浏览器控制端；Linux/Windows host 已可编译，真机验收进行中。控制端浏览器预期支持：macOS/Windows 上的 Chrome/Edge、Android Chrome、iOS Safari、鸿蒙浏览器——目前仅在 macOS Chrome 上完成验证，真机矩阵与 72 小时真实训练浸泡测试仍在进行中。所有者已于 2026-12-24 批准从 CrossDesk 切换到原生 Flutter 控制端；72 小时浸泡测试与真机矩阵验收门仍作为开放项跟踪。
-
-## 许可
-
-fusion-desk 采用 Apache License 2.0，见 [LICENSE](LICENSE)。保留的第三方源码沿用其原始许可，Airhand 源码为 MIT（见 `third_party/AIRHAND-LICENSE`）。

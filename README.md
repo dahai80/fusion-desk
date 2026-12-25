@@ -1,10 +1,23 @@
 # fusion-desk
 
-Private observation and control of an existing logged-in desktop, from a browser on your phone or another computer.
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/badge/Release-v0.4.2-0f172a)](https://github.com/dahai80/fusion-desk/releases)
+[![Clients](https://img.shields.io/badge/Clients-Web_%7C_Android_%7C_iOS_%7C_HarmonyOS*_-0284c7)](#platform-support)
+[![Stack](https://img.shields.io/badge/Part_of-Fusion_Local_AI_Stack-10b981)](https://github.com/dahai80)
 
-fusion-desk watches and intervenes in the desktop console a machine is already logged into — no second display, no extra user session, no public exposure. Access rides an existing Headscale/WireGuard mesh only. Built on the MIT-licensed Airhand source base, hardened and rebranded; see `third_party/NOTICE`.
+**Local-first remote desktop over Headscale/WireGuard — zero public ports, fail-closed security. Control your existing logged-in macOS desktop from a browser or a phone.**
 
-> 中文说明见 [README_CN.md](README_CN.md)。
+[中文说明 (README_CN.md)](README_CN.md) · [Why fusion-desk](#why-fusion-desk) · [Platform Support](#platform-support) · [Installation](#installation) · [Security](#security-posture) · [Fusion Ecosystem](https://github.com/dahai80)
+
+> fusion-desk is the remote control surface of the **[Fusion 100% local-first AI stack](https://github.com/dahai80)**: watch long-running local model training or coding-agent sessions from your phone in **View-only** mode, or intervene with full keyboard/mouse — without creating a virtual display, spawning an extra user session, or exposing a single public port.
+
+## Why fusion-desk?
+
+- **Existing logged-in desktop, zero overhead**: watches and intervenes in the physical desktop console a machine is already logged into — no second virtual display, no duplicate user session.
+- **Private mesh only, zero cloud relays**: all access rides your existing Headscale/WireGuard tailnet. The relay listens strictly on loopback (`127.0.0.1`); fusion-desk opens zero public ports and uses no third-party servers.
+- **Fail-closed security by default**: mandatory HTTPS, random revocable in-memory sessions, strict certificate and relay fingerprint pinning (TOFU refused), wildcard listens refused, passwords never encoded in QR links, optional lock-on-disconnect.
+- **Built for AI training and CLI workflows**: instant *View-only / Remote desktop* switch, five live-switchable quality presets (Data saver to Original), and a mobile key bar with `Esc`, `Tab`, and atomic `Shift+Tab` for remote CLI permission-mode toggles.
+- **Apache 2.0 licensed**: permissive and commercial-friendly. Hardened and rebranded from the MIT-licensed Airhand source base; see [`third_party/NOTICE`](third_party/NOTICE).
 
 ## What it looks like
 
@@ -18,7 +31,48 @@ The same console on a phone (Android Chrome layout):
 
 *Screenshots show the console UI. Live-session captures on Android/iOS/Windows devices are added as the real-device acceptance matrix progresses.*
 
-## Components
+## Comparison with alternatives
+
+Each tool below is strong in its own niche. fusion-desk intentionally trades broad all-in-one features for a permissive Apache 2.0 license, strict fail-closed security over private meshes, and local-AI workflow ergonomics.
+
+| Dimension | fusion-desk | CrossDesk | TailRemote | RustDesk |
+|---|---|---|---|---|
+| License | **Apache 2.0** (permissive) | AGPL-3.0 | AGPL-3.0 | AGPL-3.0 (+ paid Server Pro) |
+| Network model | Private mesh only (Headscale/WireGuard); loopback-only relay; zero public ports | Public or self-hosted signaling; direct LAN mode | P2P over Tailscale/LAN (also Headscale, NetBird, ZeroTier, custom WireGuard) | Public or self-hosted `hbbs`/`hbbr` relay |
+| Transport security | Mandatory HTTPS, strict cert/relay pinning (TOFU refused) | Encrypted sessions; ID + password | WireGuard transport; Tailscale HTTPS certs | E2E encryption; direct-IP mode unencrypted |
+| Browser client | Built-in hardened web console | Built-in web client | Built-in (WebRTC, up to 120 fps) | Web console gated behind Server Pro |
+| HarmonyOS client | First-party Flutter fork (in development) | None | None | Community port (unofficial) |
+| Desktop session model | Attaches to the existing logged-in desktop | Physical desktop | Native ~0.5 MB host streams the logged-in desktop | Physical desktop, unattended, login screen |
+| Focus | Local AI training supervision + remote CLI work; part of the Fusion stack | Rust cross-platform control; MCP server for AI agents | Minimal binary, 120 fps HEVC WebRTC, benchmarks-first | TeamViewer alternative, IT fleet management |
+| Maturity | 0.4.x; macOS host production, Linux/Windows hosts and native clients in progress | Cross-platform releases | Shipped apps across macOS/Windows/Linux hosts and iPad/Android/desktop/Steam Deck clients | Very mature, large community |
+
+When to choose what:
+
+- **fusion-desk** — you want an Apache 2.0 codebase you can freely audit or embed, you refuse public relays/TOFU/wildcard listens, you watch local AI training in View-only mode over Headscale/WireGuard, or you need a path to native HarmonyOS control.
+- **CrossDesk** — you want Rust-based P2P remote control with an MCP server so AI agents can drive sessions.
+- **TailRemote** — you want the smallest host binary (~0.5 MB) and 120 fps HEVC streaming over Tailscale, and AGPL-3.0 is acceptable.
+- **RustDesk** — you need a battle-tested TeamViewer alternative with file transfer and fleet management.
+
+## Platform support
+
+The table reflects exact current validation status; production claims are made only after real-hardware verification.
+
+| Layer | macOS (Apple Silicon) | Linux (x86_64) | Windows | HarmonyOS / Android / iOS |
+|---|---|---|---|---|
+| Host (`fusion-desk-host`) | **Production** (0.4.x) | Experimental (compiles via musl; real-machine acceptance pending) | Experimental (compiles via mingw; real-machine acceptance pending) | — |
+| Browser console (`web-ui`) | **Validated** (Chrome) | Expected (Chrome/Edge) | Expected (Chrome/Edge) | Expected (Chrome on Android, Safari on iOS, HarmonyOS browser) |
+| Native app (`app/`, Flutter) | — | — | — | In active development; see [Native mobile controllers](#native-mobile-controllers-in-development) |
+
+## Architecture
+
+All remote traffic terminates inside your private WireGuard/Headscale mesh. The vendored relay is wrapped to bind loopback only, and strict TLS with fingerprint pinning is enforced end to end:
+
+```mermaid
+flowchart LR
+  C["Browser / Native client\n(Web · Android · iOS · HarmonyOS)"] -->|"Private mesh only\n(Headscale / WireGuard)"| W["fusion-desk-web\nHTTPS · auth · cert pinning"]
+  W -->|"127.0.0.1 loopback"| R["fusion-desk-relay\npinned vendored relay wrapper"]
+  R --> H["fusion-desk-host\nexisting logged-in desktop"]
+```
 
 | Crate / app | Role |
 |---|---|
@@ -28,95 +82,22 @@ The same console on a phone (Android Chrome layout):
 | `web-ui` | Focused fusion-desk browser console (React/Tailwind, dark mode) |
 | `app/` | Shared Flutter controller with native Android/iOS video decoding (under development; not released) |
 
-## Native mobile apps (under development)
-
-A shared Flutter controller with native hardware video decoding is being
-built for Android and iOS. For HarmonyOS, a self-maintained Flutter fork
-(stock 3.22.1 + OpenHarmony SIG delta) now builds debug HAPs and runs the
-shared controller test suite (407/407); device-side signing and Scan Kit scan/import verified on device, and the two-finger pinch-zoom gesture is verified on an Android physical device; mitmproxy negative gate and deep link still pending on
-validation are still open. The browser console remains the production
-controller. Native apps are unavailable for production use —
-physical-device acceptance, signed releases, and the 72-hour soak are
-still open. See `docs/mobile-controller.md`,
-`docs/verification/native-release-gate.md`,
-`docs/verification/harmonyos-flutter-spike.md`, and
-`docs/verification/ios-android-typical-issues.md`.
-
-### First-install import (QR and deep link)
-
-Import links use the `fusiondesk://` scheme on both mobile platforms:
-scanning the QR (camera) or opening a link from any app applies the
-same one-tap import, tearing down any previous session and token first.
-On HarmonyOS, where the mobile_scanner plugin has no OHOS build, QR
-scanning runs through the system Scan Kit over a platform channel, with
-a manual paste fallback. Strict certificate pinning is implemented
-per `docs/superpowers/specs/2026-12-24-strict-cert-pinning-design.md`
-(device gate still pending on real hardware).
-
-After fusion-desk is installed and running on your Mac, generate a one-tap
-import link and QR code:
-
-```bash
-~/.fusion-desk/bin/fusion-desk-qr
-```
-
-The helper reads the live gateway address, the current host session code,
-and the web TLS certificate, then prints a `fusiondesk://connect` link and
-an ANSI QR code (install `qrencode` via `brew install qrencode` for the QR;
-without it the link is still printed for manual paste). In the Flutter app,
-tap **Scan QR**, point the camera at the terminal, then enter your access
-password. The password is never encoded in the QR or the link — only the
-endpoint, session code, and certificate fingerprint travel. Settings can
-also be edited by hand under **Settings** (gateway URL, certificate
-SHA-256, default session and pairing codes).
-
-In a development session, tap the toolbar's keyboard button to open the
-system IME. Candidate text stays local; committed text is sent as remote
-input. While the system keyboard is open, navigation and editing keys
-(backspace, delete, escape, tab, arrows, home/end, page up/down) are
-passed through to the remote host so Gboard-style IMEs cannot swallow
-them. A key bar above the keyboard provides escape, tab, shift+tab,
-latching Ctrl/Alt/Cmd modifiers, and arrow keys; shift+tab is sent as an
-atomic chord (used for switching permission modes in a remote Claude Code
-CLI). The video preserves the remote aspect ratio in the space remaining
-above the keyboard. Pinch uses whole-gesture intent recognition so gradual
-zooms are not turned into remote scrolling. On a host with multiple displays,
-the session toolbar offers Display 1, Display 2, and so on; selecting one
-replaces the single remote view through the existing host `view` command,
-without opening another connection. A picture-quality sheet offers the same
-presets as the browser console (saver/balanced/smooth/HD/native), a
-resolution cap, and an adaptive-bitrate switch; the choice applies live to
-the current session via the link settings command and resets on reconnect.
-These code paths are covered by Flutter tests. On a physical Android
-device the first frame, dual-display switching, remote input, system-IME
-text commit, key bar, and quality presets have been verified against the
-macOS host; the iOS Simulator builds and reaches the sign-in UI. The
-signed Android release pipeline is in place, physical scenario matrices,
-iOS device evidence, and the 72-hour soak remain open; no production
-release is claimed.
-
 ## Installation
 
 ### Option A — macOS installer (recommended)
 
-Download `fusion-desk-<version>.pkg` from
-[GitHub Releases](https://github.com/dahai80/fusion-desk/releases), then:
+Download `fusion-desk-<version>.pkg` from [GitHub Releases](https://github.com/dahai80/fusion-desk/releases), then clear the quarantine attribute (the package is currently unsigned) and install:
 
 ```bash
-# The pkg is unsigned (no Apple Developer ID yet), so Gatekeeper blocks
-# a plain double-click. Clear the quarantine flag first:
+# Clear the Gatekeeper quarantine flag
 xattr -d com.apple.quarantine ~/Downloads/fusion-desk-*.pkg
 # then double-click, or install directly (skips the Gatekeeper prompt):
-sudo installer -pkg fusion-desk-*.pkg -target /
+sudo installer -pkg ~/Downloads/fusion-desk-*.pkg -target /
 ```
 
-Alternative without the terminal: System Settings → Privacy & Security →
-"Open Anyway" after the blocked-download dialog appears.
+Without the terminal: System Settings → Privacy & Security → "Open Anyway" after the blocked-download dialog appears.
 
-The installer puts binaries in `/opt/fusion-desk`, copies the runtime
-home to `~/.fusion-desk`, and registers user LaunchAgents
-(`com.fusion.desk.{host,relay,web}`). Nothing auto-starts except at your
-next login; see *First run* below.
+The installer puts binaries in `/opt/fusion-desk`, copies the runtime home to `~/.fusion-desk`, and registers user LaunchAgents (`com.fusion.desk.{host,relay,web}`). Nothing auto-starts except at your next login; see *First run* below.
 
 ### Option B — macOS from source
 
@@ -130,10 +111,9 @@ bash scripts/package-macos.sh      # versioned tarball
 bash scripts/install-local.sh build/fusion-desk-*.tar.gz
 ```
 
-### Option C — Linux (Ubuntu, x86_64) — in progress
+### Option C — Linux (Ubuntu, x86_64) — experimental
 
-Linux host support compiles but is **not yet validated on a real
-machine**; treat as experimental until the acceptance run lands.
+Linux host support compiles but is **not yet validated on a real machine**; treat as experimental until the acceptance run lands.
 
 ```bash
 bash scripts/build-linux.sh        # musl static binaries (needs musl toolchain)
@@ -145,10 +125,9 @@ systemctl --user enable --now fusion-desk-relay.service fusion-desk-web.service
 systemctl --user start fusion-desk-host.service   # inside the X11 session
 ```
 
-### Option D — Windows — in progress
+### Option D — Windows — experimental
 
-Windows host support compiles (mingw cross-check) but is **not yet
-validated on a real machine**.
+Windows host support compiles (mingw cross-check) but is **not yet validated on a real machine**.
 
 ```powershell
 # build on macOS/Linux cross or natively:
@@ -157,111 +136,110 @@ bash scripts/build-windows.sh
 powershell -ExecutionPolicy Bypass -File packaging\windows\install.ps1 -Pkg fusion-desk-*.tar.gz
 ```
 
-`install.ps1` registers logon Scheduled Tasks (`FusionDeskHost` never
-auto-restarts after a crash; `FusionDeskRelay`/`FusionDeskWeb` restart).
+`install.ps1` registers logon Scheduled Tasks (`FusionDeskHost` never auto-restarts after a crash; `FusionDeskRelay`/`FusionDeskWeb` restart).
 
 ## First run
 
-1. **Pair the host.** Copy the config examples and fill them in:
+### 1. Pair the host
 
-   ```bash
-   mkdir -p ~/.fusion-desk/etc
-   cp ~/.fusion-desk/share/config/*.example.toml ~/.fusion-desk/etc/
-   # edit etc/host.toml, etc/relay.toml, etc/web.toml
-   ```
+Copy the config examples and fill them in:
 
-   The host generates a 6-digit control code and pairing secret on first
-   start; secrets stay in `~/.fusion-desk` and are never synced anywhere.
+```bash
+mkdir -p ~/.fusion-desk/etc
+cp ~/.fusion-desk/share/config/*.example.toml ~/.fusion-desk/etc/
+# edit etc/host.toml, etc/relay.toml, etc/web.toml
+```
 
-2. **Start the services** (macOS):
+The host generates a 6-digit control code and pairing secret on first start; secrets stay in `~/.fusion-desk` and are never synced anywhere.
 
-   ```bash
-   bash ~/.fusion-desk/bin/start.sh start relay web
-   # the host runs in your GUI session:
-   launchctl load ~/Library/LaunchAgents/com.fusion.desk.host.plist
-   launchctl start com.fusion.desk.host
-   ```
+### 2. Start the services (macOS)
 
-3. **Trust the web certificate** on each controller device — see
-   [docs/certificate-enrollment.md](docs/certificate-enrollment.md).
+```bash
+bash ~/.fusion-desk/bin/start.sh start relay web
+# the host runs in your GUI session:
+launchctl load ~/Library/LaunchAgents/com.fusion.desk.host.plist
+launchctl start com.fusion.desk.host
+```
 
-4. **Connect.** Open `https://<host-mesh-ip>:<web-port>` in Chrome on
-   your phone or another computer, sign in with the username from
-   `web.toml` (default `admin`) and the web password, enter
-   the host's 6-digit control code, and pick a quality preset.
+### 3. Trust the web certificate
 
-## Web account
+Enroll and trust the web TLS certificate on each controller device. See [docs/certificate-enrollment.md](docs/certificate-enrollment.md).
 
-The sign-in form works with the browser's password manager. Remembering
-this device is on by default. It keeps the session for up to seven days
-and prefills the username for 30 days. Clear the checkbox on a shared
-device. Signing out clears both cookies. The web service keeps sessions
-in memory, so restarting it requires another sign-in.
+### 4. Connect
 
-In **Settings → General → Web account**, choose **Change password**,
-enter the current password and confirm a different one (15–128 characters).
-Saving signs out every browser immediately and leaves the host pairing
-code alone. See [recovery and upgrades](docs/operations.md#web-account).
+Open `https://<host-mesh-ip>:<web-port>` in Chrome on your phone or another computer, sign in with the username from `web.toml` (default `admin`) and the web password, enter the host's 6-digit control code, and pick a quality preset.
 
 ## Daily use
 
-- **Observe**: open the console, pick *View only* to watch the training
-  run without touching the session.
-- **Intervene**: pick *Remote desktop* for full keyboard/mouse; the
-  session rides the mesh, so it works from anywhere your tailnet reaches.
-- **Touch** — Tap to click. Slide one finger to pan a zoomed view, or
-  hold until the ring appears (400 ms) and move to drag with the left
-  mouse button. Pinch to zoom. Double-tap a zoomed view to fit it again.
-- **Typing** — Tap an editable field on a Mac with Accessibility access.
-  The touch client requests the keyboard on release using a recent field
-  map or a live hit test. If the browser blocks a late request or an
-  app hides its controls, use the keyboard button in the toolbar.
-- **Input preview** — The line above the shortcut keys shows recent local
-  input. Underlined text is still being composed. It is sent only when
-  confirmed. Passwords and unconfirmed fields are masked. The line clears
-  when focus leaves the keyboard. It cannot show existing remote text.
-- **Quality**: *Balanced* (1080p·30fps·4 Mbps) suits supervision; *HD* or
-  *Original* when you need to read small text; *Data saver* over weak
-  links.
-- **Terminal**: direct shell into the host without a full desktop
-  session (disabled by default; enable in host config).
-- **End**: closing the tab ends the session; the host can lock the
-  screen on disconnect (`lock_on_end`).
+- **Observe**: open the console, pick *View only* to watch the training run without touching the session.
+- **Intervene**: pick *Remote desktop* for full keyboard/mouse; the session rides the mesh, so it works from anywhere your tailnet reaches.
+- **Quality presets (live-switchable)**: *Balanced* (1080p·30fps·4 Mbps) suits supervision; *HD* or *Original* when you need to read small text; *Data saver* over weak links. A resolution cap and adaptive bitrate are available; choices apply live without reconnecting.
+- **Touch** — Tap to click. Slide one finger to pan a zoomed view, or hold until the ring appears (400 ms) and move to drag with the left mouse button. Pinch to zoom. Double-tap a zoomed view to fit it again.
+- **Typing** — Tap an editable field on a Mac with Accessibility access, or use the keyboard button in the toolbar. Composing text stays local (underlined) and is sent only when confirmed; password and unconfirmed fields are masked.
+- **Direct terminal**: shell into the host without a full desktop stream (disabled by default; enable in `host.toml`).
+- **Session end**: closing the tab ends the session; the host can lock the screen on disconnect (`lock_on_end`).
 
-## Operations
+### Web account and sessions
 
-- Full runbook: [docs/deployment.md](docs/deployment.md)
+The sign-in form works with the browser's password manager. Remembering this device is on by default: it keeps the session for up to seven days and prefills the username for 30 days — uncheck it on a shared device. Signing out clears both cookies. The web service keeps sessions in memory, so restarting it requires another sign-in.
+
+In **Settings → General → Web account**, choose **Change password** (15–128 characters). Saving signs out every browser immediately and leaves the host pairing code alone. See [recovery and upgrades](docs/operations.md#web-account).
+
+## Native mobile controllers (in development)
+
+The **browser console remains the production controller**. In parallel, a shared Flutter controller (`app/`) with native hardware video decoding is under active development for **Android**, **iOS**, and **HarmonyOS**:
+
+- **Android (verified on a physical device)**: first frame, dual-display switching, remote input, system-IME text commit, key bar, quality presets, and cross-device clipboard sync are verified against a macOS host.
+- **HarmonyOS**: built on a self-maintained Flutter fork (stock 3.22.1 + OpenHarmony SIG delta) that builds debug HAPs and passes the shared controller test suite (419/419); device-side signing and native Scan Kit QR import are verified on hardware.
+- **iOS**: the simulator builds and reaches the sign-in UI.
+- **Developer-focused mobile UX**: whole-gesture pinch-vs-scroll disambiguation, single-connection multi-display switching, system-IME passthrough for navigation keys, and a key bar above the keyboard (`Esc`, `Tab`, atomic `Shift+Tab`, latching Ctrl/Alt/Cmd, arrows).
+
+### One-tap QR and deep-link import
+
+After fusion-desk is installed and running on your Mac, generate a one-tap import link and QR code:
+
+```bash
+~/.fusion-desk/bin/fusion-desk-qr
+```
+
+The helper reads the live gateway address, the current host session code, and the web TLS certificate, then prints a `fusiondesk://connect` link and an ANSI QR code (`brew install qrencode` for the QR; without it the link is still printed for manual paste). In the Flutter app, tap **Scan QR** (HarmonyOS uses the system Scan Kit over a platform channel), point the camera at the terminal, then enter your access password. **The password is never encoded in the QR or the link** — only the endpoint, session code, and certificate fingerprint travel.
+
+> **Release gate status**: native apps are **not released for production use**. Physical-device scenario matrices, iOS hardware evidence, the HarmonyOS mitmproxy negative-pinning and deep-link gates, signed mobile releases, and the 72-hour continuous training soak remain open.
+>
+> Details: [docs/mobile-controller.md](docs/mobile-controller.md) · [docs/mobile-verification.md](docs/mobile-verification.md) · [docs/verification/native-release-gate.md](docs/verification/native-release-gate.md)
+
+## Operations and rollback
+
+- Deployment runbook: [docs/deployment.md](docs/deployment.md)
 - Recovery, upgrades, rollback: [docs/operations.md](docs/operations.md)
-- Certificate trust: [docs/certificate-enrollment.md](docs/certificate-enrollment.md)
+- Certificate trust enrollment: [docs/certificate-enrollment.md](docs/certificate-enrollment.md)
 
-Upgrades: install the new tarball over the old one — the installer keeps
-the previous release under `~/.fusion-desk/versions/` for rollback.
+Upgrades: install the new tarball over the old one — the installer keeps the previous release under `~/.fusion-desk/versions/` for instant rollback.
 
 ## Security posture
 
-- Mandatory HTTPS sign-in and random, revocable sessions. Without
-  remembering the device, sessions expire after 30 minutes idle or
-  12 hours total. Account changes require a matching HTTPS Origin.
-- Relay fingerprint pinning enforced; TOFU refused. Wildcard listens
-  refused. Missing certificates refused. Fail closed everywhere.
-- Loopback-only relay; external access only over the private mesh. No
-  public ports are opened by fusion-desk.
-- No dev updater, no privileged helper, no third-party relay or hosted
-  client. Secrets stay on the deployment host, never in git.
+fusion-desk is built to **fail closed everywhere**:
 
-## Status
+- **Zero public exposure**: loopback-only relay; external access travels strictly over your private mesh. No public ports are opened by fusion-desk.
+- **No TOFU, no wildcards**: relay fingerprint pinning is strictly enforced; wildcard interface listens and missing TLS certificates are refused at startup.
+- **Hardened browser sessions**: mandatory HTTPS sign-in with random, revocable in-memory sessions. Without remembering the device, sessions expire after 30 minutes idle or 12 hours total. Account changes require a matching HTTPS Origin.
+- **Zero-secret QR**: pairing secrets stay in `~/.fusion-desk` and are never synced or committed; QR import links never encode your access password.
+- **Minimal attack surface**: no background dev updater, no privileged helper, no third-party relay or hosted client. Optional automatic screen lock on disconnect (`lock_on_end`).
 
-0.1.x: macOS (Apple Silicon) host with hardened browser controllers;
-Linux/Windows hosts compile but are pending real-machine acceptance.
-Controller browsers expected to work: Chrome/Edge on macOS and Windows,
-Chrome on Android, Safari on iOS, and the HarmonyOS browser — validated
-so far only on macOS Chrome; the real-device matrix and a 72-hour
-real-training soak are still pending. The owner approved the cutover
-from CrossDesk to the native Flutter controller on 2026-12-24; the
-72-hour soak and real-device matrix gates remain tracked as open items.
+## Feedback and ecosystem
+
+fusion-desk is open source and actively evolving. Download it, try it on your local setup, and share feedback:
+
+- Issues and feature requests: [github.com/dahai80/fusion-desk/issues](https://github.com/dahai80/fusion-desk/issues)
+- Contact: 121743945@qq.com
+- Explore the full 100% local-first AI stack: [github.com/dahai80](https://github.com/dahai80)
 
 ## License
 
 fusion-desk is licensed under the Apache License 2.0. See [LICENSE](LICENSE).
 
-Retained third-party source remains under its original license and notices. The Airhand source base is MIT-licensed (see `third_party/AIRHAND-LICENSE`).
+Retained third-party source remains under its original license and notices. The Airhand source base is MIT-licensed (see [`third_party/AIRHAND-LICENSE`](third_party/AIRHAND-LICENSE) and [`third_party/NOTICE`](third_party/NOTICE)).
+
+
+
+
