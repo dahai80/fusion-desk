@@ -241,6 +241,7 @@ final class SessionCoordinator {
         StreamController<RemoteDisplays?>.broadcast(sync: true);
 
     int _generation = 0;
+    int? _mirroredTextGen;
     String? _code;
     String? _pairing;
     ConsoleLink? _link;
@@ -924,6 +925,16 @@ final class SessionCoordinator {
         }
         debugPrint('clipboard: remote text received, ${text.length} chars');
         _clipboard.store(text);
+        // The first push of a session is the host's initial sync on connect;
+        // writing it would clobber whatever the user copied on the phone
+        // while disconnected. Cache it only (Copy remote still serves it).
+        // Later pushes mean the Mac clipboard genuinely changed, so those
+        // mirror into the system clipboard automatically.
+        if (_mirroredTextGen != gen) {
+            _mirroredTextGen = gen;
+            debugPrint('clipboard: initial sync cached, system clipboard untouched');
+            return;
+        }
         // Mirror the pushed host clipboard into the system clipboard so the
         // text is directly pasteable in other apps without tapping Copy.
         // Never log the content itself.

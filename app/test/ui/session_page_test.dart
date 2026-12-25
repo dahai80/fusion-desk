@@ -556,20 +556,39 @@ void main() {
     expect(clipboards.last['text'], 'pasted-text');
   });
 
-  testWidgets('clipboard push writes the system clipboard automatically', (tester) async {
+  testWidgets('first clipboard push fills the cache without writing the system clipboard', (tester) async {
     final clip = mockClipboard();
     coordinator = await buildConnectedCoordinator(tester, link);
     await pumpPage(tester);
     await tester.pump(const Duration(seconds: 4));
-    expect(find.byKey(const Key('clipboard.copy')), findsNothing);
+    link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'initial sync'});
+    await tester.pump();
+    await tester.pump();
+    // The reconnect push must not clobber whatever the user copied locally.
+    expect(clip.text, 'pasted-text');
+    // The cache still serves Copy remote.
     await tester.tap(find.byKey(const Key('session.videoTap')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('session.keyboard')));
     await tester.pump();
-    link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'auto pushed'});
+    await tester.tap(find.byKey(const Key('clipboard.copy')));
     await tester.pump();
     await tester.pump();
-    expect(clip.text, 'auto pushed');
+    expect(clip.text, 'initial sync');
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('a later push during the session writes the system clipboard', (tester) async {
+    final clip = mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.pump(const Duration(seconds: 4));
+    link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'initial sync'});
+    await tester.pump();
+    link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'live change'});
+    await tester.pump();
+    await tester.pump();
+    expect(clip.text, 'live change');
   });
 
   testWidgets('clipboard copy without remote text shows a hint instead of nothing', (tester) async {
