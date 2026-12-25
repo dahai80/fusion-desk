@@ -1,7 +1,7 @@
 # fusion-desk（中文说明）
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/Release-v0.4.2-0f172a)](https://github.com/dahai80/fusion-desk/releases)
+[![Release](https://img.shields.io/badge/Release-v0.4.3-0f172a)](https://github.com/dahai80/fusion-desk/releases)
 
 **本地优先远程桌面，仅走 Headscale/WireGuard 私有网络 — 零公网端口、默认失败关闭（fail-closed）。用浏览器或手机直接操控已登录的 macOS 桌面。**
 
@@ -174,6 +174,7 @@ launchctl start com.fusion.desk.host
 - **画质档位（会话内热切）**：*Balanced*（1080p·30fps·4 Mbps）适合监看；需要读小字用 *HD* 或 *Original*；弱网用 *Data saver*。另有分辨率上限与自适应码率；切换即时生效，无需重连。
 - **触控** — 点按即单击。放大后单指滑动平移；按住出现圆环（400 ms）后移动即左键拖拽。双指捏合缩放；双击恢复适配。
 - **输入** — 在开启辅助功能权限的 Mac 上点按可编辑字段，或点工具栏键盘按钮。组字中的文本留在本地（带下划线），确认后才发送；密码与未确认字段脱敏显示。
+- **剪贴板** — 双向自动同步：任一端复制的文本在连接时、应用回到前台时和内容变化时同步到对端，Mac 上直接 Cmd+V 即可粘贴手机文本，手机剪贴板始终镜像 Mac。**Copy remote** 和 **Paste local** 按钮在宿主上注入真实 Cmd+C/Cmd+V 快捷键（Paste local 先把文本写入 Mac 剪贴板）。剪贴板内容绝不写入日志 — 诊断日志只记录长度。
 - **直连终端**：不传完整桌面直接 shell 进宿主（默认关闭；在 `host.toml` 中开启）。
 - **会话结束**：关闭标签页即结束会话；宿主可配置断开即锁屏（`lock_on_end`）。
 
