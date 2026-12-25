@@ -241,7 +241,7 @@ final class SessionCoordinator {
         StreamController<RemoteDisplays?>.broadcast(sync: true);
 
     int _generation = 0;
-    int? _mirroredTextGen;
+    String? _pushedClipboard;
     String? _code;
     String? _pairing;
     ConsoleLink? _link;
@@ -369,6 +369,36 @@ final class SessionCoordinator {
         // foreground paths must not rebuild a session the user logged out of.
         _diag('identity cleared on logout, link closed');
         _setState(const SessionIdle());
+    }
+
+    /// Pushes the phone clipboard to the host so a plain Cmd+V on the Mac
+    /// pastes it, matching mainstream remote desktop tools. Skips when no
+    /// session is active, the clipboard is empty, or the text is already
+    /// what we last exchanged with the host. Never logs the content itself.
+    Future<void> pushLocalClipboard() async {
+        if (!_connected || _disposed) {
+            debugPrint('clipboard: local push skipped, session not active');
+            return;
+        }
+        final ClipboardData? data;
+        try {
+            data = await Clipboard.getData('text/plain');
+        } catch (error) {
+            debugPrint('clipboard: local push could not read system clipboard: $error');
+            return;
+        }
+        final text = data?.text;
+        if (text == null || text.isEmpty) {
+            debugPrint('clipboard: local push skipped, clipboard empty');
+            return;
+        }
+        if (text == _pushedClipboard) {
+            debugPrint('clipboard: local push skipped, unchanged');
+            return;
+        }
+        debugPrint('clipboard: pushing local clipboard, ${text.length} chars');
+        await sendLocalText(text);
+        _pushedClipboard = text;
     }
 
     Future<void> sendLocalText(String text) async {
@@ -583,6 +613,12 @@ final class SessionCoordinator {
             _watchVideo();
             requestKeyframe(0);
         }
+        // The user may have copied something in another app while we were
+        // backgrounded; Android gives no change notification, so compare
+        // the clipboard on every resume. Unchanged text is skipped inside.
+        if (_connected && !_disposed) {
+            unawaited(pushLocalClipboard());
+        }
         // A lifecycle transition must not start a second handshake or
         // reconnect a session that the user or host already ended.
         if (!wasPaused || _disposed || _code == null ||
@@ -740,7 +776,11 @@ final class SessionCoordinator {
         _pairing = null;
         _sessionId = sid;
         _connected = true;
+        _pushedClipboard = null;
         if (!_paused) _watchVideo();
+        // Bidirectional clipboard parity: hand the Mac our clipboard right
+        // away so the user can Cmd+V without touching any button.
+        unawaited(pushLocalClipboard());
         _policy.reset();
         _diag('session $gen connected, sid $sid');
         _setState(SessionConnected(info: RemoteSessionInfo.fromMap(code, ok)));
@@ -925,16 +965,9 @@ final class SessionCoordinator {
         }
         debugPrint('clipboard: remote text received, ${text.length} chars');
         _clipboard.store(text);
-        // The first push of a session is the host's initial sync on connect;
-        // writing it would clobber whatever the user copied on the phone
-        // while disconnected. Cache it only (Copy remote still serves it).
-        // Later pushes mean the Mac clipboard genuinely changed, so those
-        // mirror into the system clipboard automatically.
-        if (_mirroredTextGen != gen) {
-            _mirroredTextGen = gen;
-            debugPrint('clipboard: initial sync cached, system clipboard untouched');
-            return;
-        }
+        // Remember the text as already known so a foreground push does not
+        // echo it straight back to the host. Never log the content itself.
+        _pushedClipboard = text;
         // Mirror the pushed host clipboard into the system clipboard so the
         // text is directly pasteable in other apps without tapping Copy.
         // Never log the content itself.

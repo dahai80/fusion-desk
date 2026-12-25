@@ -748,9 +748,7 @@ impl Desktop {
         if std::env::var_os("DISPLAY").is_none_or(|v| v.is_empty()) {
             return;
         }
-        // Push the pre-session host clipboard once so the controller starts
-        // with the current state (fusion: sqlpxc/airhand#398).
-        self.clip = Some(ClipSync::new_syncing_current());
+        self.clip = Some(ClipSync::new());
     }
 
     fn missing_permissions(&self) -> (bool, bool) {
@@ -1246,6 +1244,11 @@ impl Platform for Desktop {
                 }
             }
             Request::Clipboard(text) => {
+                info!(
+                    "controller clipboard received, {} chars, clip_present={}",
+                    text.len(),
+                    self.clip.is_some()
+                );
                 if let Some(clip) = &self.clip {
                     clip.apply(text);
                 }

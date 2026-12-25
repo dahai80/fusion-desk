@@ -212,11 +212,14 @@ struct Update {
 impl Update {
     fn write(&mut self) -> Option<u64> {
         match &mut self.value {
-            Write::Text(t) => retry_write(
-                || !self.changed.has_changed().unwrap_or(true) && self.synced.strong_count() != 0,
-                || set_text(t).is_ok(),
-            )
-            .then(|| hash(t)),
+            Write::Text(t) => {
+                let written = retry_write(
+                    || !self.changed.has_changed().unwrap_or(true) && self.synced.strong_count() != 0,
+                    || set_text(t).is_ok(),
+                );
+                info!("clipboard write of {} chars {}", t.len(), if written { "succeeded" } else { "failed" });
+                written.then(|| hash(t))
+            }
             Write::Image(i) => i.write(&mut self.changed, &self.synced),
         }
     }
@@ -459,17 +462,6 @@ impl ClipSync {
         }
     }
 
-    /// Like [`ClipSync::new`], but treats the clipboard content that already
-    /// exists when the session starts as a change, so the first poll pushes it
-    /// once (fusion: sqlpxc/airhand#398).
-    pub fn new_syncing_current() -> Self {
-        Self {
-            last_seq: 0,
-            synced: Arc::new(AtomicU64::new(0)),
-            applied: Mutex::new(None),
-        }
-    }
-
     /// 本机剪贴板有新内容（文本、图片或复制的文件，且不是对端刚写入的）时返回它。
     pub fn poll(&mut self) -> Option<Clip> {
         // 写入过程中不读取中间状态，否则 A、B 连续更新时会把短暂的 A 当成本机变化回传。
@@ -510,12 +502,15 @@ impl ClipSync {
     /// 串行写入对端的最新文本。只有写入成功才更新同步哈希；写入期间 poll 不回传中间状态。
     pub fn apply(&self, text: String) {
         if text.len() > MAX_CLIPBOARD_TEXT {
+            info!("clipboard apply dropped: {} chars over the limit", text.len());
             return;
         }
         self.withdraw_mac_files();
         if !writer().busy() && self.synced.load(Ordering::Acquire) == hash(&text) {
+            info!("clipboard apply skipped: text already synced, {} chars", text.len());
             return;
         }
+        info!("clipboard apply queued, {} chars, writer_busy={}", text.len(), writer().busy());
         self.queue(Write::Text(text));
     }
 
