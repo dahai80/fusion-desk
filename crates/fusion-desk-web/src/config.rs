@@ -62,6 +62,8 @@ impl Config {
             }
         } else if self.password.is_empty() {
             anyhow::bail!("web password is required: set password or password_hash");
+        } else if self.password == "change-me" {
+            anyhow::bail!("web password is still the example placeholder: set a strong password");
         }
         if self.relay_fingerprint.len() != 64
             || !self
@@ -106,5 +108,47 @@ impl Config {
             );
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config_with_password(password: &str) -> Config {
+        Config {
+            relay_addr: "127.0.0.1:14433".into(),
+            relay_fingerprint: "0".repeat(64),
+            web_listen: "127.0.0.1:8443".into(),
+            username: Some("admin".into()),
+            password: password.into(),
+            password_hash: None,
+            cert: "/etc/fusion-desk/web.crt".into(),
+            key: "/etc/fusion-desk/web.key".into(),
+            identity: "/var/lib/fusion-desk/web-identity.json".into(),
+            web_root: "/usr/local/share/fusion-desk/web".into(),
+        }
+    }
+
+    #[test]
+    fn placeholder_password_refuses_startup() {
+        let error = config_with_password("change-me").validate().unwrap_err();
+        assert!(error.to_string().contains("placeholder"));
+    }
+
+    #[test]
+    fn real_password_passes_validation() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        let root = dir.path().join("dist");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("index.html"), "").unwrap();
+        let mut cfg = config_with_password("test-initial");
+        cfg.cert = file.clone();
+        cfg.key = file.clone();
+        cfg.identity = file.clone();
+        cfg.web_root = root;
+        cfg.validate().unwrap();
     }
 }
