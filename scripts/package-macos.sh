@@ -18,10 +18,59 @@ chmod 700 "$ROOT/var" "$ROOT/var/logs"
 
 cp target/release/fusion-desk-host target/release/fusion-desk-web target/release/fusion-desk-relay "$ROOT/bin/"
 cp target/release/airhand-server "$ROOT/bin/airhand-server"
+
+# Sign the binaries when a code-signing identity is available. A stable
+# identity keeps macOS TCC grants (screen recording, accessibility)
+# valid across rebuilt host binaries; ad-hoc signatures invalidate them
+# on every rebuild.
+if security find-identity -v -p codesigning | grep -q 'Apple Development'; then
+    # find-identity prints "<index>) <hash> \"<name>\""; field 2 is the hash.
+    IDENTITY=$(security find-identity -v -p codesigning | grep 'Apple Development' | head -1 | awk '{print $2}')
+    for bin in fusion-desk-host fusion-desk-web fusion-desk-relay airhand-server; do
+        codesign --force --sign "$IDENTITY" --identifier "com.fusion.desk.${bin#fusion-desk-}" "$ROOT/bin/$bin"
+    done
+    echo "signed binaries with: $IDENTITY"
+
+    # Wrap the host in a minimal .app bundle: TCC records screen-recording
+    # grants against the bundle identifier with a certificate-based
+    # requirement, so the grant survives any rebuild of the inner binary.
+    APP="$ROOT/bin/FusionDeskHost.app"
+    rm -rf "$APP"
+    mkdir -p "$APP/Contents/MacOS"
+    cp "$ROOT/bin/fusion-desk-host" "$APP/Contents/MacOS/fusion-desk-host"
+    cat > "$APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>com.fusion.desk.host</string>
+    <key>CFBundleName</key>
+    <string>FusionDeskHost</string>
+    <key>CFBundleExecutable</key>
+    <string>fusion-desk-host</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+</dict>
+</plist>
+PLIST
+    codesign --force --sign "$IDENTITY" --identifier com.fusion.desk.host "$APP"
+    echo "signed host bundle: $APP"
+else
+    echo "warning: no Apple Development identity found; binaries stay ad-hoc (TCC grants reset on rebuild)" >&2
+fi
 cp web-ui/dist/index.html "$ROOT/share/web/"
 cp -R web-ui/dist/assets "$ROOT/share/web/assets"
 cp config/*.example.toml crates/fusion-desk-web/config/*.example.toml "$ROOT/share/config/"
 cp packaging/launchd/*.plist "$ROOT/share/launchd/"
+if [ -d "$ROOT/bin/FusionDeskHost.app" ]; then
+    sed -i '' 's|@FUSION_DESK_HOME@/bin/fusion-desk-host|@FUSION_DESK_HOME@/bin/FusionDeskHost.app/Contents/MacOS/fusion-desk-host|' \
+        "$ROOT/share/launchd/com.fusion.desk.host.plist"
+fi
 cp start.sh scripts/install-local.sh scripts/fusion-desk-qr.sh "$ROOT/bin/"
 chmod +x "$ROOT/bin/"*.sh
 
