@@ -743,7 +743,9 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                         else
                           const SizedBox(width: 16),
                         const SizedBox(width: 8),
-                        Text(widget.strings.displayName(display.index + 1)),
+                        Text(display.name.trim().isNotEmpty
+                            ? display.name.trim()
+                            : widget.strings.displayName(display.index + 1)),
                       ],
                     ),
                   );

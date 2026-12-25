@@ -258,6 +258,9 @@ final class SessionCoordinator {
 
     RemoteDisplays? get currentDisplays => _currentDisplays;
 
+    /// Connect code of the active or last session, or null when idle.
+    String? get code => _code;
+
     Stream<RemoteDisplays?> get displays => _displays.stream;
 
     /// Most recent state, for widgets that need the value synchronously.

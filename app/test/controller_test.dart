@@ -30,13 +30,17 @@ void main() {
 
     FakeStore? lastSecure;
 
-    Future<FakeLink> connect(WidgetTester tester, {bool Function(VideoCodec codec)? codecGate}) async {
+    Future<FakeLink> connect(
+        WidgetTester tester, {
+        bool Function(VideoCodec codec)? codecGate,
+        Map<String, String>? identityStorage,
+    }) async {
         tester.view.physicalSize = const Size(1200, 2400);
         tester.view.devicePixelRatio = 3;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         const identityChannel = MethodChannel('fusion.desk/secure_store');
-        final identityValues = <String, String>{};
+        final identityValues = identityStorage ?? <String, String>{};
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(identityChannel, (call) async {
                 final arguments = call.arguments as Map<Object?, Object?>?;
@@ -606,6 +610,87 @@ void main() {
         await tester.tap(find.byKey(const Key('session.keyboard')));
         await tester.pump();
         expect(releaseCount(), 2);
+    });
+
+    testWidgets('display menu shows the host display names', (tester) async {
+        final link = await connect(tester);
+        emitDisplays(link);
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('session.videoTap')), warnIfMissed: false);
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('session.displays')));
+        await tester.pumpAndSettle();
+        expect(find.text('Main'), findsOneWidget);
+        expect(find.text('Studio'), findsOneWidget);
+        expect(find.textContaining('Display '), findsNothing);
+    });
+
+    testWidgets('display choice is restored after an app restart', (tester) async {
+        // Completing an awaited command: a display switch may send several
+        // queued commands (input release + view); release every handshake
+        // entry until the view command is recorded and nothing is pending.
+        Future<void> settleView(FakeLink link) async {
+            await tester.runAsync(() async {
+                final deadline = DateTime.now().add(const Duration(seconds: 2));
+                while (DateTime.now().isBefore(deadline)) {
+                    if (link.pending.isNotEmpty) {
+                        link.succeed();
+                    } else if (link.commands.any((command) => command['cmd'] == 'view')) {
+                        return;
+                    }
+                    await Future<void>.delayed(const Duration(milliseconds: 1));
+                }
+            });
+        }
+
+        final sharedIdentity = <String, String>{};
+        const videoChannel = MethodChannel('fusion.desk/video');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(videoChannel, (call) async {
+                switch (call.method) {
+                    case 'createTexture':
+                        return 17;
+                    case 'start':
+                        return <String, Object>{'hardware': true, 'decoderName': 'fake-hardware'};
+                    case 'decode':
+                        return <String, Object>{'accepted': true, 'width': 1920, 'height': 1080};
+                    default:
+                        return null;
+                }
+            });
+        addTearDown(() {
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+                .setMockMethodCallHandler(videoChannel, null);
+        });
+        final first = await connect(tester, identityStorage: sharedIdentity);
+        emitDisplays(first);
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('session.videoTap')), warnIfMissed: false);
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('session.displays')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('session.display.1')).last);
+        await tester.pumpAndSettle();
+        await settleView(first);
+        await tester.pumpAndSettle();
+        expect(
+            first.commands
+                .where((command) => command['cmd'] == 'view')
+                .where((command) => (command['streams'] as List<Object?>).first.toString().contains('display: 1'))
+                .length,
+            1,
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+
+        final second = await connect(tester, identityStorage: sharedIdentity);
+        emitDisplays(second, current: 0);
+        await settleView(second);
+        await tester.pumpAndSettle();
+        final views = second.commands.where((command) => command['cmd'] == 'view').toList();
+        expect(views, isNotEmpty);
+        expect((views.last['streams'] as List<Object?>).first.toString().contains('display: 1'), isTrue);
     });
 
     testWidgets('landscape control requests landscape then restores device orientations', (tester) async {

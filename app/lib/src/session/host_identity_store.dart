@@ -10,6 +10,7 @@ final class HostIdentityStore {
 
     static const String _hostKeyPrefix = 'fusion_desk.hostKey.';
     static const String _resumePrefix = 'fusion_desk.resume.';
+    static const String _displayPrefix = 'fusion_desk.display.';
 
     final SecureStore _store;
 
@@ -35,6 +36,21 @@ final class HostIdentityStore {
 
     Future<void> clearResumeToken(String code) {
         return _store.delete('$_resumePrefix$code');
+    }
+
+    /// Last remote display the user chose on this host, so a reconnect or
+    /// app restart lands on the same screen. A UI preference, not a secret;
+    /// it rides the same store for lack of a separate one.
+    Future<int?> displayIndex(String code) async {
+        final raw = await _store.read('$_displayPrefix$code');
+        if (raw == null || raw.isEmpty) {
+            return null;
+        }
+        return int.tryParse(raw);
+    }
+
+    Future<void> saveDisplayIndex(String code, int index) {
+        return _store.write('$_displayPrefix$code', '$index');
     }
 
     Future<void> forget(String code) async {
