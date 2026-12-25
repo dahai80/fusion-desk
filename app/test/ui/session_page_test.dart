@@ -564,11 +564,30 @@ void main() {
     expect(codes, containsAll(<String>['MetaLeft', 'KeyV']));
   });
 
+  testWidgets('connect-window push is cached without writing the system clipboard', (tester) async {
+    final clip = mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    // The initial sync push lands right after connect; it must update the
+    // Copy remote cache but never overwrite the phone clipboard the user
+    // may have just pushed.
+    link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'stale mac text'});
+    await tester.pump();
+    await tester.pump();
+    expect(clip.text, isNot('stale mac text'));
+    expect(coordinator.receiveRemoteText(), 'stale mac text');
+  });
+
   testWidgets('remote clipboard push writes the system clipboard', (tester) async {
     final clip = mockClipboard();
     coordinator = await buildConnectedCoordinator(tester, link);
     await pumpPage(tester);
     await tester.pump(const Duration(seconds: 4));
+    // The first push after our connect push is the stale pre-session text and
+    // is cache-only; a later push reflects a live Mac change and auto-writes.
+    link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'stale pushed'});
+    await tester.pump();
+    await tester.pump();
     link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'auto pushed'});
     await tester.pump();
     await tester.pump();
@@ -808,6 +827,8 @@ void main() {
     await tester.pump();
     tester.view.viewInsets = const FakeViewPadding(bottom: 240);
     addTearDown(tester.view.resetViewInsets);
+    await tester.pump();
+    link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'stale after hide'});
     await tester.pump();
     link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'remote after hide'});
     await tester.pump();

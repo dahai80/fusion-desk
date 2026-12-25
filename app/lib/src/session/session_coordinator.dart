@@ -242,6 +242,9 @@ final class SessionCoordinator {
 
     int _generation = 0;
     String? _pushedClipboard;
+    // Set when the connect push went out: the host's pre-session push is then
+    // older than our text and must not auto-write over the phone clipboard.
+    bool _suppressNextAutoWrite = false;
     String? _code;
     String? _pairing;
     ConsoleLink? _link;
@@ -375,7 +378,9 @@ final class SessionCoordinator {
     /// pastes it, matching mainstream remote desktop tools. Skips when no
     /// session is active, the clipboard is empty, or the text is already
     /// what we last exchanged with the host. Never logs the content itself.
-    Future<void> pushLocalClipboard() async {
+    /// [initial] marks the connect-time push: the host's pre-session push is
+    /// then older than our text and gets cached instead of auto-written.
+    Future<void> pushLocalClipboard({bool initial = false}) async {
         if (!_connected || _disposed) {
             debugPrint('clipboard: local push skipped, session not active');
             return;
@@ -399,6 +404,9 @@ final class SessionCoordinator {
         debugPrint('clipboard: pushing local clipboard, ${text.length} chars');
         await sendLocalText(text);
         _pushedClipboard = text;
+        if (initial) {
+            _suppressNextAutoWrite = true;
+        }
     }
 
     Future<void> sendLocalText(String text) async {
@@ -780,7 +788,7 @@ final class SessionCoordinator {
         if (!_paused) _watchVideo();
         // Bidirectional clipboard parity: hand the Mac our clipboard right
         // away so the user can Cmd+V without touching any button.
-        unawaited(pushLocalClipboard());
+        unawaited(pushLocalClipboard(initial: true));
         _policy.reset();
         _diag('session $gen connected, sid $sid');
         _setState(SessionConnected(info: RemoteSessionInfo.fromMap(code, ok)));
@@ -965,6 +973,13 @@ final class SessionCoordinator {
         }
         debugPrint('clipboard: remote text received, ${text.length} chars');
         _clipboard.store(text);
+        if (_suppressNextAutoWrite) {
+            // Our connect push is newer than this pre-session host push; only
+            // refresh the cache so Paste local and Copy remote stay correct.
+            debugPrint('clipboard: stale connect push cached without auto-write');
+            _suppressNextAutoWrite = false;
+            return;
+        }
         // Remember the text as already known so a foreground push does not
         // echo it straight back to the host. Never log the content itself.
         _pushedClipboard = text;
