@@ -46,6 +46,14 @@ android {
             applicationIdSuffix = ".testhost"
         }
         release {
+            // R8 minification breaks mobile_scanner on real devices: the
+            // plugin's MethodChannel handler throws NullPointerException
+            // (getClass() on a null reference) once CameraX/ML Kit internals
+            // are stripped or renamed, and the camera never starts. Debug
+            // builds are unaffected. Keep minification off — APK size does
+            // not matter more than silently broken native plugins.
+            isMinifyEnabled = false
+            isShrinkResources = false
             // Signing inputs are supplied externally (key.properties written
             // by the build wrapper from environment variables). Without them
             // releases fall back to debug signing and are development
