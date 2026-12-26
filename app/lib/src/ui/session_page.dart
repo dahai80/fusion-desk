@@ -263,6 +263,12 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   // A focus report alone can refer to the old field after tapping a button.
   // Only a hit at the actual click position can open the keyboard.
   Future<void> _followTap(MouseMoveInput point) async {
+    // On Android the keyboard only opens from the keyboard button, so while
+    // it is closed a tap needs no text-target probe: nothing can auto-open
+    // and nothing needs closing. Skip the network round-trip.
+    if (defaultTargetPlatform == TargetPlatform.android && !_keyboardVisible) {
+      return;
+    }
     final probe = widget.onProbeTextTarget;
     if (probe == null) return;
     final revision = _textRevision;
