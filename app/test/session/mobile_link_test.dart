@@ -49,7 +49,7 @@ void main() {
     final pending = <Completer<Object?>>[];
     var notifications = 0;
     for (var i = 0; i < 10; i++) {
-      monitor.tap(
+      monitor.trackInput(
         zoomed: true,
         request: () {
           final c = Completer<Object?>();
@@ -80,6 +80,34 @@ void main() {
     expect(monitor.history.where((s) => s.contains('accepted by console')), hasLength(1));
     monitor.reset();
     expect(monitor.history, isEmpty);
+  });
+
+  test('committed text uses one receipt and keeps contents out of history', () async {
+    final link = FakeLink();
+    final session = SessionCoordinator(
+      identity: HostIdentityStore(FakeStore()),
+      linkFactory: () async => link,
+      monitorLink: true,
+    );
+    try {
+      final connecting = session.connect('123456');
+      await Future<void>.delayed(Duration.zero);
+      link.succeed();
+      await connecting;
+      link.succeed(); // First RTT probe.
+      await session.sendInput(const [TextInput(text: '中文fixture')]);
+      expect(link.commands.last['cmd'], 'input');
+      link.succeed();
+      await Future<void>.delayed(Duration.zero);
+      expect(session.linkHistory.join(' '), contains('Text #1 accepted by console'));
+      expect(session.linkHistory.join(' '), isNot(contains('fixture')));
+      link.drop();
+      await Future<void>.delayed(Duration.zero);
+      await session.sendInput(const [TextInput(text: 'offline')]);
+      expect(link.commands.where((e) => e['cmd'] == 'input'), hasLength(1));
+    } finally {
+      await session.dispose();
+    }
   });
 
   test('timeouts and decoder pressure cannot override user quality or block taps', () async {

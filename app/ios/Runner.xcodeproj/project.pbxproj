@@ -24,6 +24,7 @@
 		F1E224 /* VideoPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E204 /* VideoPlugin.swift */; };
 		F1E225 /* SecureStorePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E205 /* SecureStorePlugin.swift */; };
 		F1E226 /* LifecyclePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E206 /* LifecyclePlugin.swift */; };
+		FA00226 /* DeepLinkPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA00206 /* DeepLinkPlugin.swift */; };
 		F1E227 /* AnnexBParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E207 /* AnnexBParserTests.swift */; };
 		F1E228 /* H264DecoderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E208 /* H264DecoderTests.swift */; };
 		F1E230 /* SimulatorSmokeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E209 /* SimulatorSmokeUITests.swift */; };
@@ -92,6 +93,7 @@
 		F1E204 /* VideoPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPlugin.swift; sourceTree = "<group>"; };
 		F1E205 /* SecureStorePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecureStorePlugin.swift; sourceTree = "<group>"; };
 		F1E206 /* LifecyclePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifecyclePlugin.swift; sourceTree = "<group>"; };
+		FA00206 /* DeepLinkPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepLinkPlugin.swift; sourceTree = "<group>"; };
 		F1E207 /* AnnexBParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnexBParserTests.swift; sourceTree = "<group>"; };
 		F1E208 /* H264DecoderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264DecoderTests.swift; sourceTree = "<group>"; };
 		F1E209 /* SimulatorSmokeUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulatorSmokeUITests.swift; sourceTree = "<group>"; };
@@ -222,6 +224,7 @@
 			children = (
 				F1E205 /* SecureStorePlugin.swift */,
 				F1E206 /* LifecyclePlugin.swift */,
+				FA00206 /* DeepLinkPlugin.swift */,
 			);
 			path = Platform;
 			sourceTree = "<group>";
@@ -508,6 +511,7 @@
 				F1E224 /* VideoPlugin.swift in Sources */,
 				F1E225 /* SecureStorePlugin.swift in Sources */,
 				F1E226 /* LifecyclePlugin.swift in Sources */,
+				FA00226 /* DeepLinkPlugin.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 			);

@@ -837,7 +837,9 @@ void main() {
         test('sendLocalText sends the clipboard command for the session', () async {
             await runConnect('ok');
 
-            await coordinator.sendLocalText('local text');
+            final sent = coordinator.sendLocalText('local text');
+            links.single.succeed();
+            expect(await sent, isTrue);
             expect(links.single.commands.last, <String, Object>{
                 'cmd': 'clipboard',
                 'sid': 7,

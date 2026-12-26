@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import 'lan_route.dart';
+
 /// TLS pinning for the controller's HTTPS/WSS traffic.
 ///
 /// Two modes:
@@ -66,11 +68,11 @@ final class PinnedTlsOverrides extends HttpOverrides {
             pinnedContext.setTrustedCertificatesBytes(der);
             final client = HttpClient(context: pinnedContext);
             client.badCertificateCallback = (cert, host, port) => verifyPeer(cert);
-            return client;
+            return LanRoute.current.configure(client);
         }
         final client = super.createHttpClient(context);
         client.badCertificateCallback = (cert, host, port) => verifyPeer(cert);
-        return client;
+        return LanRoute.current.configure(client);
     }
 }
 

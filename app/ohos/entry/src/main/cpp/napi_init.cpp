@@ -11,9 +11,20 @@ napi_value Null(napi_env env)
     return result;
 }
 
+// The wrapper lives until GC. Explicit close releases only its payload, so
+// repeated close and late frame queries cannot touch a destroyed decoder.
+using DecoderHandle = std::unique_ptr<fusion::Decoder>;
+
+fusion::Decoder *GetDecoder(napi_env env, napi_value handle)
+{
+    void *ptr = nullptr;
+    if (napi_unwrap(env, handle, &ptr) != napi_ok || !ptr) return nullptr;
+    return static_cast<DecoderHandle *>(ptr)->get();
+}
+
 void Finalize(napi_env, void *ptr, void *)
 {
-    delete static_cast<fusion::Decoder *>(ptr);
+    delete static_cast<DecoderHandle *>(ptr);
 }
 
 napi_value Open(napi_env env, napi_callback_info info)
@@ -30,9 +41,9 @@ napi_value Open(napi_env env, napi_callback_info info)
         napi_get_value_bool(env, args[3], &hevc) != napi_ok) {
         return Null(env);
     }
-    auto decoder = std::make_unique<fusion::Decoder>();
+    auto decoder = std::make_unique<DecoderHandle>(std::make_unique<fusion::Decoder>());
     napi_value handle = nullptr;
-    if (!decoder->Open(static_cast<uint64_t>(surface), width, height, hevc) ||
+    if (!(*decoder)->Open(static_cast<uint64_t>(surface), width, height, hevc) ||
         napi_create_object(env, &handle) != napi_ok ||
         napi_wrap(env, handle, decoder.get(), Finalize, nullptr, nullptr) != napi_ok) {
         return Null(env);
@@ -45,14 +56,14 @@ napi_value Submit(napi_env env, napi_callback_info info)
 {
     size_t count = 2;
     napi_value args[2]{};
-    void *decoder = nullptr;
+    fusion::Decoder *decoder = nullptr;
     void *data = nullptr;
     size_t size = 0;
     napi_typedarray_type type{};
     const bool accepted = napi_get_cb_info(env, info, &count, args, nullptr, nullptr) == napi_ok && count == 2 &&
-        napi_unwrap(env, args[0], &decoder) == napi_ok && decoder &&
+        (decoder = GetDecoder(env, args[0])) != nullptr &&
         napi_get_typedarray_info(env, args[1], &type, &size, &data, nullptr, nullptr) == napi_ok &&
-        type == napi_uint8_array && static_cast<fusion::Decoder *>(decoder)->Submit(static_cast<uint8_t *>(data), size);
+        type == napi_uint8_array && decoder->Submit(static_cast<uint8_t *>(data), size);
     napi_value result = nullptr;
     napi_get_boolean(env, accepted, &result);
     return result;
@@ -62,11 +73,9 @@ napi_value Rendered(napi_env env, napi_callback_info info)
 {
     size_t count = 1;
     napi_value handle = nullptr;
-    void *ptr = nullptr;
     uint32_t frames = 0;
-    if (napi_get_cb_info(env, info, &count, &handle, nullptr, nullptr) == napi_ok && count == 1 &&
-        napi_unwrap(env, handle, &ptr) == napi_ok && ptr) {
-        frames = static_cast<fusion::Decoder *>(ptr)->Rendered();
+    if (napi_get_cb_info(env, info, &count, &handle, nullptr, nullptr) == napi_ok && count == 1) {
+        if (auto *decoder = GetDecoder(env, handle)) frames = decoder->Rendered();
     }
     napi_value result = nullptr;
     napi_create_uint32(env, frames, &result);
@@ -79,8 +88,8 @@ napi_value Close(napi_env env, napi_callback_info info)
     napi_value handle = nullptr;
     void *ptr = nullptr;
     if (napi_get_cb_info(env, info, &count, &handle, nullptr, nullptr) == napi_ok && count == 1 &&
-        napi_remove_wrap(env, handle, &ptr) == napi_ok) {
-        delete static_cast<fusion::Decoder *>(ptr);
+        napi_unwrap(env, handle, &ptr) == napi_ok && ptr) {
+        static_cast<DecoderHandle *>(ptr)->reset();
     }
     return Null(env);
 }

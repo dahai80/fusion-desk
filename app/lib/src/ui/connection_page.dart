@@ -1,12 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../auth/native_auth_models.dart';
 import '../session/connection_settings.dart';
 import '../session/paste_code.dart';
 import '../session/session_coordinator.dart';
+import '../platform/paste_text.dart';
 import '../session/session_models.dart';
 import 'components.dart';
 import 'localization.dart';
@@ -248,12 +248,12 @@ final class _ConnectionPageState extends State<ConnectionPage> {
             setState(() {
                 _session = session;
             });
-        } on AuthFailure {
-            if (!mounted) {
+        } on AuthFailure catch (failure) {
+            if (!mounted || endpoint != widget.endpoint || pin != _pin) {
                 return;
             }
             setState(() {
-                _loginError = widget.strings.loginError;
+                _loginError = widget.strings.loginError(failure.category);
             });
         } finally {
             if (mounted) {
@@ -271,7 +271,7 @@ final class _ConnectionPageState extends State<ConnectionPage> {
     Future<void> _pasteCode() async {
         String? text;
         try {
-            final data = await Clipboard.getData('text/plain');
+            final data = await readPasteText();
             text = data?.text;
         } on Object {
             // Never log clipboard content; only record the read failure.

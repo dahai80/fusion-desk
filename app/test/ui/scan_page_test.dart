@@ -126,13 +126,18 @@ void main() {
                 ),
             ),
         ));
+        // Newer Flutter versions keep the previous route visible for an
+        // extra frame. Wait for the route, not the infinite scan spinner.
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
+        for (var i = 0; i < 20 && find.text('previous page').evaluate().isNotEmpty; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(find.byType(ScanPage), findsOneWidget);
         expect(find.text('previous page'), findsNothing);
         // Cancel pops the scan page instead of stranding the user on it.
         gate.complete(null);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pumpAndSettle();
+        expect(find.byType(ScanPage), findsNothing);
         expect(find.text('previous page'), findsOneWidget);
     });
 

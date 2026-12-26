@@ -32,7 +32,9 @@ final class GestureSelectWord extends GestureOutput {
 }
 
 final class GestureSelectionStart extends GestureOutput {
-    const GestureSelectionStart(this.position);
+    const GestureSelectionStart(this.position, {this.word = false});
+
+    final bool word;
 
     final Offset position;
 }
@@ -93,11 +95,14 @@ final class GestureEngine {
     bool _twoIntentLocked = false;
     bool _twoPinching = false;
 
-    bool armLongPress(int pointer) {
+    List<GestureOutput> startWordSelection(int pointer) {
         final single = _single;
-        if (single == null || single.pointer != pointer || single.dragging) return false;
-        single.held = true;
-        return true;
+        if (single == null || single.pointer != pointer || single.dragging) return const [];
+        single.dragging = true;
+        single.selecting = true;
+        _lastTapTime = null;
+        _lastTapPos = null;
+        return [GestureSelectionStart(single.start, word: true)];
     }
 
     List<GestureOutput> down(int pointer, double x, double y, int timeMs, {bool zoomed = false}) {
@@ -158,9 +163,8 @@ final class GestureEngine {
                 return const [];
             }
             single.dragging = true;
-            // Wait for motion before pressing the remote button. Resting a
-            // finger before a pinch must never click or select anything.
-            if (single.held || timeMs - single.startTime >= longPressMs) {
+            // Fallback if motion is processed before the long-press timer.
+            if (timeMs - single.startTime >= longPressMs) {
                 single.selecting = true;
                 outputs.add(GestureSelectionStart(single.start));
             }
@@ -206,7 +210,7 @@ final class GestureEngine {
         if ((position - single.start).distance > single.slop(tapSlop)) {
             return const [];
         }
-        if (single.held || timeMs - single.startTime >= longPressMs) {
+        if (timeMs - single.startTime >= longPressMs) {
             _lastTapTime = null;
             return [GestureSelectWord(single.start)];
         }
@@ -360,5 +364,4 @@ final class _SingleFinger {
     Offset last;
     bool dragging;
     bool selecting = false;
-    bool held = false;
 }

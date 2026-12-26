@@ -21,7 +21,12 @@ final class MemorySecureStore implements SecureStore {
   Future<String?> read(String key) async => values[key];
 
   @override
-  Future<void> write(String key, String value) async => values[key] = value;
+  Future<void> write(String key, String value) async {
+    if (failWrites) throw StateError('storage unavailable');
+    values[key] = value;
+  }
+
+  bool failWrites = false;
 }
 
 void main() {
@@ -197,6 +202,19 @@ void main() {
       expect(error.toString(), isNot(contains(token)));
       expect(error.toString(), isNot(contains('secret-password')));
     }
+  });
+
+  test('TLS and secure storage failures remain distinct from credential failures', () async {
+    final tls = clientWith(MockClient((_) async => throw const HandshakeException()));
+    await expectLater(tls.login('fixture'), throwsA(
+      isA<AuthFailure>().having((e) => e.category, 'category', AuthFailureCategory.tls),
+    ));
+    store.failWrites = true;
+    final valid = clientWith(MockClient((_) async => http.Response(jsonEncode(successBody()), 200)));
+    await expectLater(valid.login('fixture'), throwsA(
+      isA<AuthFailure>().having((e) => e.category, 'category', AuthFailureCategory.storage),
+    ));
+    expect(store.values, isEmpty);
   });
 
   test('malformed, oversized, and storage failures are visible and do not retain token', () async {

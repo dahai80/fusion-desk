@@ -1,3 +1,5 @@
+import '../auth/native_auth_models.dart';
+
 /// UI locale for the shared controller experience.
 enum UiLocale { en, zh }
 
@@ -22,10 +24,32 @@ final class UiStrings {
         '无法更新已保存的密码，请检查设备的安全存储。',
     );
     String get loginButton => _pick('Sign in', '登录');
-    String get loginError => _pick(
-        'Sign-in failed. Check the password and the controller address.',
-        '登录失败。请检查密码与控制器地址。',
-    );
+    String loginError(AuthFailureCategory category) => switch (category) {
+        AuthFailureCategory.credentials => _pick(
+            'Sign-in rejected. Check the access password and controller address.',
+            '控制器拒绝登录，请检查访问密码和控制器地址。',
+        ),
+        AuthFailureCategory.network => _pick(
+            'Could not reach the controller. Check the network and try again.',
+            '无法连接控制器，请检查网络后重试。',
+        ),
+        AuthFailureCategory.tls => _pick(
+            'Secure connection failed. Check the controller address and certificate.',
+            '安全连接失败，请核对控制器地址和证书。',
+        ),
+        AuthFailureCategory.storage => _pick(
+            'Could not save the session. Check secure storage on this device.',
+            '无法保存登录会话，请检查设备的安全存储。',
+        ),
+        AuthFailureCategory.expired => _pick(
+            'Session already expired. Check the clocks on both devices.',
+            '登录会话已过期，请检查两台设备的时间。',
+        ),
+        AuthFailureCategory.protocolVersion || AuthFailureCategory.protocol => _pick(
+            'Unexpected response. Check the controller address and app version.',
+            '控制器响应异常，请核对控制器地址和应用版本。',
+        ),
+    };
     String get expiredTitle => _pick('Session expired', '会话已过期');
     String get expiredBody => _pick(
         'Your controller session expired. Sign in again to continue.',
@@ -60,6 +84,14 @@ final class UiStrings {
     String get waitingForVideo => _pick('Connected. Waiting for video…', '已连接，正在等待远程画面…');
     String get waitingForHost => _pick('Waiting for the host…', '等待主机…');
     String get safetyCodeLabel => _pick('Safety code', '安全码');
+    String get wheelMode => _pick('Scroll wheel', '滚轮');
+    String get wheelUp => _pick('Scroll up', '向上滚动');
+    String get wheelDown => _pick('Scroll down', '向下滚动');
+    String get wheelDrag => _pick('Drag to scroll, hold to move', '上下滑动滚屏，长按拖动换位置');
+    String get copied => _pick('Copied to this device', '已复制到手机');
+    String get pasteFailed => _pick('Unable to send clipboard text. Try again.', '未能发送剪贴板文字，请重试。');
+    String get previousCopy => _pick('Use last copy', '使用上次复制');
+    String get clipboardDenied => _pick('Allow clipboard access to paste text.', '请允许读取剪贴板后再粘贴。');
     String get clipboardCopy => _pick('Copy remote', '复制远端');
     String get clipboardPaste => _pick('Paste local', '粘贴本机');
     String get imeHint => _pick('Type text for the host', '输入要发送的文字');
@@ -108,8 +140,8 @@ final class UiStrings {
     String get pasteCodeInvalid =>
         _pick('No valid session code on clipboard', '剪贴板中没有有效的会话码');
     String get clipboardEmpty => _pick(
-        'No remote clipboard text yet. Copy something on the Mac while connected to sync it.',
-        '暂无远端剪贴板内容，连接期间在 Mac 上复制即可同步到手机。',
+        'No remote clipboard text received. Select text on the Mac and try again.',
+        '没有收到新文字，请在 Mac 上选中文字后重试。',
     );
     String get clipboardEmptyLocal => _pick(
         'Local clipboard is empty. Copy some text on this device first.',
@@ -152,6 +184,11 @@ final class UiStrings {
     String reconnecting(Object attempt, Object seconds) => _pick(
         'Reconnecting (attempt $attempt, next in ${seconds}s)…',
         '重连中（第 $attempt 次，$seconds 秒后重试）…',
+    );
+
+    String get keyboardPaused => _pick(
+        'Reconnecting… Keyboard paused.',
+        '正在重连，键盘输入已暂停。',
     );
 
     String failureBody(String kind) => _pick(
