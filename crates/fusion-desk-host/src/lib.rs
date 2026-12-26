@@ -9,6 +9,8 @@ pub mod config;
 pub mod runtime;
 pub mod status;
 #[cfg(target_os = "macos")]
+pub use host::macos::prime_display_names;
+#[cfg(target_os = "macos")]
 mod text_target;
 
 // The vendored host subtree refers to the Tauri app's async runtime with a

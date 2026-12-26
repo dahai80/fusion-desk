@@ -315,22 +315,44 @@ fn display_name(names: &HashMap<u32, String>, id: u32, primary: bool) -> String 
 }
 
 /// The localized display names NSScreen reports, keyed by CGDirectDisplayID.
-/// NSScreen must be read on the main thread, and display listing runs on
-/// session threads, so hop over the main queue when needed.
-fn screen_display_names() -> HashMap<u32, String> {
-    let names = OnceLock::new();
-    if MainThreadMarker::new().is_some() {
-        collect_screen_names(&names);
-    } else {
-        dispatch2::Queue::main().exec_sync(|| collect_screen_names(&names));
+/// NSScreen must be read on the main thread, and the host's main thread is a
+/// tokio reactor that never pumps the dispatch main queue, so blocking hops
+/// from session threads would deadlock (seen as a black screen on connect).
+/// Instead the cache is primed once at startup and session threads only read.
+static SCREEN_NAMES: OnceLock<HashMap<u32, String>> = OnceLock::new();
+
+/// Collect the screen names into the cache. Must run on the main thread;
+/// call this once at host startup before session threads exist.
+pub fn prime_display_names() {
+    if SCREEN_NAMES.get().is_some() {
+        return;
     }
-    names.into_inner().unwrap_or_default()
+    let names = if MainThreadMarker::new().is_some() {
+        collect_screen_names()
+    } else {
+        HashMap::new()
+    };
+    let _ = SCREEN_NAMES.set(names);
 }
 
-fn collect_screen_names(names: &OnceLock<HashMap<u32, String>>) {
+fn screen_display_names() -> HashMap<u32, String> {
+    if let Some(cached) = SCREEN_NAMES.get() {
+        return cached.clone();
+    }
+    // Cache not primed yet: collect only when already on the main thread and
+    // never block. Session threads get an empty map, which display_name()
+    // turns into the synthetic fallback names.
+    if MainThreadMarker::new().is_some() {
+        collect_screen_names()
+    } else {
+        HashMap::new()
+    }
+}
+
+fn collect_screen_names() -> HashMap<u32, String> {
     let mut map = HashMap::new();
     let Some(mtm) = MainThreadMarker::new() else {
-        return;
+        return map;
     };
     let key = NSString::from_str("NSScreenNumber");
     for screen in NSScreen::screens(mtm) {
@@ -342,7 +364,7 @@ fn collect_screen_names(names: &OnceLock<HashMap<u32, String>>) {
         };
         map.insert(number.as_u32(), screen.localizedName().to_string());
     }
-    let _ = names.set(map);
+    map
 }
 
 // ───────────────────────────── 盖子 ─────────────────────────────
@@ -450,6 +472,12 @@ mod tests {
             assert_eq!(display(0).unwrap(), *first);
         }
         assert!(display(200).is_err());
+    }
+
+    #[test]
+    fn priming_caches_the_screen_names_without_blocking() {
+        prime_display_names();
+        assert!(SCREEN_NAMES.get().is_some());
     }
 
     /// 盖子：笔记本上读得出来（跑测试的时候一般开着），台式机上没有

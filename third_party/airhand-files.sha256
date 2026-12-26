@@ -114,7 +114,7 @@ b96d2f41f62f761ce2eb4c890e1fd1068f87ef789081e631c8e669813abb0766  ./client/src-t
 1d0b402a171a432b422a17309d16d82715c2df90812f2d0c4561ccda7012402b  ./client/src-tauri/src/host/input/windows/window.rs
 1bc7d870134ebde3c860458092a7b758d3aa3dafe97f9dfac48c5ece3909e51c  ./client/src-tauri/src/host/input/wlr.rs
 0f27e2b7f86068b2ca807db48f927a8e5848815a9fbc4f0a0633df8000ade331  ./client/src-tauri/src/host/input/x11.rs
-16515c611771318f7f2156f53e191c9c46b3c4b74b15ed2ce719f73f00ba37b3  ./client/src-tauri/src/host/macos.rs
+1a0da8e2cd39dee1a008ef9ecc69ae06880c10b30ecc53271b6bee2d08c96c57  ./client/src-tauri/src/host/macos.rs
 9616996ab6b3c78414c32561cfd03b331167a88cde5aa3f38258838b0d11ffd8  ./client/src-tauri/src/host/mic/mod.rs
 e1e1eede1bac17449b5b5cefdf8e7b5f49506da2cf5802e1faaa537b327047cc  ./client/src-tauri/src/host/mic/native.rs
 31b2ac34ab016ec4f462106fab10e5092c88c27c35072a9f9a62ff75a2ebc625  ./client/src-tauri/src/host/mic/pcm.h
