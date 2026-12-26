@@ -1,6 +1,12 @@
 use std::path::PathBuf;
 
 fn main() {
+    // Prime the NSScreen display-name cache while still on the main thread.
+    // The main thread later becomes a tokio reactor that never pumps the
+    // dispatch main queue, so blocking hops from session threads would hang.
+    #[cfg(target_os = "macos")]
+    fusion_desk_host::prime_display_names();
+
     let mut args = std::env::args().skip(1);
     let mut config_path: Option<PathBuf> = None;
     while let Some(arg) = args.next() {

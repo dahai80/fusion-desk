@@ -273,8 +273,13 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
       return;
     }
     if (editable == true) {
-      _autoKeyboard = true;
-      if (!_keyboardVisible) _showKeyboard();
+      // iOS keeps the mainstream auto-keyboard behavior. On Android the
+      // keyboard must only come up when the keyboard button is tapped; a
+      // tap is a click on the remote view and nothing else.
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        _autoKeyboard = true;
+        if (!_keyboardVisible) _showKeyboard();
+      }
     } else if (editable == false) {
       _handleKeyboardClosed();
       return;
