@@ -718,6 +718,24 @@ void main() {
     expect(tester.testTextInput.isVisible, isTrue);
   });
 
+  testWidgets('a tap skips the text-target probe while the Android keyboard is closed', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    var probes = 0;
+    await pumpPage(
+      tester,
+      onProbeTextTarget: (point) async {
+        probes++;
+        return true;
+      },
+    );
+    await tester.tap(find.byKey(const Key('session.videoTap')));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump();
+    // The probe round-trip buys nothing here: the keyboard cannot auto-open
+    // on Android, and nothing needs closing either.
+    expect(probes, 0);
+  });
+
   testWidgets('session chrome auto-hides after 3s idle', (tester) async {
     coordinator = await buildConnectedCoordinator(tester, link);
     await pumpPage(tester);
