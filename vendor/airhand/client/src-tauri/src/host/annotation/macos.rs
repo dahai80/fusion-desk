@@ -1,6 +1,6 @@
 //! 窗口归 AppKit 主线程所有。绘图线程等主队列画完再释放这一版的折线。
 use super::{DisplayInfo, Stroke};
-use anyhow::{Result, ensure};
+use anyhow::Result;
 use std::ffi::c_void;
 
 #[repr(C)]
@@ -24,13 +24,16 @@ pub(super) struct Window {
 
 impl Window {
     pub fn new(d: &DisplayInfo) -> Result<Self> {
-        let display = crate::host::macos::display(d.index)?;
-        let window = unsafe { ah_annotation_open(display.id) };
-        ensure!(!window.is_null(), "can't open the annotation window");
-        Ok(Self {
-            window,
-            scale: display.scale(),
-        })
+        // Annotation windows are AppKit windows: creating them needs the main
+        // thread and drawing them needs a pumped main run loop. The fusion
+        // host's main thread is a tokio reactor that never pumps any run loop
+        // or the dispatch main queue, so the old dispatch_sync path hung the
+        // annotation thread forever (same hang class as the display-name black
+        // screen) and a window could never be shown anyway. Fail fast instead;
+        // upstream Airhand is unaffected because its Tauri main thread runs
+        // NSApplication.
+        crate::host::macos::display(d.index)?;
+        anyhow::bail!("annotation windows need a pumped main run loop; not supported in this host");
     }
 
     pub fn paint(&self, strokes: &[&Stroke]) -> Result<()> {
@@ -53,5 +56,27 @@ impl Window {
 impl Drop for Window {
     fn drop(&mut self) {
         unsafe { ah_annotation_close(self.window) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_creation_fails_fast_instead_of_blocking() {
+        let display = DisplayInfo {
+            index: 0,
+            name: "Test".into(),
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            primary: true,
+        };
+        // The fusion host main thread is a tokio reactor that never pumps the
+        // dispatch main queue, so the old dispatch_sync path hung forever. The
+        // constructor must give up instead of blocking the annotation thread.
+        assert!(Window::new(&display).is_err());
     }
 }

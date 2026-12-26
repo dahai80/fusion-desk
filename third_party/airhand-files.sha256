@@ -64,7 +64,7 @@ d4f4361da2adffa79377315eeda43d775fcd4344dee28fa09574f0d059ce1f4c  ./client/src-t
 a113672dbfc9abbd2a3e60864abf41f7100f26ef425869544e02b8f82ffa2bf7  ./client/src-tauri/src/ephemeral.rs
 ab4a8ad114d3e8e650aaaebf301a9eab5fb363f3b8716e2f90d5cb87ee55adc3  ./client/src-tauri/src/fullscreen.rs
 ba175c46582e3d1e6402fcdcae6d9a7fd35c16ef36c5ae422d9829b6c77ee523  ./client/src-tauri/src/host/annotation/macos.m
-d295f4b2c4744416325e06c7b4601ef3f27ec17f46acaf42715fc5af8cc0bcce  ./client/src-tauri/src/host/annotation/macos.rs
+ea9cb69ed714feb2c845c8dcab04da88dee8a660425e967f7da82399fd13eaac  ./client/src-tauri/src/host/annotation/macos.rs
 34323eb85458fb4096d55c07a6c59f725431728d395401d6544d8b63e4abdfda  ./client/src-tauri/src/host/annotation/mod.rs
 7d57db0744cc4c262e902b73c317b3e19fd7422202bb9f2feefcfc7b074dc7d2  ./client/src-tauri/src/host/annotation/windows.rs
 5a0d38cf32d62f21c1bec50a795ef12f086e5f36b9a3f97e07100049976d5ac6  ./client/src-tauri/src/host/annotation/x11.rs
@@ -114,7 +114,7 @@ b96d2f41f62f761ce2eb4c890e1fd1068f87ef789081e631c8e669813abb0766  ./client/src-t
 1d0b402a171a432b422a17309d16d82715c2df90812f2d0c4561ccda7012402b  ./client/src-tauri/src/host/input/windows/window.rs
 1bc7d870134ebde3c860458092a7b758d3aa3dafe97f9dfac48c5ece3909e51c  ./client/src-tauri/src/host/input/wlr.rs
 0f27e2b7f86068b2ca807db48f927a8e5848815a9fbc4f0a0633df8000ade331  ./client/src-tauri/src/host/input/x11.rs
-1a0da8e2cd39dee1a008ef9ecc69ae06880c10b30ecc53271b6bee2d08c96c57  ./client/src-tauri/src/host/macos.rs
+e41b9aa25d57a332bbc6f37f0360bd58ec6f4287c222f370443fe9a1479637cd  ./client/src-tauri/src/host/macos.rs
 9616996ab6b3c78414c32561cfd03b331167a88cde5aa3f38258838b0d11ffd8  ./client/src-tauri/src/host/mic/mod.rs
 e1e1eede1bac17449b5b5cefdf8e7b5f49506da2cf5802e1faaa537b327047cc  ./client/src-tauri/src/host/mic/native.rs
 31b2ac34ab016ec4f462106fab10e5092c88c27c35072a9f9a62ff75a2ebc625  ./client/src-tauri/src/host/mic/pcm.h

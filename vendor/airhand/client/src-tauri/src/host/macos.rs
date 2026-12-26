@@ -82,6 +82,12 @@ pub fn input_allowed() -> bool {
 /// 等 AppKit 处理完启动事件再请求。部分系统上只调 CGRequestScreenCaptureAccess
 /// 并不会把 App 列在“屏幕与系统录音”里，未获授权时再用实际采集所用的 ScreenCaptureKit 请求。
 /// `next` 只表示请求已经发出（包括被拒绝或超时），不表示用户已经处理了系统提示。
+///
+/// The main-queue continuations here (including `sck::request_access`'s 5s
+/// timeout) only run when something pumps the main run loop — true in the
+/// upstream Tauri client, never true in the fusion host, whose main thread is
+/// a tokio reactor. Do not call this from the fusion host; the continuation
+/// would silently never fire.
 pub fn request_screen_then(next: impl FnOnce() + Send + 'static) {
     dispatch2::DispatchQueue::main().exec_async(move || {
         if screen_allowed() || unsafe { CGRequestScreenCaptureAccess() } {
