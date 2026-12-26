@@ -8,9 +8,14 @@ import 'package:fusion_desk/src/session/session_coordinator.dart';
 
 final class FakeStore implements SecureStore {
     final values = <String, String>{};
+    Future<void>? readBarrier;
 
     @override
-    Future<String?> read(String key) async => values[key];
+    Future<String?> read(String key) async {
+        final value = values[key];
+        if (readBarrier != null) await readBarrier;
+        return value;
+    }
 
     @override
     Future<void> write(String key, String value) async {

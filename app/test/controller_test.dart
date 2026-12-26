@@ -20,6 +20,7 @@ import 'support/auth_fakes.dart';
 
 void main() {
     final endpoint = Uri.parse('https://desk.example');
+    const testPassword = 'test-only-password';
 
     ConnectionSettings settings() => ConnectionSettings(
         endpoint: endpoint,
@@ -34,6 +35,8 @@ void main() {
         WidgetTester tester, {
         bool Function(VideoCodec codec)? codecGate,
         Map<String, String>? identityStorage,
+        bool rememberPassword = false,
+        ConnectionSettings? savedSettings,
     }) async {
         tester.view.physicalSize = const Size(1200, 2400);
         tester.view.devicePixelRatio = 3;
@@ -65,18 +68,24 @@ void main() {
         final link = FakeLink();
         final secure = FakeStore();
         lastSecure = secure;
+        final store = ConnectionSettingsStore(secure);
+        if (savedSettings != null) await store.save(savedSettings);
         await tester.pumpWidget(FusionDeskController(
             endpoint: endpoint,
-            settingsStore: ConnectionSettingsStore(FakeStore()),
+            settingsStore: store,
             secureStore: secure,
-            initialSettings: settings(),
+            initialSettings: savedSettings ?? settings(),
             authFactory: (ep, secure) => FakeAuthClient(ep, secure, 'a' * 64),
             linkFactory: (session) async => link,
             codecGate: codecGate,
         ));
         await tester.pump();
         await tester.pump();
-        await tester.enterText(find.byKey(const Key('login.password')), 'secret');
+        await tester.enterText(find.byKey(const Key('login.password')), testPassword);
+        if (rememberPassword) {
+            await tester.tap(find.byKey(const Key('login.rememberPassword')));
+            await tester.pump();
+        }
         await tester.tap(find.byKey(const Key('login.submit')));
         await tester.pump();
         await tester.pump();
@@ -469,7 +478,9 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(await secure.read(nativeTokenStorageKey), isNull);
-        expect(find.byKey(const Key('login.password')), findsOneWidget);
+        final field = tester.widget<TextField>(find.byKey(const Key('login.password')));
+        expect(field.controller!.text, isEmpty);
+        expect(tester.widget<Switch>(find.byKey(const Key('login.rememberPassword'))).value, isFalse);
         expect(link.open, isFalse);
     });
 
@@ -1992,13 +2003,57 @@ void main() {
         await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('sign out drops the live link and returns to a masked login', (tester) async {
-        final link = await connect(tester);
+    testWidgets('sign out revokes the session and restores the masked password', (tester) async {
+        final link = await connect(tester, rememberPassword: true);
+        final secure = lastSecure!;
         await tester.tap(find.byKey(const Key('session.logout')));
         await tester.pumpAndSettle();
         expect(link.open, isFalse);
-        expect(find.byKey(const Key('login.password')), findsOneWidget);
+        expect(await secure.read(nativeTokenStorageKey), isNull);
+        expect(await ConnectionSettingsStore(secure).readPassword(endpoint, ''), testPassword);
         expect(find.byKey(const Key('connect.submit')), findsNothing);
+        final field = tester.widget<TextField>(find.byKey(const Key('login.password')));
+        expect(field.obscureText, isTrue);
+        expect(field.controller!.text, testPassword);
+        expect(tester.widget<Switch>(find.byKey(const Key('login.rememberPassword'))).value, isTrue);
+    });
+
+    testWidgets('restart after sign out honors both remember and forget', (tester) async {
+        await connect(tester,
+            rememberPassword: true,
+            savedSettings: settings().copyWith(certSha256: 'ab' * 32),
+        );
+        final secure = lastSecure!;
+        await tester.tap(find.byKey(const Key('session.logout')));
+        await tester.pumpAndSettle();
+
+        Future<void> restart() async {
+            await tester.pumpWidget(const SizedBox.shrink());
+            final store = ConnectionSettingsStore(secure);
+            final initial = await store.load();
+            await tester.pumpWidget(FusionDeskController(
+                endpoint: initial.endpoint!,
+                settingsStore: store,
+                secureStore: secure,
+                initialSettings: initial,
+                authFactory: (ep, store) => FakeAuthClient(ep, store, 'a' * 64),
+            ));
+            await tester.pumpAndSettle();
+            expect(await secure.read(nativeTokenStorageKey), isNull);
+        }
+
+        final field = find.byKey(const Key('login.password'));
+        final toggle = find.byKey(const Key('login.rememberPassword'));
+        await restart();
+        expect(tester.widget<TextField>(field).obscureText, isTrue);
+        expect(tester.widget<TextField>(field).controller!.text, testPassword);
+        expect(tester.widget<Switch>(toggle).value, isTrue);
+
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        await restart();
+        expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+        expect(tester.widget<Switch>(toggle).value, isFalse);
     });
 
     testWidgets('an import with a new pin discards autofill even at the same address', (tester) async {
