@@ -4,6 +4,7 @@
 //! 都只能由本机用户在"系统设置 → 隐私与安全性"里授予。启动时先申请录屏，获准后再申请辅助功能；
 //! 没有授权时托盘菜单里会一直提示，并且可以直接打开对应的设置页面。
 
+use std::collections::HashMap;
 use std::ffi::{c_char, c_void};
 use std::ptr::NonNull;
 use std::sync::OnceLock;
@@ -11,6 +12,8 @@ use std::time::Instant;
 
 use airhand_proto::session::DisplayInfo;
 use anyhow::{Result, anyhow};
+use objc2::MainThreadMarker;
+use objc2_app_kit::NSScreen;
 use objc2_core_foundation::{CFBoolean, CFDictionary, CFRetained, CFString, CFType};
 use objc2_core_graphics::{
     CGDirectDisplayID, CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayIsMain,
@@ -18,6 +21,7 @@ use objc2_core_graphics::{
     CGGetOnlineDisplayList, CGSessionCopyCurrentDictionary,
 };
 use objc2_core_media::{CMClock, CMTime, CMTimeFlags};
+use objc2_foundation::NSString;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
@@ -277,16 +281,13 @@ pub fn display(index: u8) -> Result<Display> {
 
 /// 发给控制端的显示器列表：位置是全局坐标（点），宽高是采集的物理像素。
 pub fn display_infos() -> Vec<DisplayInfo> {
+    let names = screen_display_names();
     displays()
         .into_iter()
         .enumerate()
         .map(|(i, d)| DisplayInfo {
             index: i as u8,
-            name: if d.primary {
-                "Main".into()
-            } else {
-                format!("Display {}", d.id)
-            },
+            name: display_name(&names, d.id, d.primary),
             x: d.x.round() as i32,
             y: d.y.round() as i32,
             width: d.width,
@@ -294,6 +295,54 @@ pub fn display_infos() -> Vec<DisplayInfo> {
             primary: d.primary,
         })
         .collect()
+}
+
+/// Prefer the localized display name NSScreen reports; fall back to the
+/// synthetic names when the screen list misses the display or the name is
+/// blank (virtual displays do that).
+fn display_name(names: &HashMap<u32, String>, id: u32, primary: bool) -> String {
+    if let Some(name) = names.get(&id) {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    if primary {
+        "Main".into()
+    } else {
+        format!("Display {id}")
+    }
+}
+
+/// The localized display names NSScreen reports, keyed by CGDirectDisplayID.
+/// NSScreen must be read on the main thread, and display listing runs on
+/// session threads, so hop over the main queue when needed.
+fn screen_display_names() -> HashMap<u32, String> {
+    let names = OnceLock::new();
+    if MainThreadMarker::new().is_some() {
+        collect_screen_names(&names);
+    } else {
+        dispatch2::Queue::main().exec_sync(|| collect_screen_names(&names));
+    }
+    names.into_inner().unwrap_or_default()
+}
+
+fn collect_screen_names(names: &OnceLock<HashMap<u32, String>>) {
+    let mut map = HashMap::new();
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let key = NSString::from_str("NSScreenNumber");
+    for screen in NSScreen::screens(mtm) {
+        let Some(value) = screen.deviceDescription().objectForKey(&key) else {
+            continue;
+        };
+        let Some(number) = value.downcast_ref::<objc2_foundation::NSNumber>() else {
+            continue;
+        };
+        map.insert(number.as_u32(), screen.localizedName().to_string());
+    }
+    let _ = names.set(map);
 }
 
 // ───────────────────────────── 盖子 ─────────────────────────────
@@ -401,6 +450,20 @@ mod tests {
             assert_eq!(display(0).unwrap(), *first);
         }
         assert!(display(200).is_err());
+    }
+
+    /// 盖子：笔记本上读得出来（跑测试的时候一般开着），台式机上没有
+    #[test]
+    fn display_name_prefers_the_reported_name() {
+        let mut names = HashMap::new();
+        names.insert(7, "DELL U2723QE".to_string());
+        assert_eq!(display_name(&names, 7, false), "DELL U2723QE");
+        assert_eq!(display_name(&names, 7, true), "DELL U2723QE");
+        // Missing or blank NSScreen names fall back to the synthetic names.
+        assert_eq!(display_name(&names, 9, true), "Main");
+        assert_eq!(display_name(&names, 9, false), "Display 9");
+        names.insert(3, "   ".to_string());
+        assert_eq!(display_name(&names, 3, false), "Display 3");
     }
 
     /// 盖子：笔记本上读得出来（跑测试的时候一般开着），台式机上没有

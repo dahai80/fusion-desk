@@ -71,6 +71,7 @@ void main() {
     void Function()? onOpenDiagnostics,
     void Function(int index)? onSelectDisplay,
     void Function()? onToggleLandscape,
+    Future<bool?> Function(MouseMoveInput? point)? onProbeTextTarget,
     bool asRoute = false,
   }) async {
     final sessionPage = SessionPage(
@@ -87,6 +88,7 @@ void main() {
         }
       },
       onSelectDisplay: onSelectDisplay,
+      onProbeTextTarget: onProbeTextTarget,
       onDisconnect: onDisconnect ?? () {},
       onLogout: onLogout ?? () {},
       onOpenDiagnostics: onOpenDiagnostics ?? () {},
@@ -698,6 +700,22 @@ void main() {
     expect(sent.where((event) => event['type'] == 'text').toList(), [
       <String, Object>{'type': 'text', 'text': 'hello'},
     ]);
+  });
+
+  testWidgets('tapping an editable target does not auto-open the keyboard on Android', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(
+      tester,
+      onProbeTextTarget: (point) async => true,
+    );
+    await tester.tap(find.byKey(const Key('session.videoTap')));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isFalse);
+    // The keyboard button remains the only way to summon the keyboard.
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isTrue);
   });
 
   testWidgets('session chrome auto-hides after 3s idle', (tester) async {
