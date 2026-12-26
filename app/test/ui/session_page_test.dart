@@ -353,6 +353,31 @@ void main() {
     ]);
   });
 
+  testWidgets('key bar offers copy and paste next to the shortcut keys', (tester) async {
+    mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    expect(find.byKey(const Key('session.keybar.copy')), findsOneWidget);
+    expect(find.byKey(const Key('session.keybar.paste')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('session.keybar.copy')));
+    await tester.pump();
+    final codes = sent
+        .where((event) => event['type'] == 'key')
+        .map((event) => event['code'] as String)
+        .toList();
+    expect(codes.first, 'MetaLeft');
+    expect(codes, containsAll(<String>['MetaLeft', 'KeyC']));
+    // Drain the copy adoption poll (15 x 100ms timers) before moving on.
+    for (var i = 0; i < 16; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // The keybar paste button runs the same _pasteLocal path the chrome
+    // clipboard.paste button does; that behavior is covered by the
+    // "clipboard paste sends the local text and injects Cmd+V" test.
+  });
+
   testWidgets('key bar above the system keyboard sends escape and arrows', (tester) async {
     coordinator = await buildConnectedCoordinator(tester, link);
     await pumpPage(tester);
@@ -767,11 +792,11 @@ void main() {
     expect(find.byKey(const Key('session.chrome')), findsOneWidget);
   });
 
-  testWidgets('stats micro-pill shows decoder status', (tester) async {
+  testWidgets('stats micro-pill is not shown on the session overlay', (tester) async {
     coordinator = await buildConnectedCoordinator(tester, link);
     statistics = VideoStatistics(status: DecoderStatus.hardware, decoded: 42);
     await pumpPage(tester);
-    expect(find.byKey(const Key('session.stats')), findsOneWidget);
+    expect(find.byKey(const Key('session.stats')), findsNothing);
   });
 
   testWidgets('keyboard glass button opens a direct system IME connection', (tester) async {

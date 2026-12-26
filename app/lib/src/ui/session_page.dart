@@ -575,12 +575,6 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                 return Row(
                   children: [
                     const Spacer(),
-                    Expanded(
-                      child: IgnorePointer(
-                        child: _statsPill(stats, compact: constraints.maxWidth < 520),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
                     GlassButton(
                       buttonKey: const Key('session.diagnostics'),
                       semanticsLabel: widget.strings.diagnostics,
@@ -908,6 +902,16 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
             () => _toggleLatchedModifier(LogicalKeyboardKey.metaLeft),
             latched: _latchedModifiers.contains(LogicalKeyboardKey.metaLeft),
           ),
+          iconCap(
+            const Key('session.keybar.copy'),
+            Icons.content_copy,
+            () => unawaited(_copyRemote()),
+          ),
+          iconCap(
+            const Key('session.keybar.paste'),
+            Icons.content_paste,
+            () => unawaited(_pasteLocal()),
+          ),
           const SizedBox(width: 12),
           iconCap(
             const Key('session.keybar.arrowLeft'),
@@ -949,42 +953,6 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
               constraints: const BoxConstraints.tightFor(width: 44, height: 44),
               icon: const Icon(Icons.keyboard_hide),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _statsPill(VideoStatistics stats, {bool compact = false}) {
-    final status = switch (stats.status) {
-      DecoderStatus.idle => 'idle',
-      DecoderStatus.hardware => 'HW',
-      DecoderStatus.software => 'SW',
-      DecoderStatus.failed => 'failed',
-    };
-    final ok = stats.status != DecoderStatus.failed;
-    return KeyedSubtree(
-      key: const Key('session.stats'),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: FusionColors.glassFill(Theme.of(context).brightness),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              ok ? Icons.videocam : Icons.videocam_off,
-              size: 16,
-              color: ok
-                  ? FusionColors.success(Theme.of(context).brightness)
-                  : FusionColors.destructive(Theme.of(context).brightness),
-            ),
-            if (!compact) ...[
-              const SizedBox(width: 8),
-              Text('$status ${stats.decoded}', style: Theme.of(context).textTheme.labelSmall),
-            ],
           ],
         ),
       ),
