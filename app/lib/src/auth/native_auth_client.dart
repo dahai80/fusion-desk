@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show TlsException;
 
 import 'package:http/http.dart' as http;
 
@@ -52,6 +53,8 @@ final class NativeAuthClient implements AuthClient {
             body: jsonEncode(<String, String>{'password': password}),
           )
           .timeout(requestTimeout);
+    } on TlsException {
+      throw const AuthFailure(AuthFailureCategory.tls);
     } on Exception {
       throw const AuthFailure(AuthFailureCategory.network);
     }
@@ -83,7 +86,11 @@ final class NativeAuthClient implements AuthClient {
       if (session.isExpired(_now())) {
         throw const AuthFailure(AuthFailureCategory.expired);
       }
-      await secureStore.write(nativeTokenStorageKey, token);
+      try {
+        await secureStore.write(nativeTokenStorageKey, token);
+      } on Object {
+        throw const AuthFailure(AuthFailureCategory.storage);
+      }
       return session;
     } on AuthFailure {
       rethrow;

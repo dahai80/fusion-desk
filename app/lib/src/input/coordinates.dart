@@ -60,6 +60,7 @@ final class ViewportMapper {
     VideoRect _rect = const VideoRect(left: 0, top: 0, width: 0, height: 0);
 
     VideoRect get videoRect => _rect;
+    Size get videoSize => Size(_videoWidth, _videoHeight);
 
     bool updateVideoSize(double width, double height) {
         if (width <= 0 || height <= 0 || (width == _videoWidth && height == _videoHeight)) {

@@ -8,11 +8,13 @@ import '../input/ime_bridge.dart';
 import '../input/input_controller.dart';
 import '../input/system_ime_client.dart';
 import '../session/session_coordinator.dart';
+import '../platform/paste_text.dart';
 import '../session/session_models.dart';
 import '../video/video_statistics.dart';
 import 'components.dart';
 import 'localization.dart';
 import 'theme.dart';
+import 'scroll_wheel.dart';
 
 /// Live remote session view: fullscreen video texture with iOS-style overlay
 /// chrome (safety code, clipboard, IME, disconnect) that auto-hides after 3 s
@@ -62,10 +64,14 @@ typedef VideoStatisticsReader = VideoStatistics Function();
 final class _SessionPageState extends State<SessionPage> with WidgetsBindingObserver {
   final _hardwareFocus = FocusNode(skipTraversal: true);
   late final SystemImeClient _imeClient;
+  late final StreamSubscription<SessionViewState> _sessionStates;
+  bool get _online => widget.coordinator.currentState is SessionConnected;
   Timer? _chromeTimer;
   Timer? _holdTimer;
   MouseMoveInput? _tapTarget;
   bool _chromeVisible = true;
+  bool _wheel = false;
+  bool _pasting = false;
   bool _keyboardVisible = false;
   int _textRevision = 0;
   bool _autoKeyboard = false;
@@ -85,11 +91,24 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
       onInputEvents: widget.onInputEvents,
       onClosed: _handleKeyboardClosed,
     );
+    _sessionStates = widget.coordinator.states.listen((state) {
+      if (!mounted) return;
+      if (state is! SessionConnected) {
+        _holdTimer?.cancel();
+        _wheel = false;
+        _invalidateTextCheck();
+        _hideKeyboard(releaseInput: false);
+      }
+      setState(() {
+        _quality = widget.coordinator.quality;
+      });
+    });
     _armChromeTimer();
   }
 
   @override
   void dispose() {
+    unawaited(_sessionStates.cancel());
     WidgetsBinding.instance.removeObserver(this);
     _invalidateTextCheck();
     _chromeTimer?.cancel();
@@ -118,7 +137,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
 
   void _armChromeTimer() {
     _chromeTimer?.cancel();
-    if (_keyboardVisible) {
+    if (_keyboardVisible || _wheel) {
       return;
     }
     _chromeTimer = Timer(const Duration(seconds: 3), () {
@@ -324,6 +343,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   }
 
   void _showKeyboard() {
+    if (!_online) return;
     _chromeTimer?.cancel();
     _systemImeHidden = false;
     setState(() {
@@ -344,7 +364,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     _latchedModifiers.clear();
     setState(() {
       _keyboardVisible = false;
-      _chromeVisible = false;
+      _chromeVisible = _wheel;
     });
     if (releaseInput) _send(widget.input.releaseAll());
   }
@@ -461,7 +481,31 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     ]);
   }
 
+  void _clipboardNotice(String message, {SnackBarAction? action}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..removeCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        behavior: SnackBarBehavior.floating,
+        margin: EdgeInsets.fromLTRB(12, 0, _wheel ? 66 : 12, 54),
+        duration: Duration(milliseconds: action == null ? 1800 : 4000),
+        content: Text(message),
+        action: action,
+      ));
+  }
+
+  Future<void> _saveCopy(String text) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      if (mounted) _clipboardNotice(widget.strings.copied);
+    } on PlatformException {
+      if (mounted) _clipboardNotice(widget.strings.clipboardDenied);
+    }
+  }
+
   Future<void> _copyRemote() async {
+    if (!_online) return;
+    final generation = widget.coordinator.generation;
     debugPrint('session: copy tapped, injecting Cmd+C');
     _sendShortcut('MetaLeft', 'KeyC');
     // The host notices the clipboard change on its next poll and pushes the
@@ -469,51 +513,74 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     final before = widget.coordinator.receiveRemoteText();
     for (var i = 0; i < 15; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
+      if (!mounted || !_online || generation != widget.coordinator.generation) return;
       final text = widget.coordinator.receiveRemoteText();
       if (text != null && text.isNotEmpty && text != before) {
-        await Clipboard.setData(ClipboardData(text: text));
+        await _saveCopy(text);
         debugPrint('session: copy adopted pushed text, ${text.length} chars');
         return;
       }
     }
-    // No fresh push: either nothing was selected (no clipboard change) or
-    // the selection matches the last push. The cache is then already the
-    // right text.
+    // Identical content can be deduplicated by the host. Never silently
+    // replace a phone clipboard with an unrelated earlier selection.
     final cached = widget.coordinator.receiveRemoteText();
-    debugPrint(
-      'session: copy fallback, cached '
-      '${cached == null || cached.isEmpty ? 'unavailable' : '${cached.length} chars'}',
+    _clipboardNotice(
+      widget.strings.clipboardEmpty,
+      action: cached == null || cached.isEmpty ? null : SnackBarAction(
+        label: widget.strings.previousCopy,
+        onPressed: () {
+          if (mounted && _online && generation == widget.coordinator.generation) {
+            unawaited(_saveCopy(cached));
+          }
+        },
+      ),
     );
-    if (cached != null && cached.isNotEmpty) {
-      await Clipboard.setData(ClipboardData(text: cached));
-      return;
-    }
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(widget.strings.clipboardEmpty)),
-      );
-    }
   }
 
   Future<void> _pasteLocal() async {
-    final data = await Clipboard.getData('text/plain');
-    final text = data?.text;
+    if (!_online || _pasting) return;
+    _pasting = true;
+    try {
+      await _sendPaste();
+    } finally {
+      _pasting = false;
+    }
+  }
+
+  Future<void> _sendPaste() async {
+    final generation = widget.coordinator.generation;
+    ClipboardData? data;
+    try {
+      data = await readPasteText();
+      if (data == null) return;
+    } on Object {
+      if (mounted) {
+        _clipboardNotice(widget.strings.clipboardDenied);
+      }
+      return;
+    }
+    if (!mounted || !_online || generation != widget.coordinator.generation) return;
+    final text = data.text;
     debugPrint(
       'session: paste tapped, local clipboard '
       '${text == null ? 'unreadable' : '${text.length} chars'}',
     );
     if (text == null || text.isEmpty) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(widget.strings.clipboardEmptyLocal)),
-        );
+        _clipboardNotice(widget.strings.clipboardEmptyLocal);
       }
       return;
     }
-    await widget.coordinator.sendLocalText(text);
+    final accepted = await widget.coordinator.sendLocalText(text);
+    if (!mounted || !_online || generation != widget.coordinator.generation) return;
+    if (!accepted) {
+      _clipboardNotice(widget.strings.pasteFailed);
+      return;
+    }
     // Give the host a moment to write the Mac clipboard before the Cmd+V
     // lands, otherwise the focused app pastes the previous content.
     await Future<void>.delayed(const Duration(milliseconds: 200));
+    if (!mounted || !_online || generation != widget.coordinator.generation) return;
     debugPrint('session: paste injecting Cmd+V, ${text.length} chars');
     _sendShortcut('MetaLeft', 'KeyV');
   }
@@ -529,6 +596,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
         focusNode: _hardwareFocus,
         autofocus: true,
         onKeyEvent: (node, event) {
+          if (!_online) return KeyEventResult.ignored;
           if (_keyboardVisible) {
             return _handleImePassthroughKeyEvent(event)
                 ? KeyEventResult.handled
@@ -543,13 +611,13 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                   children: [
                     _toolbar(stats, decoderFailed),
                     _chrome(),
-                    Expanded(child: _videoArea()),
+                    Expanded(child: _desktop()),
                     _keyBar(),
                   ],
                 )
               : Stack(
                   children: [
-                    _videoArea(),
+                    _desktop(),
                     Positioned(top: 0, left: 0, right: 0, child: _toolbar(stats, decoderFailed)),
                     if (_chromeVisible) _chrome(),
                   ],
@@ -623,8 +691,8 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
           children.add(
             StatusBanner(
               key: const Key('session.reconnecting'),
-              text: widget.strings.reconnecting(state.attempt, state.delay.inSeconds),
-              semanticsLabel: widget.strings.reconnecting(state.attempt, state.delay.inSeconds),
+              text: widget.strings.keyboardPaused,
+              semanticsLabel: widget.strings.keyboardPaused,
             ),
           );
         }
@@ -659,6 +727,53 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     );
   }
 
+  void _toggleWheel() {
+    setState(() => _wheel = !_wheel);
+    _armChromeTimer();
+  }
+
+  Widget _desktop() {
+    return LayoutBuilder(builder: (context, constraints) {
+      final size = constraints.biggest;
+      final safe = MediaQuery.paddingOf(context);
+      final bottom = _keyboardVisible ? 8.0 : safe.bottom + 40;
+      final right = safe.right + 10;
+      return ListenableBuilder(
+        listenable: widget.input,
+        child: _videoArea(),
+        builder: (context, video) {
+          final fitted = applyBoxFit(BoxFit.contain, widget.input.videoSize, size).destination;
+          final roomBelow = (size.height - fitted.height) / 2;
+          final roomBeside = (size.width - fitted.width) / 2;
+          final gutter = right + ScrollWheelPanel.width + 6;
+          // Prefer existing letterboxing. If the picture fills the screen,
+          // lay out both the texture and touch mapper beside the wheel.
+          final reserve = _wheel && (widget.input.zoomed ||
+              (roomBelow < bottom + ScrollWheelPanel.height + 6 && roomBeside < gutter));
+          return Stack(fit: StackFit.expand, children: [
+            Padding(
+              padding: EdgeInsets.only(right: reserve ? gutter : 0),
+              child: video,
+            ),
+            if (_wheel)
+              Positioned.fill(
+                left: safe.left + 10,
+                top: _keyboardVisible ? 8 : safe.top + 8,
+                right: right,
+                bottom: bottom,
+                child: ScrollWheelPanel(
+                  strings: widget.strings,
+                  onScroll: (dy) {
+                    if (_online) _send([WheelInput(dx: 0, dy: dy)]);
+                  },
+                ),
+              ),
+          ]);
+        },
+      );
+    });
+  }
+
   Widget _chrome() {
     final content = SizedBox(
       height: 28,
@@ -674,7 +789,17 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
               _showQualitySheet,
               Icons.tune,
             ),
-            _compactAction(
+            if (_online) ...[
+              _compactAction(
+                const Key('session.wheel'),
+                widget.strings.wheelMode,
+                _toggleWheel,
+                Icons.swap_vert,
+                active: _wheel,
+              ),
+              const SizedBox(width: 8),
+            ],
+            if (_online) _compactAction(
               const Key('session.keyboard'),
               _keyboardVisible ? widget.strings.hideKeyboard : widget.strings.sessionKeyboard,
               _toggleKeyboard,
@@ -804,21 +929,22 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     );
   }
 
-  Widget _compactAction(Key key, String label, VoidCallback onPressed, IconData icon) {
+  Widget _compactAction(Key key, String label, VoidCallback onPressed, IconData icon, {bool? active}) {
     return Semantics(
       label: label,
       button: true,
+      toggled: active,
       child: SizedBox(
         key: key,
         width: 28,
         height: 28,
         child: Material(
-          color: FusionColors.glassFill(Theme.of(context).brightness),
+          color: active == true ? const Color(0xff0969da) : FusionColors.glassFill(Theme.of(context).brightness),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           child: InkWell(
             onTap: onPressed,
             borderRadius: BorderRadius.circular(8),
-            child: Icon(icon, size: 20),
+            child: Icon(icon, size: 20, color: active == true ? Colors.white : null),
           ),
         ),
       ),
@@ -1007,7 +1133,10 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
               _holdTimer?.cancel();
               if (widget.input.videoRect.contains(event.localPosition)) {
                 _holdTimer = Timer(widget.input.longPressDelay, () {
-                  if (widget.input.armLongPress(event.pointer)) {
+                  if (!mounted || !_online) return;
+                  final start = widget.input.startWordSelection(event.pointer);
+                  if (start.isNotEmpty) {
+                    _send(start);
                     unawaited(HapticFeedback.selectionClick());
                   }
                 });

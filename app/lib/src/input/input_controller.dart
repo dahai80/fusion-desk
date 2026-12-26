@@ -44,7 +44,13 @@ final class WheelInput extends InputEvent {
 
     @override
     Map<String, Object> toJson() {
-        return <String, Object>{'type': 'wheel', 'dx': dx, 'dy': dy};
+        // airhand-proto deserializes Wheel as i16. Even 0.0 fails the
+        // integer JSON contract and drops the entire input batch.
+        return <String, Object>{
+            'type': 'wheel',
+            'dx': dx.clamp(-32768, 32767).round(),
+            'dy': dy.clamp(-32768, 32767).round(),
+        };
     }
 }
 
@@ -126,10 +132,11 @@ final class InputController extends ChangeNotifier {
     final Set<String> _pressed = <String>{};
 
     VideoRect get videoRect => _mapper.videoRect;
+    Size get videoSize => _mapper.videoSize;
     bool get selecting => _selecting;
     bool get zoomed => _zoom > 1;
     Duration get longPressDelay => Duration(milliseconds: _gestures.longPressMs);
-    bool armLongPress(int pointer) => _gestures.armLongPress(pointer);
+    List<InputEvent> startWordSelection(int pointer) => _translate(_gestures.startWordSelection(pointer));
 
     int get generation => _generation;
 
@@ -328,13 +335,18 @@ final class InputController extends ChangeNotifier {
                           ..add(const MouseButtonInput(button: 'left', down: true))
                           ..add(const MouseButtonInput(button: 'left', down: false));
                     }
-                case GestureSelectionStart(:final position):
+                case GestureSelectionStart(:final position, :final word):
                     final remote = _mapper.toRemote(position);
                     if (remote == null) break;
                     _selecting = true;
-                    events
-                      ..add(MouseMoveInput(x: remote.x, y: remote.y))
-                      ..add(const MouseButtonInput(button: 'left', down: true));
+                    events.add(MouseMoveInput(x: remote.x, y: remote.y));
+                    // Hold the second click so dragging extends the word selection.
+                    if (word) {
+                        events
+                          ..add(const MouseButtonInput(button: 'left', down: true))
+                          ..add(const MouseButtonInput(button: 'left', down: false));
+                    }
+                    events.add(const MouseButtonInput(button: 'left', down: true));
                 case GestureSelectionEnd():
                     if (_selecting) {
                         _selecting = false;

@@ -287,6 +287,18 @@ void main() {
         expect(find.byKey(const Key('connect.code')), findsNothing);
     });
 
+    testWidgets('connection failures do not ask the user to change the password', (tester) async {
+        coordinator = await buildCoordinator(link);
+        await loginAs(tester, page(
+            login: (_) async => throw const AuthFailure(AuthFailureCategory.network),
+        ));
+        final error = tester.widget<Text>(find.descendant(
+            of: find.byKey(const Key('login.error')), matching: find.byType(Text),
+        ));
+        expect(error.data, contains('network'));
+        expect(error.data, isNot(contains('password')));
+    });
+
     testWidgets('login shows progress and disables the button while pending', (tester) async {
         coordinator = await buildCoordinator(link);
         final completer = Completer<AuthSession>();

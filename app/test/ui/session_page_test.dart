@@ -225,6 +225,86 @@ void main() {
     expect(tester.getRect(video).width, closeTo(zoomed.width, 0.001));
   });
 
+  testWidgets('expanded wheel scrolls without clicks and preserves hold selection', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    final wheel = find.byKey(const Key('session.wheel'));
+    final panel = find.byKey(const Key('wheel.panel'));
+    expect(panel, findsNothing);
+    await tester.tap(wheel);
+    await tester.pump(const Duration(seconds: 4));
+    expect(tester.getSize(panel), const Size(44, 144));
+    await tester.tap(find.byKey(const Key('wheel.up')));
+    await tester.tap(find.byKey(const Key('wheel.down')));
+    expect(sent.map((e) => e['dy']), [144, -144]);
+    sent.clear();
+    final finger = await tester.startGesture(tester.getCenter(panel));
+    await finger.moveBy(const Offset(0, -36));
+    await finger.moveBy(const Offset(0, -24));
+    await finger.moveBy(const Offset(0, 30));
+    await finger.up();
+    expect(sent.map((e) => e['type']), everyElement('wheel'));
+    expect(sent.map((e) => e['dy']), everyElement(isA<int>()));
+    expect(sent.first['dy'], lessThan(0));
+    expect(sent.last['dy'], greaterThan(0));
+    sent.clear();
+    await tester.longPressAt(tester.getCenter(find.byKey(const Key('session.texture'))));
+    expect(sent.skip(1).map((e) => e['down']), [true, false, true, false]);
+    await tester.tap(wheel);
+    await tester.pump();
+    expect(panel, findsNothing);
+  }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS, TargetPlatform.android}));
+
+  testWidgets('half-size wheel avoids desktop, shortcut bar and keyboard', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await tester.binding.setSurfaceSize(const Size(400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await pumpPage(tester);
+    final panel = find.byKey(const Key('wheel.panel'));
+    final texture = find.byKey(const Key('session.texture'));
+    final before = tester.getRect(texture);
+    await tester.tap(find.byKey(const Key('session.wheel')));
+    await tester.pump();
+    expect(tester.getRect(texture), before);
+    expect(tester.getRect(panel).top, greaterThan(before.bottom));
+    expect(tester.getRect(panel).bottom, lessThan(tester.getRect(find.byKey(const Key('session.chrome'))).top));
+    expect(tester.widget<Opacity>(find.byKey(const Key('wheel.opacity'))).opacity, 0.5);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    await tester.binding.setSurfaceSize(const Size(400, 390));
+    await tester.pump();
+    expect(tester.getRect(panel).bottom, lessThan(tester.getRect(find.byKey(const Key('session.keybar'))).top));
+    expect(tester.getRect(panel).overlaps(tester.getRect(texture)), isFalse);
+    await tester.binding.setSurfaceSize(const Size(720, 390));
+    await tester.pump();
+    expect(tester.getRect(panel).overlaps(tester.getRect(texture)), isFalse);
+  }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS, TargetPlatform.android}));
+
+  testWidgets('holding the wheel moves it without injecting any Mac input', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await tester.binding.setSurfaceSize(const Size(400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await pumpPage(tester);
+    await tester.tap(find.byKey(const Key('session.wheel')));
+    await tester.pump();
+    final panel = find.byKey(const Key('wheel.panel'));
+    final start = tester.getCenter(panel);
+    final finger = await tester.startGesture(start);
+    await tester.pump(const Duration(milliseconds: 600));
+    const delta = Offset(-134, -30);
+    await finger.moveBy(delta);
+    await tester.pump();
+    expect(tester.getCenter(panel), start + delta);
+    await finger.moveBy(const Offset(-1000, 2000));
+    await tester.pump();
+    await finger.up();
+    expect(tester.getTopLeft(panel).dx, 10);
+    expect(tester.getCenter(panel).dy, start.dy);
+    expect(sent, isEmpty);
+    await tester.tap(find.byKey(const Key('wheel.down')));
+    expect(sent.single['dy'], -144);
+  }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS, TargetPlatform.android}));
+
   testWidgets('a stationary hold selects a word and a held drag releases on cancellation', (
     tester,
   ) async {
@@ -244,13 +324,14 @@ void main() {
     sent.clear();
     final finger = await tester.startGesture(at);
     await tester.pump(const Duration(milliseconds: 550));
-    expect(sent, isEmpty);
+    expect(sent.skip(1).map((e) => e['down']), [true, false, true]);
     await finger.moveBy(const Offset(70, 0));
-    expect(sent.map((e) => e['type']), ['mouseMove', 'mouseButton', 'mouseMove']);
+    expect(sent.last['type'], 'mouseMove');
+    expect(input.selecting, isTrue);
     expect(sent[1]['down'], isTrue);
     await finger.cancel();
     expect(sent.last, {'type': 'mouseButton', 'button': 'left', 'down': false});
-  });
+  }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS, TargetPlatform.android}));
 
   testWidgets('video input surface exposes its remote viewport accessibility label', (
     tester,
@@ -491,6 +572,23 @@ void main() {
     expect(find.textContaining('482'), findsNothing);
   });
 
+  testWidgets('link loss closes the IME and prevents offline keyboard input', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    expect(find.byKey(const Key('session.keybar')), findsOneWidget);
+    link.drop();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const Key('session.keybar')), findsNothing);
+    expect(find.byKey(const Key('session.keyboard')), findsNothing);
+    expect(find.textContaining('Keyboard paused'), findsOneWidget);
+    final before = batches;
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+    expect(batches, before);
+  });
+
   testWidgets('reconnect status is announced', (tester) async {
     coordinator = await buildConnectedCoordinator(tester, link);
     await pumpPage(tester);
@@ -545,7 +643,7 @@ void main() {
     link.emit(<String, dynamic>{'type': 'clipboard', 'text': 'selected text'});
     await tester.pump(const Duration(milliseconds: 400));
     expect(clip.text, 'selected text');
-  });
+  }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS, TargetPlatform.android}));
 
   testWidgets('clipboard paste sends the local text and injects Cmd+V', (tester) async {
     mockClipboard();
@@ -559,12 +657,34 @@ void main() {
     expect(clipboards, isNotEmpty);
     expect(clipboards.last['text'], 'pasted-text');
     await tester.pump(const Duration(milliseconds: 400));
+    expect(sent.where((e) => e['code'] == 'KeyV'), isEmpty);
+    link.pending.removeLast().complete(null);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     final keys = sent.where((event) => event['type'] == 'key').toList();
     expect(keys, isNotEmpty);
     final codes = keys.map((event) => event['code']).toList();
     expect(codes.first, 'MetaLeft');
     expect(codes, containsAll(<String>['MetaLeft', 'KeyV']));
-  });
+  }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS, TargetPlatform.android}));
+
+  testWidgets('a rejected clipboard transfer never pastes stale host text', (tester) async {
+    mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester, onToggleLandscape: () {});
+    final paste = find.byKey(const Key('clipboard.paste'));
+    await tester.tap(paste);
+    await tester.pump();
+    final count = link.commands.length;
+    await tester.tap(paste);
+    await tester.pump();
+    expect(link.commands.length, count);
+    link.pending.removeLast().completeError(StateError('rejected'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(sent.where((e) => e['code'] == 'KeyV'), isEmpty);
+    expect(find.textContaining('Unable to send clipboard'), findsOneWidget);
+  }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS, TargetPlatform.android}));
 
   testWidgets('connect-window push is cached without writing the system clipboard', (tester) async {
     final clip = mockClipboard();
@@ -893,7 +1013,8 @@ void main() {
     await tester.pump();
     final clipboards = link.commands.where((command) => command['cmd'] == 'clipboard').toList();
     expect(clipboards.last['text'], 'local after hide');
-    // Drain the copy wait loop and the paste Cmd+V delay timers.
+    link.pending.removeLast().complete(null);
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 1600));
 
     await tester.tap(find.byKey(const Key('session.keyboard')));

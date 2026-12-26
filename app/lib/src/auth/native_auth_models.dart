@@ -32,6 +32,7 @@ enum AuthFailureCategory {
   tls,
   network,
   credentials,
+  storage,
   protocolVersion,
   protocol,
   expired,

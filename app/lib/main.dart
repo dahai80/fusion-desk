@@ -32,6 +32,7 @@ import 'src/ui/localization.dart';
 import 'src/ui/scan_page.dart';
 import 'src/ui/session_page.dart';
 import 'src/session/pinned_tls.dart';
+import 'src/session/lan_route.dart';
 import 'src/ui/settings_page.dart';
 import 'src/ui/theme.dart';
 import 'src/video/native_video_controller.dart';
@@ -149,7 +150,8 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             if (live == null) {
                 throw StateError('connect before login');
             }
-            await client.connect(_auth.endpoint, live.token,
+            await LanRoute.current.refresh(live.endpoint);
+            await client.connect(live.endpoint, live.token,
                 splitVideo: _mobileVideoLane && live.splitVideo);
             return ConsoleClientLink(client);
         },
@@ -646,6 +648,9 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         HttpOverrides.global = cert.isNotEmpty
             ? pinnedTlsOverrides(digest: cert, derB64: _settings.certDerB64)
             : null;
+        final endpoint = _auth.endpoint;
+        await LanRoute.current.refresh(endpoint);
+        if (_auth.endpoint != endpoint) throw const AuthFailure(AuthFailureCategory.network);
         final session = await _auth.login(password);
         _session = session;
         return session;

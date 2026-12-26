@@ -82,6 +82,18 @@ void main() {
             expect(moves.last.toJson()['x'], 1);
         });
 
+        test('wheel JSON uses signed 16-bit integers for both axes', () {
+            final step = const WheelInput(dx: 0, dy: -144).toJson();
+            expect(step['dx'], isA<int>());
+            expect(step['dy'], isA<int>());
+            final drag = const WheelInput(dx: 0.2, dy: -22.8).toJson();
+            expect(drag['dx'], 0);
+            expect(drag['dy'], -23);
+            final extreme = const WheelInput(dx: 1e6, dy: -1e6).toJson();
+            expect(extreme['dx'], 32767);
+            expect(extreme['dy'], -32768);
+        });
+
         test('two-finger scroll sends wheel events', () {
             final events = <Object?>[
                 ...controller.pointerDown(1, const Offset(200, 200), 0),

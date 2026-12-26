@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert' show utf8;
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -381,6 +383,9 @@ final class SessionCoordinator {
     /// [initial] marks the connect-time push: the host's pre-session push is
     /// then older than our text and gets cached instead of auto-written.
     Future<void> pushLocalClipboard({bool initial = false}) async {
+        // HarmonyOS prompts for pasteboard access. Request it only on an explicit paste.
+        if (Platform.operatingSystem == 'ohos') return;
+        final generation = _generation;
         if (!_connected || _disposed) {
             debugPrint('clipboard: local push skipped, session not active');
             return;
@@ -392,6 +397,7 @@ final class SessionCoordinator {
             debugPrint('clipboard: local push could not read system clipboard: $error');
             return;
         }
+        if (generation != _generation || !_connected || _disposed || _paused) return;
         final text = data?.text;
         if (text == null || text.isEmpty) {
             debugPrint('clipboard: local push skipped, clipboard empty');
@@ -402,35 +408,30 @@ final class SessionCoordinator {
             return;
         }
         debugPrint('clipboard: pushing local clipboard, ${text.length} chars');
-        await sendLocalText(text);
+        unawaited(sendLocalText(text));
         _pushedClipboard = text;
         if (initial) {
             _suppressNextAutoWrite = true;
         }
     }
 
-    Future<void> sendLocalText(String text) async {
+    /// The controller acknowledges queueing, not the destination pasteboard write.
+    Future<bool> sendLocalText(String text) async {
         final sid = _sessionId;
         final link = _link;
-        debugPrint(
-            'clipboard: send requested, ${text.length} chars, '
-            'sid=$sid linkOpen=${link?.open ?? false}',
-        );
-        if (sid == 0 || link == null || !link.open) {
-            debugPrint('clipboard: send dropped, session not active');
-            return;
+        if (sid == 0 || link == null || !link.open || text.isEmpty ||
+            utf8.encode(text).length > RemoteClipboardCache.maxUtf8Bytes) return false;
+        try {
+            await link.sendCommand(
+                <String, Object>{'cmd': 'clipboard', 'sid': sid, 'text': text},
+                timeout: const Duration(seconds: 4),
+            );
+            debugPrint('clipboard: send acknowledged');
+            return link == _link && sid == _sessionId && link.open;
+        } on Object {
+            _diag('clipboard send failed');
+            return false;
         }
-        unawaited(
-            link
-                .sendCommand(<String, Object>{'cmd': 'clipboard', 'sid': sid, 'text': text})
-                .then(
-                    (_) => debugPrint('clipboard: send acknowledged'),
-                    onError: (Object error) {
-                        debugPrint('clipboard: send failed: $error');
-                        _diag('clipboard send failed: $error');
-                    },
-                ),
-        );
     }
 
     /// Serializes display selections: each switch completes its releaseAll +
@@ -535,9 +536,14 @@ final class SessionCoordinator {
         if (events.isEmpty) return;
         final sid = _sessionId;
         final link = _link;
-        final tracer = _isTap(events) ? _monitor : null;
+        final text = events.any((event) => event is TextInput);
+        final tracer = text || _isTap(events) ? _monitor : null;
         if (sid == 0 || link == null || !link.open) {
-            tracer?.dropped(zoomed: zoomed, switching: false);
+            if (text) {
+                _diag('text input dropped while offline');
+            } else {
+                tracer?.dropped(zoomed: zoomed, switching: false);
+            }
             return;
         }
         final batch = <String, Object>{
@@ -546,7 +552,8 @@ final class SessionCoordinator {
             'events': events.map((event) => event.toJson()).toList(),
         };
         if (tracer != null) {
-            tracer.tap(
+            tracer.trackInput(
+                text: text,
                 zoomed: zoomed,
                 request: () => link.sendCommand(batch, timeout: const Duration(seconds: 12)),
                 oneWay: () => link.sendNotification(batch),
@@ -972,7 +979,7 @@ final class SessionCoordinator {
             return;
         }
         debugPrint('clipboard: remote text received, ${text.length} chars');
-        _clipboard.store(text);
+        if (!_clipboard.store(text) || Platform.operatingSystem == 'ohos') return;
         if (_suppressNextAutoWrite) {
             // Our connect push is newer than this pre-session host push; only
             // refresh the cache so Paste local and Copy remote stay correct.

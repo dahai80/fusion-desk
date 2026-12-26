@@ -94,6 +94,72 @@ void main() {
         return link;
     }
 
+    testWidgets('mobile session routes the wheel, selection and clipboard through the controller', (tester) async {
+        final link = await connect(tester);
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        var clipboard = '';
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'Clipboard.getData') return {'text': clipboard};
+            if (call.method == 'Clipboard.setData') {
+                clipboard = (call.arguments as Map)['text'] as String;
+            }
+            return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+        final wheel = find.byKey(const Key('session.wheel'));
+        if (wheel.evaluate().isEmpty) {
+            await tester.tapAt(const Offset(40, 190));
+            await tester.pump();
+        }
+        final inputs = link.commands.where((c) => c['cmd'] == 'input')
+            .expand((c) => (c['events'] as List).cast<Map>());
+        link.commands.clear();
+        await tester.tap(wheel);
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('wheel.down')));
+        await tester.pump();
+        expect(inputs.single, {'type': 'wheel', 'dx': 0, 'dy': -144});
+        expect(inputs.single['dy'], isA<int>());
+        link.commands.clear();
+        final touch = await tester.startGesture(tester.getCenter(find.byKey(const Key('session.videoTap'))));
+        await tester.pump(const Duration(milliseconds: 550));
+        await touch.moveBy(const Offset(36, 2));
+        await touch.up();
+        await tester.pump();
+        expect(inputs.where((e) => e['type'] == 'mouseButton').map((e) => e['down']),
+            [true, false, true, false]);
+        expect(inputs.where((e) => e['type'] == 'mouseMove').length, greaterThanOrEqualTo(2));
+        await tester.tap(find.byKey(const Key('clipboard.copy')));
+        await tester.pump();
+        expect(inputs.any((e) => e['code'] == 'KeyC' && e['down'] == true), isTrue);
+        link.emit({'type': 'clipboard', 'text': 'Mac selection'});
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(clipboard, 'Mac selection');
+        // Copy feedback must never intercept the next shortcut.
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(SnackBar), findsOneWidget);
+        clipboard = '手机剪贴板 123';
+        await tester.tap(find.byKey(const Key('clipboard.paste')));
+        await tester.pump();
+        expect(link.commands.last['cmd'], 'clipboard');
+        expect(link.commands.last['text'], clipboard);
+        link.pending.removeLast().complete(null);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(inputs.any((e) => e['code'] == 'KeyV' && e['down'] == true), isTrue);
+        final keyboard = find.byKey(const Key('session.keyboard'));
+        await tester.tap(keyboard);
+        await tester.pump();
+        expect(tester.testTextInput.isVisible, isTrue);
+        await tester.tap(keyboard);
+        await tester.pump();
+        expect(wheel, findsOneWidget);
+        await tester.tap(wheel);
+        await tester.pump();
+        expect(find.byKey(const Key('wheel.panel')), findsNothing);
+    }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS, TargetPlatform.android}));
+
     testWidgets('zoomed tap survives finger drift and a stalled video decoder', (tester) async {
         final link = await connect(tester);
         const channel = MethodChannel('fusion.desk/video');

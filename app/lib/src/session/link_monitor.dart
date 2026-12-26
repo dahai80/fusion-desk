@@ -15,9 +15,9 @@ final class LinkMonitor {
   final void Function(String) _emit;
   final timing = DeliveryTiming();
   final _recent = Queue<String>();
-  final _taps = <int>{};
+  final _pendingInputs = <int>{};
   final _clock = Stopwatch()..start();
-  int _nextTap = 0;
+  int _nextInput = 0;
   int _epoch = 0;
   int _frames = 0;
   Timer? _timer;
@@ -77,8 +77,8 @@ final class LinkMonitor {
 
   void stop() {
     pause();
-    if (_taps.isNotEmpty) _record('Session ended, ${_taps.length} tap(s) unconfirmed');
-    _taps.clear();
+    if (_pendingInputs.isNotEmpty) _record('Session ended, ${_pendingInputs.length} input(s) unconfirmed');
+    _pendingInputs.clear();
     _frames = 0;
   }
 
@@ -118,24 +118,24 @@ final class LinkMonitor {
 
   void dropped({required bool zoomed, required bool switching}) {
     _record(
-      'Tap #${++_nextTap} zoomed=$zoomed dropped (${switching ? 'display switch' : 'offline'})',
+      'Tap #${++_nextInput} zoomed=$zoomed dropped (${switching ? 'display switch' : 'offline'})',
     );
   }
 
-  /// Only complete taps request an existing console reply. Keep room for
-  /// control RPCs even on a congested socket. Never replay an uncertain tap.
-  void tap({
+  /// Bound receipt requests, without replaying unconfirmed input or logging text.
+  void trackInput({
+    bool text = false,
     required bool zoomed,
     required Future<Object?> Function() request,
     required void Function() oneWay,
   }) {
-    final id = ++_nextTap;
-    final name = 'Tap #$id zoomed=$zoomed';
-    if (_taps.length >= 8) {
+    final id = ++_nextInput;
+    final name = text ? 'Text #$id' : 'Tap #$id zoomed=$zoomed';
+    if (_pendingInputs.length >= 8) {
       _untracked(name, oneWay);
       return;
     }
-    _taps.add(id);
+    _pendingInputs.add(id);
     final watch = Stopwatch()..start();
     _record('$name queued');
     unawaited(_receipt(id, name, watch, request, oneWay));
@@ -159,14 +159,14 @@ final class LinkMonitor {
   ) async {
     try {
       await request();
-      if (_taps.remove(id)) {
+      if (_pendingInputs.remove(id)) {
         _record('$name accepted by console in ${watch.elapsedMilliseconds} ms');
       }
     } on ConsoleRequestLimit {
       // PendingCalls rejected the command before any bytes were queued.
-      if (_taps.remove(id)) _untracked(name, oneWay);
+      if (_pendingInputs.remove(id)) _untracked(name, oneWay);
     } on Object catch (error) {
-      if (!_taps.remove(id)) return;
+      if (!_pendingInputs.remove(id)) return;
       final result = switch (error) {
         ConsoleReplyError() => 'rejected by console',
         ConsoleRequestTimeout() => 'receipt timed out',

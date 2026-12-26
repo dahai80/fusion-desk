@@ -8,10 +8,10 @@ import 'package:fusion_desk/src/protocol/ack_coalescer.dart';
 import 'package:fusion_desk/src/session/console_client.dart';
 
 void main() {
-  test('HarmonyOS opts into the same negotiated video lane as iOS', () {
+  test('all three mobile controllers support negotiated video lanes', () {
     expect(ConsoleClient.supportsVideoLane('ohos'), isTrue);
     expect(ConsoleClient.supportsVideoLane('ios'), isTrue);
-    expect(ConsoleClient.supportsVideoLane('android'), isFalse);
+    expect(ConsoleClient.supportsVideoLane('android'), isTrue);
     expect(ConsoleClient.supportsVideoLane('linux'), isFalse);
   });
 
