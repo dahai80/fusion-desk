@@ -253,6 +253,75 @@ void main() {
         expect(tester.widget<TextField>(field).controller!.text, isEmpty);
     });
 
+    testWidgets('logout can reach the page before the parent clears its session', (tester) async {
+        coordinator = await buildCoordinator(link);
+        final store = ConnectionSettingsStore(FakeStore());
+        final pinned = emptySettings.copyWith(endpoint: endpoint, certSha256: 'ab' * 32);
+        await store.rememberPassword(endpoint, pinned.certSha256, 'example');
+        final session = freshSession();
+        Future<void> show(AuthSession? current) async {
+            await tester.pumpWidget(MaterialApp(home: page(
+                settings: pinned,
+                settingsStore: store,
+                session: current,
+                login: (_) async => session,
+            )));
+            await tester.pumpAndSettle();
+        }
+
+        await show(null);
+        await tester.tap(find.byKey(const Key('login.submit')));
+        await show(session);
+        await coordinator!.logout();
+        await tester.pumpAndSettle();
+        final field = find.byKey(const Key('login.password'));
+        expect(field, findsNothing);
+        await show(null);
+        expect(tester.widget<TextField>(field).controller!.text, 'example');
+    });
+
+    testWidgets('a slow password read after logout preserves manual input', (tester) async {
+        coordinator = await buildCoordinator(link);
+        final backing = FakeStore();
+        final store = ConnectionSettingsStore(backing);
+        await store.rememberPassword(endpoint, '', 'example');
+        await tester.pumpWidget(MaterialApp(home: page(settingsStore: store)));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('login.submit')));
+        await tester.pumpAndSettle();
+
+        final pending = Completer<void>();
+        backing.readBarrier = pending.future;
+        await coordinator!.logout();
+        await tester.pumpAndSettle();
+        final field = find.byKey(const Key('login.password'));
+        expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+        await tester.enterText(field, 'manual');
+        pending.complete();
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(field).controller!.text, 'manual');
+    });
+
+    testWidgets('a pending password read cannot cross a certificate change', (tester) async {
+        coordinator = await buildCoordinator(link);
+        final pending = Completer<void>();
+        final backing = FakeStore()..readBarrier = pending.future;
+        final store = ConnectionSettingsStore(backing);
+        final pinned = emptySettings.copyWith(endpoint: endpoint, certSha256: 'ab' * 32);
+        await store.rememberPassword(endpoint, pinned.certSha256, 'example');
+
+        await tester.pumpWidget(MaterialApp(home: page(settingsStore: store, settings: pinned)));
+        await tester.pumpWidget(MaterialApp(home: page(
+            settingsStore: store,
+            settings: pinned.copyWith(certSha256: 'cd' * 32),
+        )));
+        pending.complete();
+        await tester.pumpAndSettle();
+        final field = tester.widget<TextField>(find.byKey(const Key('login.password')));
+        expect(field.controller!.text, isEmpty);
+        expect(tester.widget<Switch>(find.byKey(const Key('login.rememberPassword'))).value, isFalse);
+    });
+
     testWidgets('a failed sign-in cannot replace a previously saved password', (tester) async {
         coordinator = await buildCoordinator(link);
         final store = ConnectionSettingsStore(FakeStore());

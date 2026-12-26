@@ -101,11 +101,14 @@ final class _ConnectionPageState extends State<ConnectionPage> {
     }
 
     Future<void> _restorePassword() async {
-        if (!_canRemember || !_needsLogin) return;
+        if (!_canRemember || !_needsLogin || _password.text.isNotEmpty) return;
         final revision = _passwordRevision;
+        final endpoint = widget.endpoint;
+        final pin = _pin;
         try {
-            final saved = await widget.settingsStore!.readPassword(widget.endpoint, _pin);
-            if (!mounted || revision != _passwordRevision || saved == null || !_needsLogin) {
+            final saved = await widget.settingsStore!.readPassword(endpoint, pin);
+            if (!mounted || revision != _passwordRevision || saved == null ||
+                endpoint != widget.endpoint || pin != _pin || !_needsLogin) {
                 return;
             }
             _password.text = saved;
@@ -162,6 +165,10 @@ final class _ConnectionPageState extends State<ConnectionPage> {
             _connectedHandedOff = false;
             _subscribeToStates();
         }
+        // SessionIdle can arrive before the controller drops its copy of the session.
+        if (oldWidget.session != null && widget.session == null && _session == null) {
+            unawaited(_restorePassword());
+        }
     }
 
     void _subscribeToStates() {
@@ -185,13 +192,14 @@ final class _ConnectionPageState extends State<ConnectionPage> {
                 state is SessionHostKeyChanged) {
                 _connectedHandedOff = false;
             }
-            // A UI logout emits SessionIdle: drop the page-local session so
-            // the login form returns instead of the retained connect form.
+            // The page stays mounted across logout. Sign-in cleared its
+            // password field, so restore from secure storage as on startup.
             if (state is SessionIdle && mounted && _session != null) {
                 setState(() {
                     _session = null;
                     _loginError = null;
                 });
+                unawaited(_restorePassword());
             }
             if (state is! SessionConnected || _connectedHandedOff) {
                 return;
