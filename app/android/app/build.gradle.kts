@@ -32,11 +32,13 @@ android {
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
         // flag during build.
-        // The forked Flutter 3.22 FlutterExtension exposes versionCode() /
-        // versionName() as Groovy methods, not Kotlin getters, so the KTS
-        // template's property access fails to compile under Gradle 9.
-        versionCode = flutter.versionCode()
-        versionName = flutter.versionName()
+        // Read the same Flutter-generated properties on both the Kotlin
+        // Flutter plugin and older Groovy-based SDKs.
+        val versions = Properties().apply {
+            rootProject.file("local.properties").inputStream().use { load(it) }
+        }
+        versionCode = versions.getProperty("flutter.versionCode", "1").toInt()
+        versionName = versions.getProperty("flutter.versionName", "1.0")
     }
 
     buildTypes {
