@@ -135,31 +135,27 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     AuthSession? _session;
     int _loginRevision = 0;
     bool get _mobileVideoLane => ConsoleClient.supportsVideoLane(Platform.operatingSystem);
+    Future<ConsoleLink> _openConsole({bool sharedVideo = false}) async {
+        final live = _session;
+        if (live == null) throw StateError('connect before login');
+        final factory = widget.linkFactory;
+        if (factory != null) return factory(live);
+        final client = ConsoleClient();
+        await LanRoute.current.refresh(live.endpoint);
+        await client.connect(live.endpoint, live.token,
+            splitVideo: !sharedVideo && _mobileVideoLane && live.splitVideo);
+        return ConsoleClientLink(client);
+    }
+
     late final SessionCoordinator _coordinator = SessionCoordinator(
-        linkFactory: () async {
-            final factory = widget.linkFactory;
-            final session = _session;
-            if (factory != null) {
-                if (session == null) {
-                    throw StateError('no live session for link factory');
-                }
-                return factory(session);
-            }
-            final client = ConsoleClient();
-            final live = session;
-            if (live == null) {
-                throw StateError('connect before login');
-            }
-            await LanRoute.current.refresh(live.endpoint);
-            await client.connect(live.endpoint, live.token,
-                splitVideo: _mobileVideoLane && live.splitVideo);
-            return ConsoleClientLink(client);
-        },
+        linkFactory: _openConsole,
+        sharedVideoLinkFactory: _mobileVideoLane ? () => _openConsole(sharedVideo: true) : null,
         identity: _identity,
         initialQuality: widget.preferredQuality ??
             (Platform.isIOS ? iosInitialQuality : const QualitySettings()),
         saveQuality: Platform.isIOS ? widget.settingsStore.saveIosQuality : null,
         monitorLink: _mobileVideoLane,
+        requireRenderedVideo: _mobileVideoLane,
         timerFactory: widget.timerFactory ?? wallTimer,
         policy: widget.reconnectPolicy,
     );
@@ -168,12 +164,15 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         mapper: ViewportMapper(videoWidth: 1920, videoHeight: 1080),
         ime: _ime,
     );
+    late final MethodVideoChannel _videoChannel = MethodVideoChannel(
+        pictureTicket: _mobileVideoLane ? () => _coordinator.pictureTicket : null,
+        pollRenderedFrames: _mobileVideoLane && !Platform.isIOS,
+        onFormatChange: (size) {
+            if (mounted) _input.updateVideoSize(size.width, size.height);
+        },
+    );
     late final NativeVideoController _video = NativeVideoController(
-        channel: MethodVideoChannel(
-            onFormatChange: (size) {
-                if (mounted) _input.updateVideoSize(size.width, size.height);
-            },
-        ),
+        channel: _videoChannel,
         onDiagnostic: (message) {
             debugPrint('video: $message');
         },
@@ -189,7 +188,8 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     // bursts here, and collapse *decoded* pixels in the iOS texture instead.
     final _pendingFrames = Queue<({VideoMediaPacket packet, int enqueuedMs})>();
     final _mediaClock = Stopwatch()..start();
-    bool _decoding = false;
+    int? _drainingEpoch;
+    bool _videoSuspended = false;
     bool _awaitingKeyframe = false;
     int _pendingBytes = 0;
     // A single TCP read can deliver the host's complete 32-frame window.
@@ -217,6 +217,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     void initState() {
         super.initState();
         WidgetsBinding.instance.addObserver(this);
+        if (_mobileVideoLane) _videoChannel.listenForPictures(_coordinator.picturePresented);
         _video.onRequestKeyframe = _coordinator.requestKeyframe;
         _mediaSub = _coordinator.media.listen(_onMedia);
         _displaysSub = _coordinator.displays.listen(_onDisplays);
@@ -259,13 +260,25 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
 
     @override
     void didChangeAppLifecycleState(AppLifecycleState state) {
-        if (state == AppLifecycleState.inactive ||
-            state == AppLifecycleState.hidden ||
-            state == AppLifecycleState.paused) {
-            debugPrint('session: app backgrounded, releasing remote input');
+        if (state == AppLifecycleState.inactive) {
+            // System sheets (including paste permission) may take focus
+            // without hiding the app. Do not tear down video for a sheet.
+            if (!_videoSuspended) unawaited(_coordinator.sendInput(_input.onAppBackground()));
+        } else if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
+            if (_videoSuspended) return;
+            _videoSuspended = true;
             _coordinator.onAppBackground();
             unawaited(_coordinator.sendInput(_input.onAppBackground()));
+            _displayConfirmationTimer?.cancel();
+            _pendingDisplay = null;
+            _advanceMediaEpoch();
+            if (_mobileVideoLane) {
+                _video.beginSession();
+                _decodedSize = null;
+                _restartDecoder = true;
+            }
         } else if (state == AppLifecycleState.resumed) {
+            _videoSuspended = false;
             _coordinator.onAppForeground();
         }
     }
@@ -283,6 +296,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         unawaited(_deepLinks.dispose());
         _displayConfirmationTimer?.cancel();
         _restoreSessionOrientation();
+        if (_mobileVideoLane) _videoChannel.listenForPictures(null);
         unawaited(_coordinator.dispose());
         unawaited(_video.dispose());
         _textureId.dispose();
@@ -378,8 +392,15 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             _pendingDisplay = null;
             _confirmedDisplay = null;
             _displayRestoreTried = false;
+            if (_mobileVideoLane) {
+                // A new session must start with its own hardware decoder and
+                // independently decodable picture, even at the same resolution.
+                _decodedSize = null;
+                _video.beginSession();
+            } else {
+                _video.reset();
+            }
             _restartDecoder = _decodedSize != null;
-            _video.reset();
         }
         if (displays == null) {
             return;
@@ -446,6 +467,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     }
 
     void _onMedia(Uint8List bytes) {
+        if (_videoSuspended) return;
         final packet = parseConsoleBinary(bytes);
         if (packet is! VideoMediaPacket) {
             return;
@@ -487,7 +509,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         }
         _pendingFrames.addLast((packet: packet, enqueuedMs: nowMs));
         _pendingBytes += header.payload.length;
-        if (!_decoding) unawaited(_drainMedia());
+        if (_drainingEpoch != _mediaEpoch) unawaited(_drainMedia(_mediaEpoch));
     }
 
     void _clearPendingFrames() {
@@ -501,16 +523,18 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         _awaitingKeyframe = false;
     }
 
-    Future<void> _drainMedia() async {
-        _decoding = true;
+    Future<void> _drainMedia(int epoch) async {
+        // A suspended platform call may finish late or never return. It must
+        // neither block a new foreground queue nor consume any of its frames.
+        _drainingEpoch = epoch;
         try {
-            while (mounted && _pendingFrames.isNotEmpty) {
+            while (mounted && epoch == _mediaEpoch && _pendingFrames.isNotEmpty) {
                 final packet = _pendingFrames.removeFirst().packet;
                 _pendingBytes -= packet.header!.payload.length;
-                await _submitMedia(packet, _mediaEpoch);
+                await _submitMedia(packet, epoch);
             }
         } finally {
-            _decoding = false;
+            if (_drainingEpoch == epoch) _drainingEpoch = null;
         }
     }
 
@@ -542,12 +566,12 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
                 _video.reset();
             }
             final previousSize = _decodedSize;
-            await _ensureDecoder(header);
+            await _ensureDecoder(header, epoch);
             if (!mounted || epoch != _mediaEpoch || _pendingDisplay != null) {
                 return;
             }
-            if (_restartDecoder) {
-                debugPrint('video: non-keyframe dropped while display decoder restarts');
+            if (_restartDecoder || _decodedSize == null) {
+                debugPrint('video: waiting for a usable decoder and keyframe');
                 return;
             }
             // The iOS decoder acknowledges frames with a bool, without a
@@ -591,7 +615,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         }
     }
 
-    Future<void> _ensureDecoder(VideoHeader header) async {
+    Future<void> _ensureDecoder(VideoHeader header, int epoch) async {
         final size = Size(header.width.toDouble(), header.height.toDouble());
         final config = H264Config(
             width: header.width,
@@ -600,11 +624,13 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         );
         final known = _decodedSize;
         if (known == null) {
-            if (_restartDecoder && !header.isKeyframe) {
+            if ((_restartDecoder || _mobileVideoLane) && !header.isKeyframe) {
+                if (_mobileVideoLane) _coordinator.requestKeyframe(0, recovery: true);
                 return;
             }
+            final texture = await _video.prepare(size);
+            if (texture == null || epoch != _mediaEpoch) return;
             _decodedSize = size;
-            await _video.prepare(size);
             if (!mounted) {
                 debugPrint('video: texture readiness discarded after dispose');
                 return;
@@ -613,7 +639,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             _textureId.value = textureId;
             debugPrint('video: texture readiness changed ready=${textureId != null}');
             await _video.start(config);
-            _restartDecoder = false;
+            if (epoch == _mediaEpoch) _restartDecoder = false;
             return;
         }
         if (_restartDecoder) {
@@ -626,6 +652,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             } else {
                 await _video.resize(size, codec: header.codec);
             }
+            if (epoch != _mediaEpoch) return;
             _restartDecoder = false;
             debugPrint('video: display decoder restarted ${header.width}x${header.height}');
         } else if (known != size) {

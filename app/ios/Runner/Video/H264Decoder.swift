@@ -20,7 +20,7 @@ final class H264Decoder {
     private var currentSps: Data?
     private var pixelBufferAttributes: [CFString: Any]?
     private(set) var isTerminalFailure = false
-    var onFrame: ((CVPixelBuffer) -> Void)?
+    var onFrame: ((CVPixelBuffer, Int) -> Void)?
 
     /// Wraps one NAL body in a four-byte big-endian length prefix.
     static func lengthPrefixedSample(from payload: Data) -> Data {
@@ -82,7 +82,7 @@ final class H264Decoder {
 
     /// Decodes one access unit. A changed SPS rebuilds the format
     /// description and session; a session-creation failure is terminal.
-    func submit(_ unit: AccessUnit) {
+    func submit(_ unit: AccessUnit, ticket: Int = 0) {
         guard !isTerminalFailure else { return }
         var sps: Data?
         var pps: Data?
@@ -109,7 +109,7 @@ final class H264Decoder {
             Self.logger.warning("sample buffer creation failed for access unit")
             return
         }
-        decode(sample)
+        decode(sample, ticket: ticket)
     }
 
     /// No-op: frames are emitted from the decode callback as they arrive.
@@ -218,14 +218,16 @@ final class H264Decoder {
         return sampleBuffer
     }
 
-    private func decode(_ sample: CMSampleBuffer) {
+    private func decode(_ sample: CMSampleBuffer, ticket: Int) {
         guard let session = session else { return }
         var infoFlagsOut = VTDecodeInfoFlags()
         let status = VTDecompressionSessionDecodeFrame(
             session,
             sampleBuffer: sample,
             flags: VTDecodeFrameFlags(),
-            frameRefcon: Unmanaged.passUnretained(self).toOpaque(),
+            // Opaque per-frame tag only, never dereferenced. The decoder
+            // instance is already supplied as the session's refCon.
+            frameRefcon: UnsafeMutableRawPointer(bitPattern: ticket),
             infoFlagsOut: &infoFlagsOut,
         )
         if status == kVTVideoDecoderMalfunctionErr {
@@ -237,17 +239,17 @@ final class H264Decoder {
     }
 
     private static let decompressionCallback: VTDecompressionOutputCallback = {
-        refCon, _, status, _, imageBuffer, _, _ in
+        refCon, tag, status, _, imageBuffer, _, _ in
         guard status == noErr, let imageBuffer = imageBuffer, let refCon = refCon else { return }
         let decoder = Unmanaged<H264Decoder>.fromOpaque(refCon).takeUnretainedValue()
-        decoder.emit(imageBuffer)
+        decoder.emit(imageBuffer, ticket: Int(bitPattern: tag))
     }
 
-    private func emit(_ imageBuffer: CVImageBuffer?) {
+    private func emit(_ imageBuffer: CVImageBuffer?, ticket: Int) {
         guard let imageBuffer = imageBuffer else { return }
         // The texture owns the latest buffer under a lock. A concurrent
         // dispatch per frame can reorder callbacks and retain stale pixels.
-        onFrame?(imageBuffer)
+        onFrame?(imageBuffer, ticket)
     }
 
     enum DecoderError: Error {

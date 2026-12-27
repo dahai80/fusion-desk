@@ -81,6 +81,14 @@ final class UiStrings {
     String get failedTitle => _pick('Connection failed', '连接失败');
     String get retry => _pick('Retry', '重试');
     String get backToLogin => _pick('Sign in again', '重新登录');
+    String get noScreenPackets => _pick(
+        'No screen video from the Mac. Check that its display is awake.',
+        '还没收到 Mac 的画面。请确认显示器已唤醒。',
+    );
+    String get noScreenPicture => _pick(
+        'Video arrived, but the iPhone could not display it.',
+        '已收到视频，但 iPhone 还没显示出画面。',
+    );
     String get waitingForVideo => _pick('Connected. Waiting for video…', '已连接，正在等待远程画面…');
     String get waitingForHost => _pick('Waiting for the host…', '等待主机…');
     String get safetyCodeLabel => _pick('Safety code', '安全码');

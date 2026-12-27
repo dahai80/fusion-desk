@@ -1175,6 +1175,26 @@ void main() {
     expect(find.byKey(const Key('session.chrome')), findsNothing);
   });
 
+  testWidgets('resume reveals the keyboard button without a tap on the desktop', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    const key = Key('session.keyboard');
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.byKey(key), findsNothing);
+    final before = link.commands.length;
+    for (final event in [AppLifecycleState.inactive, AppLifecycleState.hidden,
+        AppLifecycleState.paused, AppLifecycleState.hidden, AppLifecycleState.inactive,
+        AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(event);
+      await tester.pump();
+    }
+    expect(find.byKey(key), findsOneWidget);
+    expect(link.commands.skip(before).where((c) => c['cmd'] == 'input'), isEmpty);
+    await tester.tap(find.byKey(key));
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isTrue);
+  });
+
   testWidgets('mapper and rendered video share the fitted viewport', (tester) async {
     coordinator = await buildConnectedCoordinator(tester, link);
     await tester.binding.setSurfaceSize(const Size(400, 800));

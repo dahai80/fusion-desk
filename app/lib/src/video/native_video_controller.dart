@@ -112,9 +112,9 @@ final class NativeVideoController {
         if (_disposed || _stats.terminal) {
             return;
         }
-        _decoderEpoch++;
+        final epoch = ++_decoderEpoch;
         final status = await _channel.start(config);
-        if (_disposed) {
+        if (_disposed || epoch != _decoderEpoch) {
             return;
         }
         if (status == DecoderStatus.software) {
@@ -129,6 +129,16 @@ final class NativeVideoController {
         // Initial start accepts the stream as it comes; a restart (resize)
         // waits for a keyframe before inter frames flow again.
         _queue.reset(expectKeyframe: expectKeyframe);
+    }
+
+    /// A new connection may retry hardware initialization. This never
+    /// enables a software fallback, and reset() alone stays terminal.
+    void beginSession() {
+        if (_disposed) return;
+        reset();
+        _config = null;
+        _stats.terminal = false;
+        _stats.status = DecoderStatus.idle;
     }
 
     /// Restarts decoding: the next frame must be a keyframe.

@@ -267,6 +267,8 @@ class H264Decoder(private val context: Context) {
     private var rejectedAccessUnits = 0L
     private var outputBuffers = 0L
     private var renderedFrames = 0L
+    var hasRenderedFrame = false
+        private set
     private var formatWidth = 0
     private var formatHeight = 0
 
@@ -286,6 +288,10 @@ class H264Decoder(private val context: Context) {
             ?: throw IllegalStateException("no hardware H.264 decoder available on this device")
         val mediaCodec = MediaCodec.createByCodecName(chosen.name)
         mediaCodec.configure(format, surface, null, 0)
+        hasRenderedFrame = false
+        mediaCodec.setOnFrameRenderedListener({ current, _, _ ->
+            if (codec === current) hasRenderedFrame = true
+        }, android.os.Handler(android.os.Looper.getMainLooper()))
         mediaCodec.start()
         codec = mediaCodec
         formatWidth = config.width

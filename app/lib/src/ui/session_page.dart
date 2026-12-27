@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' hide TextInput;
 import '../input/ime_bridge.dart';
 import '../input/input_controller.dart';
 import '../input/system_ime_client.dart';
+import '../session/first_picture.dart';
 import '../session/session_coordinator.dart';
 import '../platform/paste_text.dart';
 import '../session/session_models.dart';
@@ -89,6 +90,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.coordinator.pictureState.addListener(_restoreControls);
     _imeClient = SystemImeClient(
       ime: widget.ime,
       input: widget.input,
@@ -116,6 +118,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   void dispose() {
     unawaited(_sessionStates.cancel());
     WidgetsBinding.instance.removeObserver(this);
+    widget.coordinator.pictureState.removeListener(_restoreControls);
     _invalidateTextCheck();
     _chromeTimer?.cancel();
     _holdTimer?.cancel();
@@ -274,6 +277,18 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     _focusTimer = null;
   }
 
+  bool _returning = false;
+
+  void _restoreControls() {
+    if (!_returning || !mounted || widget.coordinator.pictureState.value != PictureState.ready) {
+      return;
+    }
+    // A remote click must not be required just to reveal the keyboard button.
+    _returning = false;
+    setState(() => _chromeVisible = true);
+    _armChromeTimer();
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) {
@@ -281,8 +296,16 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
       _dismissEditMenu();
       if (state != AppLifecycleState.inactive) _cancelPaste();
       _invalidateTextCheck();
-    } else if (_autoKeyboard) {
-      _watchFocus();
+      _holdTimer?.cancel();
+      if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
+        _returning = true;
+        _chromeTimer?.cancel();
+        _hideKeyboard(releaseInput: false);
+        _latchedModifiers.clear();
+      }
+    } else {
+      _restoreControls();
+      if (_autoKeyboard) _watchFocus();
     }
   }
 
@@ -347,7 +370,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   }
 
   void _showKeyboard() {
-    if (!_online) return;
+    if (!_online || widget.coordinator.pictureState.value != PictureState.ready) return;
     _chromeTimer?.cancel();
     _systemImeHidden = false;
     setState(() {
@@ -792,6 +815,40 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
             Padding(
               padding: EdgeInsets.only(right: reserve ? gutter : 0),
               child: video,
+            ),
+            Positioned.fill(
+              child: ValueListenableBuilder<PictureState>(
+                valueListenable: widget.coordinator.pictureState,
+                builder: (context, state, _) {
+                  if (state == PictureState.ready) return const SizedBox.shrink();
+                  // Keep the texture mounted behind the shield. Its raster read
+                  // dismisses the shield, without leaking a previous desktop.
+                  final waiting = state == PictureState.waiting || !_online;
+                  final text = switch (state) {
+                    PictureState.noPackets => widget.strings.noScreenPackets,
+                    PictureState.noOutput => widget.strings.noScreenPicture,
+                    _ => widget.strings.waitingForVideo,
+                  };
+                  return ColoredBox(
+                    color: Colors.black,
+                    child: Center(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          Text(text, textAlign: TextAlign.center,
+                              style: const TextStyle(color: Colors.white)),
+                          if (!waiting)
+                            TextButton(
+                              key: const Key('session.retryPicture'),
+                              onPressed: widget.coordinator.retryPicture,
+                              child: Text(widget.strings.retry),
+                            ),
+                        ]),
+                      ),
+                    ),
+                  );
+                },
+              ),
             ),
             if (_wheel)
               Positioned.fill(

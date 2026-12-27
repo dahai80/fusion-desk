@@ -11,6 +11,7 @@ import '../protocol/ack_coalescer.dart';
 import '../protocol/keyframe_gate.dart';
 import '../protocol/media_parser.dart';
 import 'console_client.dart';
+import 'first_picture.dart';
 import 'host_identity_store.dart';
 import 'link_monitor.dart';
 import 'reconnect_policy.dart';
@@ -115,8 +116,12 @@ final class SessionCoordinator {
         ReconnectPolicy? policy,
         QualitySettings initialQuality = const QualitySettings(),
         bool monitorLink = false,
+        bool requireRenderedVideo = false,
+        this.now = DateTime.now,
+        this.sharedVideoLinkFactory,
         this.saveQuality,
-    }) : _policy = policy ?? ReconnectPolicy(),
+    }) : _picture = FirstPicture(enabled: requireRenderedVideo),
+         _policy = policy ?? ReconnectPolicy(),
          _quality = initialQuality {
         _linkFactory = linkFactory;
         _identity = identity;
@@ -130,6 +135,9 @@ final class SessionCoordinator {
     // Named parameters cannot be private, so initializing formals are not
     // legal here; the dependencies are assigned in the constructor body.
     late final ConsoleLinkFactory _linkFactory;
+    // Same authenticated gateway, with media on the ordinary control socket.
+    // Only used when the separate lane supplied no usable video packets.
+    final ConsoleLinkFactory? sharedVideoLinkFactory;
     late final HostIdentityStore _identity;
     late final SessionTimerFactory _timerFactory;
     final ReconnectPolicy _policy;
@@ -152,6 +160,33 @@ final class SessionCoordinator {
     final _keyframes = KeyframeGate();
     Timer? _videoWatchdog;
     bool _receivedVideo = false;
+    final DateTime Function() now;
+    DateTime? _backgroundedAt;
+    // A frozen app cannot keep up with the host's video ACK deadline.
+    static const _suspensionLimit = Duration(seconds: 20);
+    final FirstPicture _picture;
+    ValueListenable<PictureState> get pictureState => _picture.state;
+    int get pictureTicket => _picture.ticket;
+
+    void picturePresented(int ticket) {
+        if (_picture.presented(ticket)) _monitor?.firstPicture();
+    }
+
+    void retryPicture() {
+        if (_picture.state.value == PictureState.noOutput ||
+            _picture.state.value == PictureState.noPackets) {
+            _replaceVideoLink(manual: true);
+        }
+    }
+
+    void _replaceVideoLink({bool manual = false}) {
+        final code = _code;
+        if (!_connected || _paused || _disposed || code == null) return;
+        _monitor?.recoverPicture(manual: manual);
+        _setState(const SessionReconnecting(attempt: 1, delay: Duration.zero));
+        unawaited(_attempt(code, fresh: true, resetPictureRetry: manual,
+            sharedVideo: !manual && !_picture.sawPacket));
+    }
 
     void _sendAck(Uint8List bytes) {
         final link = _link;
@@ -165,6 +200,7 @@ final class SessionCoordinator {
     }
 
     void _resetVideoTransport() {
+        _picture.stop();
         _finishTextProbe(null);
         _finishPaste(false);
         _pasteAck = false;
@@ -202,11 +238,14 @@ final class SessionCoordinator {
 
     // Request a fresh, independently decodable frame well before the host's
     // 20s ACK deadline. Never fabricate an ACK for a frame we didn't receive.
-    void _watchVideo() {
+    void _watchVideo({bool resumed = false}) {
         _videoWatchdog?.cancel();
         final link = _link;
         if (link != null && link.open) {
             _monitor?.start(
+                // A split media socket can still deliver frames when the
+                // control socket was lost during suspension.
+                onFirstTimeout: resumed && _picture.enabled ? _reopenAfterSleep : null,
                 ping: () => link.sendCommand(
                     const <String, Object>{'cmd': 'ping'},
                     timeout: const Duration(seconds: 3),
@@ -214,9 +253,16 @@ final class SessionCoordinator {
             );
         }
         if (!_media.hasListener) return;
+        _picture.watch(
+            request: () => requestKeyframe(0, recovery: true),
+            reconnect: _replaceVideoLink,
+        );
         _receivedVideo = false;
         var missed = 0;
         _videoWatchdog = Timer.periodic(const Duration(seconds: 4), (_) {
+            // Startup has its own bounded recovery. A static desktop after
+            // the first picture must never be disconnected for being idle.
+            if (!_picture.ready) return;
             if (_receivedVideo) {
                 missed = 0;
             } else {
@@ -303,7 +349,7 @@ final class SessionCoordinator {
         _sessionId = 0;
         _connected = false;
         _setState(const SessionConnecting());
-        await _attempt(code);
+        await _attempt(code, resetPictureRetry: true);
     }
 
     Future<void> disconnect() async {
@@ -598,6 +644,10 @@ final class SessionCoordinator {
     }
 
     Future<void> sendInput(List<InputEvent> events, {bool zoomed = false}) async {
+        if (!_picture.ready || (_picture.enabled && _paused)) {
+            // Never queue or replay taps, text or passwords over a stale view.
+            events = events.whereType<ReleaseAllInput>().toList();
+        }
         if (events.isEmpty) return;
         final sid = _sessionId;
         final link = _link;
@@ -653,7 +703,7 @@ final class SessionCoordinator {
         _finishTextProbe(null);
         final link = _link;
         final state = _latestState;
-        if (_disposed || _paused || !_connected || link == null || !link.open ||
+        if (!_picture.ready || _disposed || _paused || !_connected || link == null || !link.open ||
             state is! SessionConnected || !state.info.hostOs.toLowerCase().startsWith('mac')) {
             return Future.value();
         }
@@ -678,36 +728,57 @@ final class SessionCoordinator {
     }
 
     void onAppBackground() {
+        if (_disposed || _paused) return;
+        _backgroundedAt = now();
         _finishTextProbe(null);
         _finishPaste(false);
         _paused = true;
+        _picture.stop();
         _monitor?.pause();
         _videoWatchdog?.cancel();
         _cancelTimer();
         _diag('app backgrounded, reconnect timers paused');
     }
 
-    void onAppForeground() {
-        final wasPaused = _paused;
-        _paused = false;
-        if (wasPaused && _connected && !_disposed) {
-            _watchVideo();
-            requestKeyframe(0);
-        }
-        // The user may have copied something in another app while we were
-        // backgrounded; Android gives no change notification, so compare
-        // the clipboard on every resume. Unchanged text is skipped inside.
-        if (_connected && !_disposed) {
-            unawaited(pushLocalClipboard());
-        }
-        // A lifecycle transition must not start a second handshake or
-        // reconnect a session that the user or host already ended.
-        if (!wasPaused || _disposed || _code == null ||
-            (_latestState is! SessionReconnecting && _latestState is! SessionWaitingForHost)) {
+    void _reopenAfterSleep() {
+        final code = _code;
+        if (_paused || _disposed || code == null ||
+            (!_connected && _latestState is! SessionConnecting && _latestState is! SessionReconnecting)) {
             return;
         }
-        _diag('app foregrounded, resuming reconnect');
-        unawaited(_attempt(_code!));
+        _diag('foreground needs a fresh console');
+        _setState(const SessionReconnecting(attempt: 1, delay: Duration.zero));
+        unawaited(_attempt(code, fresh: true, resetPictureRetry: true));
+    }
+
+    void onAppForeground() {
+        if (_disposed) return;
+        final wasPaused = _paused;
+        final since = _backgroundedAt;
+        _backgroundedAt = null;
+        _paused = false;
+        final code = _code;
+        if (wasPaused && code != null) {
+            if (_connected || _latestState is SessionConnecting) {
+                final expired = since != null && now().difference(since) >= _suspensionLimit;
+                if (_picture.enabled && (expired || _link?.open == false)) {
+                    _reopenAfterSleep();
+                    return;
+                }
+                _picture.begin(resetRetry: true);
+                _keyframes.reset();
+                if (_connected) {
+                    _watchVideo(resumed: true);
+                    requestKeyframe(0);
+                }
+            } else if (_latestState is SessionReconnecting || _latestState is SessionWaitingForHost) {
+                _diag('app foregrounded, resuming reconnect');
+                unawaited(_attempt(code, fresh: _picture.enabled, resetPictureRetry: true));
+                return;
+            }
+        }
+        // A phone clipboard may have changed while another app was active.
+        if (_connected) unawaited(pushLocalClipboard());
     }
 
     Future<void> dispose() async {
@@ -719,6 +790,7 @@ final class SessionCoordinator {
         _cancelTimer();
         _resetVideoTransport();
         _acks.dispose();
+        _picture.dispose();
         await _eventSub?.cancel();
         _eventSub = null;
         await _mediaSub?.cancel();
@@ -733,13 +805,18 @@ final class SessionCoordinator {
         await _diagnostics.close();
     }
 
-    Future<void> _attempt(String code) async {
+    Future<void> _attempt(String code, {
+        bool fresh = false,
+        bool resetPictureRetry = false,
+        bool sharedVideo = false,
+    }) async {
         if (_disposed) {
             return;
         }
         final gen = ++_generation;
         _cancelTimer();
         _resetVideoTransport();
+        _picture.begin(resetRetry: resetPictureRetry);
         _sessionId = 0;
         _connected = false;
         _clearDisplays();
@@ -747,7 +824,7 @@ final class SessionCoordinator {
         ConsoleLink? link = _link;
         // On independent streams, an old binary frame can arrive after
         // a session-ended control event. Never carry that lane into a new SID.
-        if (link is ConsoleClientLink && link._client.hasVideoLane) {
+        if (link != null && (fresh || (link is ConsoleClientLink && link._client.hasVideoLane))) {
             _link = null;
             unawaited(link.close());
             link = null;
@@ -755,7 +832,8 @@ final class SessionCoordinator {
         if (link == null || !link.open) {
             final watch = Stopwatch()..start();
             try {
-                link = await _linkFactory();
+                final factory = sharedVideo ? sharedVideoLinkFactory ?? _linkFactory : _linkFactory;
+                link = await factory();
                 watch.stop();
             } catch (error) {
                 _diag('link factory failed: $error');
@@ -932,6 +1010,13 @@ final class SessionCoordinator {
         if (_generation != gen || _disposed) {
             return;
         }
+        // Closing an already-ended transport must not revive a host-ended
+        // session or bypass a pairing / identity decision.
+        if (!_connected && _latestState is! SessionConnecting &&
+            _latestState is! SessionReconnecting && _latestState is! SessionWaitingForHost) {
+            _link = null;
+            return;
+        }
         // Bump the generation so events still flowing from the dead link are
         // rejected, then reconnect as consoleLost per the browser policy.
         final stale = _link;
@@ -952,7 +1037,10 @@ final class SessionCoordinator {
             _receivedVideo = true;
             _acks.receive(sequence: sequence, stream: stream);
             if (monitoringLink && header?.isKeyframe == true) _keyframes.received(stream);
-            if (stream == 0 && header != null) _monitor?.frame(header.captureTimestampMicros);
+            if (stream == 0 && header != null) {
+                _monitor?.frame(header.captureTimestampMicros);
+                if (header.payload.isNotEmpty) _picture.packet();
+            }
         }
         _media.add(bytes);
     }
@@ -992,7 +1080,8 @@ final class SessionCoordinator {
         }
         if (type == 'hostOnline') {
             final code = event['code']?.toString();
-            if (!_connected && code != null && code == _code) {
+            if (!_paused && !_connected && _latestState is SessionWaitingForHost &&
+                _timer != null && code != null && code == _code) {
                 _diag('host back online, reconnecting now');
                 _cancelTimer();
                 unawaited(_attempt(_code!));
@@ -1095,6 +1184,7 @@ final class SessionCoordinator {
             _sessionId = 0;
             _connected = false;
             _clearDisplays();
+            _cancelTimer();
             _diag('session closed by host: $kind');
             _setState(SessionEnded(kind: kind));
             return;
@@ -1104,7 +1194,7 @@ final class SessionCoordinator {
 
     void _schedule(Duration delay, void Function() action) {
         _cancelTimer();
-        if (_disposed) {
+        if (_disposed || _paused) {
             return;
         }
         _timer = _timerFactory(delay, () {
