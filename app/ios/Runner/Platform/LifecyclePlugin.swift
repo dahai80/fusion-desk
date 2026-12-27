@@ -33,8 +33,41 @@ final class LifecyclePlugin: NSObject {
         )
     }
 
+    // Only the official release page, notes, or an IPA belonging to this
+    // repository can leave the app. SideStore handles signing and consent.
+    static func updateURL(_ value: String, sideStore: Bool) -> URL? {
+        let release = #"^https://github\.com/dahai80/fusion-desk/releases"#
+        let tag = #"v?[0-9]+\.[0-9]+\.[0-9]+"#
+        let package = #"/download/"# + tag + #"/fusion-desk-[A-Za-z0-9.-]+\.ipa"#
+        let path = sideStore ? package : "(?:/tag/" + tag + "|" + package + ")?"
+        guard value.range(of: release + path + #"\z"#, options: .regularExpression) != nil
+        else { return nil }
+        if !sideStore { return URL(string: value) }
+        var components = URLComponents()
+        components.scheme = "sidestore"
+        components.host = "install"
+        components.queryItems = [URLQueryItem(name: "url", value: value)]
+        return components.url
+    }
+
     private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         switch call.method {
+        case "appVersion":
+            let bundle = Bundle.main
+            result([
+                "version": bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+                "build": bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
+                "bundle": bundle.bundleIdentifier ?? "",
+            ])
+        case "openUpdate":
+            guard let args = call.arguments as? [String: Any],
+                let value = args["url"] as? String,
+                let url = Self.updateURL(value, sideStore: args["sideStore"] as? Bool == true)
+            else {
+                result(false)
+                return
+            }
+            UIApplication.shared.open(url, options: [:]) { opened in result(opened) }
         case "setObscurePreviews":
             guard let args = call.arguments as? [String: Any] else {
                 result(false)

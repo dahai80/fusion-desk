@@ -193,6 +193,16 @@ launchctl start com.fusion.desk.host
 - **iOS**：模拟器可构建并进入登录界面。
 - **面向开发者的移动 UX**：整段手势的捏合/滚动消歧、单连接多显示器切换、系统 IME 导航键透传、键盘上方键栏（`Esc`、`Tab`、原子化 `Shift+Tab`、锁存 Ctrl/Alt/Cmd、方向键）。
 
+### 手动更新手机应用
+
+在登录页打开 **设置 → 检查更新**（Settings → Check for updates）。点击后，应用才会访问 [GitHub 发布页](https://github.com/dahai80/fusion-desk/releases) 查询版本。页面显示已安装的版本和构建号，并查找有匹配安装包的较新稳定版。网关地址、登录信息和配对码不会发给 GitHub。
+
+- **Android** 下载并打开 APK，按系统提示确认更新。覆盖安装需要包名和签名一致。
+- **iOS** 可交给已配置的 [SideStore](https://docs.sidestore.io/zh/docs/advanced/url-schema) 签名安装，也可下载 IPA 后自行签名。应用会跳过仅供特定设备使用的个人签名包。
+- **鸿蒙** 下载匹配的已签名 HAP 后，用部署工具安装。设备签名需包含当前手机。应用会跳过未签名包。
+
+暂时没有适用的安装包时，仍可查看发布说明。旧版用户需要先安装一次包含此功能的版本。
+
 ### 一键扫码与链接导入
 
 Mac 上安装并运行 fusion-desk 后，生成一键导入链接与二维码：
