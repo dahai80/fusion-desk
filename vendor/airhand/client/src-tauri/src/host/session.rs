@@ -1029,6 +1029,7 @@ impl Platform for Desktop {
             "desktop session starting"
         );
         self.out.send(&HostMsg::Hello(HostHello {
+            paste_ack: true,
             hostname,
             os,
             version: config::VERSION.to_string(),
@@ -1245,6 +1246,18 @@ impl Platform for Desktop {
                 if view != self.view && self.apply_view(view).await {
                     self.out.send(&self.displays_msg())?;
                     self.sync_annotations(true)?;
+                }
+            }
+            Request::PreparePaste { id, text } => {
+                if let Some(clip) = &self.clip {
+                    let written = clip.prepare_paste(text);
+                    let out = self.out.clone();
+                    tokio::spawn(async move {
+                        let ok = written.await.unwrap_or(false);
+                        let _ = out.send(&HostMsg::PasteReady { id, ok });
+                    });
+                } else {
+                    self.out.send(&HostMsg::PasteReady { id, ok: false })?;
                 }
             }
             Request::Clipboard(text) => {

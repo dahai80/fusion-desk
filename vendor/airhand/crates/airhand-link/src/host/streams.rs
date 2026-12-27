@@ -297,6 +297,12 @@ pub(crate) fn request(m: ControllerMsg) -> Option<Request> {
             return None;
         }
         ControllerMsg::Clipboard { text } => Request::Clipboard(text),
+        ControllerMsg::PreparePaste { id, text } => {
+            if id == 0 || text.is_empty() || text.len() > MAX_CLIPBOARD_TEXT {
+                return None;
+            }
+            Request::PreparePaste { id, text }
+        }
         ControllerMsg::Audio { enabled } => Request::Audio(enabled),
         ControllerMsg::HostMute { on } => Request::HostMute(on),
         ControllerMsg::Annotate { generation, action } => {
@@ -703,7 +709,7 @@ async fn read_all(r: Readers) -> Result<()> {
                     .and_then(|(files, f)| files.handle(f))
                     .map(Request::ClipboardFiles),
             ),
-            ControllerMsg::Clipboard { .. } => {
+            ControllerMsg::Clipboard { .. } | ControllerMsg::PreparePaste { .. } => {
                 if let Some(f) = &files {
                     f.remote_cleared();
                 }
@@ -846,6 +852,21 @@ mod tests {
                 text: "x".repeat(MAX_CLIPBOARD_TEXT + 1)
             }),
             None
+        );
+        for (id, text) in [
+            (0, "x".into()),
+            (1, String::new()),
+            (2, "x".repeat(MAX_CLIPBOARD_TEXT + 1)),
+        ] {
+            assert_eq!(request(ControllerMsg::PreparePaste { id, text }), None);
+        }
+        let text = "x".repeat(MAX_CLIPBOARD_TEXT);
+        assert_eq!(
+            request(ControllerMsg::PreparePaste {
+                id: 7,
+                text: text.clone()
+            }),
+            Some(Request::PreparePaste { id: 7, text }),
         );
         assert_eq!(
             request(ControllerMsg::RequestKeyframe {

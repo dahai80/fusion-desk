@@ -200,6 +200,7 @@ struct Writes {
 
 enum Write {
     Text(String),
+    Paste(String, tokio::sync::oneshot::Sender<bool>),
     Image(Box<image::Incoming>),
 }
 
@@ -212,7 +213,7 @@ struct Update {
 impl Update {
     fn write(&mut self) -> Option<u64> {
         match &mut self.value {
-            Write::Text(t) => {
+            Write::Text(t) | Write::Paste(t, _) => {
                 let written = retry_write(
                     || !self.changed.has_changed().unwrap_or(true) && self.synced.strong_count() != 0,
                     || set_text(t).is_ok(),
@@ -265,12 +266,16 @@ impl ClipboardWriter {
             if update.synced.strong_count() == 0 {
                 continue;
             }
-            if let Some(h) = write(&mut update) {
-                if let Some(synced) = update.synced.upgrade() {
-                    synced.store(h, Ordering::Release);
-                }
+            let written = write(&mut update);
+            let synced = update.synced.upgrade();
+            if let (Some(h), Some(state)) = (written, &synced) {
+                state.store(h, Ordering::Release);
             } else {
                 debug!("clipboard write skipped or failed");
+            }
+            if let Write::Paste(_, ready) = update.value {
+                let current = !update.changed.has_changed().unwrap_or(true);
+                let _ = ready.send(written.is_some() && synced.is_some() && current);
             }
         }
     }
@@ -489,11 +494,16 @@ impl ClipSync {
         }
         self.last_seq = seq;
         let clip = clip?;
-        let h = hash_clip(&clip);
-        if self.synced.swap(h, Ordering::AcqRel) == h {
-            return None;
-        }
-        Some((*clip).clone())
+        self.changed_clip(&clip).then(|| (*clip).clone())
+    }
+
+    fn changed_clip(&self, clip: &Clip) -> bool {
+        let h = hash_clip(clip);
+        // Suppress our own text write once. A later OS copy with the same
+        // text has a new sequence number and must reach an explicit Copy.
+        // File offers and images still use persistent content deduplication.
+        let remember = if matches!(clip, Clip::Text(_)) { 0 } else { h };
+        self.synced.swap(remember, Ordering::AcqRel) != h
     }
 
     /// 只有带位图标记的公告才取回像素；普通文件仍由 [`crate::clipfiles`] 放置、粘贴时才传。
@@ -523,6 +533,19 @@ impl ClipSync {
         }
         info!("clipboard apply queued, {} chars, writer_busy={}", text.len(), writer().busy());
         self.queue(Write::Text(text));
+    }
+
+    // Do not trust the cached content hash for an explicit paste. A local
+    // copy may have replaced the pasteboard since the last clipboard poll.
+    pub fn prepare_paste(&self, text: String) -> tokio::sync::oneshot::Receiver<bool> {
+        let (ready, written) = tokio::sync::oneshot::channel();
+        if text.is_empty() || text.len() > MAX_CLIPBOARD_TEXT {
+            let _ = ready.send(false);
+        } else {
+            self.withdraw_mac_files();
+            self.queue(Write::Paste(text, ready));
+        }
+        written
     }
 
     fn withdraw_mac_files(&self) {
@@ -724,6 +747,56 @@ mod tests {
         releases.pop().unwrap().send(()).unwrap();
         let got = poll_until(&reader, seq, late, "new").await;
         assert_eq!(got.as_deref(), Some(&Clip::Text("new".into())));
+    }
+
+    #[test]
+    fn repeated_text_copies_are_distinct_but_our_write_is_not_echoed() {
+        let sync = ClipSync::new_syncing_current();
+        let text = Clip::Text("same".into());
+        sync.synced.store(hash_clip(&text), Ordering::Release);
+        assert!(!sync.changed_clip(&text));
+        assert!(sync.changed_clip(&text));
+        assert!(sync.changed_clip(&text));
+    }
+
+    #[test]
+    fn paste_receipt_requires_a_completed_current_write() {
+        use tokio::sync::oneshot;
+        let writer = ClipboardWriter::default();
+        let synced = Arc::new(AtomicU64::new(0));
+        let (ready, mut receipt) = oneshot::channel();
+        assert!(writer.push(Write::Paste("long".repeat(100_000), ready), &synced));
+        assert_eq!(receipt.try_recv(), Err(oneshot::error::TryRecvError::Empty));
+        writer.drain(|update| {
+            let Write::Paste(text, _) = &update.value else {
+                panic!()
+            };
+            assert_eq!(text.len(), 400_000);
+            assert_eq!(receipt.try_recv(), Err(oneshot::error::TryRecvError::Empty));
+            Some(hash(text))
+        });
+        assert!(receipt.blocking_recv().unwrap());
+
+        let (ready, failed) = oneshot::channel();
+        assert!(writer.push(Write::Paste("denied".into(), ready), &synced));
+        writer.drain(|_| None);
+        assert!(!failed.blocking_recv().unwrap());
+
+        let (ready, superseded) = oneshot::channel();
+        assert!(writer.push(Write::Paste("stale".into(), ready), &synced));
+        writer.drain(|update| {
+            if matches!(update.value, Write::Paste(..)) {
+                assert!(!writer.push(Write::Text("newer".into()), &synced));
+            }
+            Some(1)
+        });
+        assert!(!superseded.blocking_recv().unwrap());
+
+        let (ready, cancelled) = oneshot::channel();
+        assert!(writer.push(Write::Paste("closed".into(), ready), &synced));
+        drop(synced);
+        writer.drain(|_| panic!("no clipboard access after disconnect"));
+        assert!(cancelled.blocking_recv().is_err());
     }
 
     #[test]

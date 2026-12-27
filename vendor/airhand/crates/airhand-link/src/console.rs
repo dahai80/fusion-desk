@@ -1213,6 +1213,32 @@ mod tests {
 
     /// 前端（client/src/lib/console.ts）依赖这个 JSON 形状
     #[test]
+    fn paste_ids_are_independent_of_console_envelope_ids() {
+        for id in [None, Some(39)] {
+            let mut msg = json!({
+                "cmd":"preparePaste", "sid":7, "pasteId":42, "text":"sample"
+            });
+            if let Some(id) = id {
+                msg["id"] = json!(id);
+            }
+            let r: Request = serde_json::from_value(msg).unwrap();
+            assert_eq!(r.id, id);
+            assert!(matches!(r.call, Call::Session(Command::PreparePaste {
+                sid: 7, paste_id: 42, text
+            }) if text == "sample"));
+        }
+        let event = SessionEvent::PasteReady { id: 42, ok: true };
+        assert_eq!(
+            serde_json::to_value(Out::Event {
+                ch: 0,
+                event: &event
+            })
+            .unwrap(),
+            json!({"type":"event", "ch":0, "event":{"type":"pasteReady", "id":42, "ok":true}})
+        );
+    }
+
+    #[test]
     fn output_shape() {
         let v = |o: &Out| serde_json::to_value(o).unwrap();
         assert_eq!(

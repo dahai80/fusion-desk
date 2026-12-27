@@ -78,6 +78,12 @@ export class LocalIme {
       this.lastSynthetic = { key, at: Date.now() };
       this.onKey?.(key);
     }, { signal });
+    const sendEdit = (special: string) => {
+      const previous = this.lastSynthetic;
+      this.lastSynthetic = null;
+      if (previous?.key === special && Date.now() - previous.at < 100) return;
+      if (active()) this.onKey?.(special);
+    };
     // fusion-desk: turn Android's delete/line-break beforeinput events into
     // physical key presses. preventDefault keeps the sentinel in the field
     // so the IME keeps sending delete events for consecutive backspaces.
@@ -86,11 +92,7 @@ export class LocalIme {
       const special = SPECIAL_INPUT_TYPES[(e as InputEvent).inputType];
       if (special && e.cancelable && this.onKey) {
         e.preventDefault();
-        if (this.lastSynthetic?.key === special && Date.now() - this.lastSynthetic.at < 100) {
-          this.lastSynthetic = null;
-          return;
-        }
-        if (active()) this.onKey(special);
+        sendEdit(special);
       }
     }, { signal });
     field.addEventListener("input", (e) => {
@@ -99,6 +101,15 @@ export class LocalIme {
         if (this.composing && active()) this.compose?.(field.value.split(SPACER).join(""));
         return;
       }
+      // Some keyboards only report the edit after removing the sentinel.
+      // A non-cancelable beforeinput must be handled here, exactly once.
+      const special = SPECIAL_INPUT_TYPES[(e as InputEvent).inputType];
+      if (special && this.onKey) {
+        this.resetField();
+        sendEdit(special);
+        return;
+      }
+      this.lastSynthetic = null;
       // 直接输入的字符（包括标点、表情）没有 composition 事件。只读实际新增的值：
       // compositionend 已清空编辑框，不能再发送尾随 input 的 data。
       // fusion-desk: the value carries the zero-width sentinel; strip it and
@@ -134,6 +145,7 @@ export class LocalIme {
   }
 
   reset() {
+    this.lastSynthetic = null;
     if (this.composing) this.compose?.("");
     this.composing = false;
     this.field.classList.remove("composing");

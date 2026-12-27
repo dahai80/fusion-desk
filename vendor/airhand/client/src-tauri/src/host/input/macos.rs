@@ -174,6 +174,8 @@ impl MacInjector {
             self.mouse_button(b, false);
         }
         self.wheel = (0.0, 0.0);
+        // A subsequent explicit word selection starts its own click series.
+        self.clicks = None;
     }
 
     fn check_permission(&mut self) {
@@ -290,7 +292,22 @@ impl MacInjector {
         };
         CGEvent::set_integer_value_field(Some(&ev), CGEventField::MouseEventDeltaX, dx);
         CGEvent::set_integer_value_field(Some(&ev), CGEventField::MouseEventDeltaY, dy);
+        // Preserve word-selection granularity from the held second click.
+        if self.buttons.contains(&MouseButton::Left) {
+            CGEvent::set_integer_value_field(
+                Some(&ev),
+                CGEventField::MouseEventClickState,
+                self.held_clicks(MouseButton::Left),
+            );
+        }
         self.post(&ev, flags);
+    }
+
+    fn held_clicks(&self, b: MouseButton) -> i64 {
+        self.clicks
+            .as_ref()
+            .filter(|c| c.button == b)
+            .map_or(1, |c| c.count)
     }
 
     fn mouse_button(&mut self, b: MouseButton, down: bool) {
@@ -298,10 +315,7 @@ impl MacInjector {
         let count = if down {
             self.click_count(b, p)
         } else {
-            self.clicks
-                .as_ref()
-                .filter(|c| c.button == b)
-                .map_or(1, |c| c.count)
+            self.held_clicks(b)
         };
         let ty = match (b, down) {
             (MouseButton::Left, true) => CGEventType::LeftMouseDown,
@@ -515,7 +529,11 @@ mod tests {
             inj.click_count(MouseButton::Left, CGPoint::new(102.0, 99.0)),
             2
         );
+        assert_eq!(inj.held_clicks(MouseButton::Left), 2);
+        assert_eq!(inj.held_clicks(MouseButton::Right), 1);
         assert_eq!(inj.click_count(MouseButton::Left, p), 3);
+        inj.release_all();
+        assert_eq!(inj.click_count(MouseButton::Left, p), 1);
         assert_eq!(inj.click_count(MouseButton::Right, p), 1, "换了键重新计数");
         assert_eq!(
             inj.click_count(MouseButton::Right, CGPoint::new(200.0, 100.0)),

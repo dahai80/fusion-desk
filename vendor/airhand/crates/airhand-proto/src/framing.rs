@@ -423,6 +423,7 @@ mod tests {
         let mut wire = Vec::new();
         wire.extend(encode(&HostMsg::Bye(ByeReason::Kicked)));
         wire.extend(encode(&HostMsg::Hello(HostHello {
+            paste_ack: false,
             hostname: "Pixel".into(),
             os: "Android 15".into(),
             version: "0.1.0".into(),

@@ -376,6 +376,14 @@ pub enum HostMsg {
         #[n(1)]
         areas: Vec<TextArea>,
     },
+    // Fusion: only the clipboard writer can confirm an explicit paste.
+    #[n(30)]
+    PasteReady {
+        #[n(0)]
+        id: u32,
+        #[n(1)]
+        ok: bool,
+    },
 }
 
 #[derive(Encode, Decode, Serialize, Debug, Clone, Copy, PartialEq)]
@@ -700,6 +708,7 @@ impl HostMsg {
             | HostMsg::Camera { .. }
             | HostMsg::Annotation { .. }
             | HostMsg::TextTarget { .. }
+            | HostMsg::PasteReady { .. }
             | HostMsg::TextAreas { .. }
             | HostMsg::Privacy { .. }
             | HostMsg::HostMute { .. }
@@ -895,6 +904,8 @@ pub struct HostHello {
     /// 只能看一个
     #[cbor(n(10), default)]
     pub streams: u8,
+    #[cbor(n(11), default)]
+    pub paste_ack: bool,
 }
 
 impl HostHello {
@@ -1178,6 +1189,15 @@ pub enum ControllerMsg {
         #[n(1)]
         action: Annotation,
     },
+    // Bulk data, never an instruction to inject keys. The controller must
+    // still own the original target when it receives a positive reply.
+    #[n(23)]
+    PreparePaste {
+        #[n(0)]
+        id: u32,
+        #[n(1)]
+        text: String,
+    },
 }
 
 impl ControllerMsg {
@@ -1185,7 +1205,7 @@ impl ControllerMsg {
         match self {
             Self::Files(Some(m)) => m.lane(),
             Self::Files(None) => SessionLane::Control,
-            Self::Clipboard { .. } => SessionLane::Bulk,
+            Self::Clipboard { .. } | Self::PreparePaste { .. } => SessionLane::Bulk,
             Self::Input { .. }
             | Self::Settings(_)
             | Self::RequestKeyframe { .. }
@@ -1808,6 +1828,7 @@ mod tests {
 
         // 新的平台、编码格式、系统操作：留在列表里，其它字段照常
         let hello = HostHello {
+            paste_ack: false,
             hostname: "PC".into(),
             os: "OS".into(),
             version: "1".into(),
@@ -1821,6 +1842,19 @@ mod tests {
             streams: 9,
         };
         let back: HostHello = minicbor::decode(&minicbor::to_vec(&hello).unwrap()).unwrap();
+        // An older desktop sends an 11-element array, without paste receipts.
+        let mut encoded = minicbor::to_vec(HostHello {
+            paste_ack: true,
+            ..hello.clone()
+        })
+        .unwrap();
+        assert!(minicbor::decode::<HostHello>(&encoded).unwrap().paste_ack);
+        assert_eq!(encoded[0], 0x8c);
+        encoded[0] = 0x8b;
+        encoded.pop();
+        let legacy = minicbor::decode::<HostHello>(&encoded).unwrap();
+        assert!(!legacy.paste_ack);
+        assert_eq!(legacy.hostname, hello.hostname);
         assert_eq!(back.codecs, hello.codecs);
         assert_eq!(back.platform.or_linux(), Platform::Linux);
         assert_eq!(back.actions, hello.actions);

@@ -291,6 +291,11 @@ pub enum Command {
         sid: u32,
         text: String,
     },
+    PreparePaste {
+        sid: u32,
+        paste_id: u32,
+        text: String,
+    },
     /// 打开 / 关闭剪贴板同步（桌面版：由本服务同步这台电脑的剪贴板）
     ClipboardSync {
         sid: u32,
@@ -379,6 +384,7 @@ impl Command {
             | Command::OrientExtension { sid, .. }
             | Command::VirtualDisplay { sid, .. }
             | Command::Clipboard { sid, .. }
+            | Command::PreparePaste { sid, .. }
             | Command::ClipboardSync { sid, .. }
             | Command::ClipboardCleared { sid }
             | Command::Ack { sid, .. }
@@ -897,6 +903,27 @@ impl ControllerService {
                 }
                 s.camera.request(generation);
                 return s.tx.send(ControllerMsg::Camera { generation });
+            }
+            Command::PreparePaste {
+                sid,
+                paste_id,
+                text,
+            } => {
+                if paste_id == 0 || text.is_empty() || text.len() > MAX_CLIPBOARD_TEXT {
+                    return Err(Problem::failed("invalid paste request"));
+                }
+                let sessions = self.inner.sessions.lock().unwrap();
+                let s = sessions.get(&sid).ok_or(Problem::NoSession)?;
+                if s.tx.view_only() || s.terminal {
+                    return Err(Problem::failed("paste unavailable in this session"));
+                }
+                let msg = ControllerMsg::PreparePaste { id: paste_id, text };
+                let bytes = framing::encode_with_spare(&msg, SEAL_OVERHEAD);
+                s.files.withdraw();
+                return s
+                    .bulk
+                    .try_send(Bytes::from(bytes))
+                    .map_err(|_| Problem::failed("clipboard queue unavailable"));
             }
             Command::Clipboard { sid, text } => {
                 let sessions = self.inner.sessions.lock().unwrap();

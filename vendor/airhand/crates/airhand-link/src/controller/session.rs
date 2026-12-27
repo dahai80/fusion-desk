@@ -255,6 +255,8 @@ pub enum SessionEvent {
     /// `current`：第 0 路画面是哪个显示器；`shown`：每一路画面是哪个显示器（见 [`SessionEvent::Displays`]）；
     /// `max_streams`：对方最多能同时发几路画面（同时看几个显示器，至少 1）
     Hello {
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        paste_ack: bool,
         hostname: String,
         os: String,
         version: String,
@@ -335,6 +337,7 @@ pub enum SessionEvent {
         preview: Option<bool>,
     },
     TextAreas { id: u32, areas: Vec<TextArea> },
+    PasteReady { id: u32, ok: bool },
     ViewOnly { on: bool, locked: bool },
     VirtualDisplay {
         status: Option<VirtualDisplayStatus>,
@@ -824,6 +827,7 @@ pub(super) async fn run(
                     let shown = shown_or_current(h.shown, h.current_display);
                     // 对方版本新增的编码格式、系统操作这里用不了；新的平台当作一台普通的电脑
                     let _ = out.event(SessionEvent::Hello {
+                        paste_ack: h.paste_ack,
                         hostname: h.hostname,
                         os: h.os,
                         version: h.version,
@@ -991,6 +995,11 @@ pub(super) async fn run(
                 HostMsg::TextTarget { id, editable, preview } => {
                     if !control_tx.view_only() {
                         let _ = out.event(SessionEvent::TextTarget { id, editable, preview });
+                    }
+                }
+                HostMsg::PasteReady { id, ok } => {
+                    if !control_tx.view_only() {
+                        let _ = out.event(SessionEvent::PasteReady { id, ok });
                     }
                 }
                 HostMsg::TextAreas { id, areas } => {
@@ -1604,6 +1613,7 @@ mod tests {
             json!({ "type": "mic", "state": "failed", "detail": "0x8889000A" })
         );
         let h = SessionEvent::Hello {
+            paste_ack: true,
             hostname: "Pixel".into(),
             os: "Android 15".into(),
             version: "0.1.0".into(),
@@ -1617,6 +1627,7 @@ mod tests {
             actions: vec![SystemAction::Back, SystemAction::QuickSettings],
         };
         let v = serde_json::to_value(&h).unwrap();
+        assert_eq!(v["pasteAck"], json!(true));
         assert_eq!(v["platform"], json!("android"));
         assert_eq!(v["touch"], json!(true));
         assert_eq!(v["actions"], json!(["back", "quickSettings"]));

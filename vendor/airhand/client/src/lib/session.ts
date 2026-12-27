@@ -212,6 +212,14 @@ export class RemoteSession implements GamepadTarget {
   zoom = 1;
   /** 双向同步剪贴板文本 */
   clipboardSync = true;
+  private pasteAck = false;
+  private pasteId = 0;
+  private pendingPaste?: {
+    id: number;
+    events: InputEvent[];
+    textLength: number;
+    finish: (ok?: boolean, tooLarge?: boolean) => void;
+  };
   /** 播放远程声音（用户开关；实际只在当前查看的会话上播放） */
   audioEnabled: boolean;
   /** 对方报告本会话的静音请求，null = 还没收到或不支持。和本机播放、标签页前后台无关。 */
@@ -491,6 +499,20 @@ export class RemoteSession implements GamepadTarget {
         if (this.annotating || (this.application && !this.appInteractive)) {
           if (!events.some((e) => e.type === "releaseAll")) return;
           events = [{ type: "releaseAll" }];
+        }
+        const pending = this.pendingPaste;
+        if (pending) {
+          if (events.every(e => e.type === "key" || e.type === "text")) {
+            for (const e of events) if (e.type === "text") pending.textLength += e.text.length;
+            if (pending.events.length + events.length > 512 || pending.textLength > 12 * 1024) {
+              pending.finish(false);
+            } else pending.events.push(...events);
+            return;
+          }
+          // Read-only probes are independent of the paste target.
+          if (events.some(e => e.type === "releaseAll" || e.type === "mouseButton" || e.type === "wheel")) {
+            pending.finish();
+          }
         }
         if (this.sid !== null) this.command({ cmd: "input", sid: this.sid, events });
       },
@@ -789,6 +811,7 @@ export class RemoteSession implements GamepadTarget {
   }
 
   dispose() {
+    this.cancelTouchPaste();
     this.disposed = true;
     this.stopNative();
     this.annotating = false;
@@ -817,7 +840,12 @@ export class RemoteSession implements GamepadTarget {
 
   private onEvent(ev: SessionEvent) {
     switch (ev.type) {
+      case "pasteReady":
+        if (this.pendingPaste?.id === ev.id) this.pendingPaste.finish(ev.ok);
+        return;
       case "hello":
+        this.cancelTouchPaste();
+        this.pasteAck = ev.pasteAck === true;
         this.state = "live";
         this.hostName = ev.hostname;
         this.hostOs = ev.os;
@@ -998,6 +1026,7 @@ export class RemoteSession implements GamepadTarget {
         break;
       }
       case "closed":
+        this.cancelTouchPaste();
         if (this.disposed) return;
         this.stopNative(false);
         this.annotationGeneration = 0;
@@ -2409,6 +2438,59 @@ export class RemoteSession implements GamepadTarget {
   }
 
   // ───────────────────────── 输入 ─────────────────────────
+
+  cancelTouchPaste() { this.pendingPaste?.finish(); }
+
+  // Only a user gesture can read the local clipboard. Without clipboard
+  // sync, Paste is the same remote-only shortcut as the key-bar button.
+  pasteFromTouch(): Promise<"failed" | "tooLarge" | undefined> {
+    const sid = this.sid;
+    if (sid === null || !this.canCaptureKeyboard || this.pendingPaste) return Promise.resolve(undefined);
+    const mod = this.hostPlatform === "mac" ? "MetaLeft" : "ControlLeft";
+    if (!this.clipboardSync) {
+      this.sendCombo([mod, "KeyV"]);
+      return Promise.resolve(undefined);
+    }
+    const id = this.pasteId = this.pasteId === 0xffffffff ? 1 : this.pasteId + 1;
+    const displays = this.displays;
+    const shown = this.shown;
+    return new Promise(resolve => {
+      const events: InputEvent[] = [];
+      const finish = (ok?: boolean, tooLarge = false) => {
+        if (this.pendingPaste?.id !== id) return;
+        clearTimeout(timeout);
+        this.pendingPaste = undefined;
+        if (ok && this.canCaptureKeyboard && this.sid === sid && this.clipboardSync
+            && this.displays === displays && this.shown === shown && !document.hidden && document.hasFocus()) {
+          // The first queued Backspace must follow modifier-up.
+          this.enqueue([
+            { type: "key", code: mod, down: true }, { type: "key", code: "KeyV", down: true },
+            { type: "key", code: "KeyV", down: false }, { type: "key", code: mod, down: false },
+            ...events,
+          ], true);
+        }
+        // A target change is a cancellation, not a clipboard error.
+        resolve(tooLarge ? "tooLarge" : ok === false ? "failed" : undefined);
+      };
+      const timeout = window.setTimeout(() => finish(false), 8000);
+      this.pendingPaste = { id, events, textLength: 0, finish };
+      void api.localClipboardText().then(async text => {
+        if (this.pendingPaste?.id !== id) return;
+        if (!this.canCaptureKeyboard || this.sid !== sid || !this.clipboardSync) return finish();
+        if (!text) return finish(false);
+        if (text.length > (1 << 20) || new TextEncoder().encode(text).length > (1 << 20)) {
+          return finish(false, true);
+        }
+        if (this.pasteAck) {
+          await this.link.command({ cmd: "preparePaste", sid, pasteId: id, text });
+        } else {
+          // Older hosts only confirm that the item entered their queue.
+          await this.link.command({ cmd: "clipboard", sid, text });
+          window.setTimeout(() => finish(true), 200);
+        }
+      }).catch(() => finish(false));
+    });
+  }
 
   /** 发送一组按键（例如 Win、Alt+Tab 等无法在本地直接按下的组合键） */
   sendCombo(codes: string[]) {

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -333,6 +334,267 @@ void main() {
     expect(sent.last, {'type': 'mouseButton', 'button': 'left', 'down': false});
   }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS, TargetPlatform.android}));
 
+  const mobile = TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS, TargetPlatform.android});
+
+  void sessionEvent(Map<String, dynamic> event, {int channel = 0}) {
+    link.emit({'type': 'event', 'ch': channel, 'event': event});
+  }
+
+  Future<void> announcePasteAck(WidgetTester tester) async {
+    sessionEvent({'type': 'hello', 'pasteAck': true});
+    await tester.pump();
+  }
+
+  testWidgets('hold, drag, lift and copy without clicking through the menu', (tester) async {
+    final clipboard = mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    final surface = find.byKey(const Key('session.videoTap'));
+    final finger = await tester.startGesture(tester.getCenter(surface));
+    await tester.pump(const Duration(milliseconds: 510));
+    await finger.moveBy(const Offset(95, -13));
+    await tester.pump();
+    expect(find.byKey(const Key('selection.copy')), findsNothing);
+    await finger.up();
+    await tester.pump();
+    expect(sent.last, {'type': 'mouseButton', 'button': 'left', 'down': false});
+    expect(find.byKey(const Key('selection.paste')), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isFalse);
+    sent.clear();
+    await tester.tap(find.byKey(const Key('selection.copy')));
+    await tester.pump();
+    expect(sent.map((e) => e['code']), ['MetaLeft', 'KeyC', 'KeyC', 'MetaLeft']);
+    expect(find.byKey(const Key('selection.copy')), findsNothing);
+    link.emit({'type': 'clipboard', 'text': '远端所选文字'});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(clipboard.text, '远端所选文字');
+  }, variant: mobile);
+
+  testWidgets('stationary selection menu fits the viewport, cancels and never appears for pinch', (
+    tester,
+  ) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await tester.binding.setSurfaceSize(const Size(344, 670));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await pumpPage(tester);
+    final texture = tester.getRect(find.byKey(const Key('session.texture')));
+    final copy = find.byKey(const Key('selection.copy'));
+    final paste = find.byKey(const Key('selection.paste'));
+    await tester.longPressAt(texture.topLeft + const Offset(2, 5));
+    await tester.pump();
+    expect(tester.getRect(copy).left, greaterThanOrEqualTo(8));
+    expect(tester.getRect(paste).right, lessThanOrEqualTo(336));
+    final first = await tester.startGesture(texture.center);
+    await tester.pump();
+    expect(copy, findsNothing);
+    await tester.pump(const Duration(milliseconds: 510));
+    await first.cancel();
+    await tester.pump();
+    expect(paste, findsNothing);
+    expect(input.selecting, isFalse);
+    final left = await tester.startGesture(texture.centerLeft + const Offset(60, 0));
+    final right = await tester.startGesture(texture.centerRight - const Offset(60, 0));
+    await tester.pump(const Duration(milliseconds: 600));
+    await left.moveBy(const Offset(-40, 0));
+    await right.up();
+    await left.up();
+    await tester.pump();
+    expect(paste, findsNothing);
+    await tester.longPressAt(texture.centerRight - const Offset(3, 0));
+    await tester.pump();
+    expect(tester.getRect(paste).right, lessThanOrEqualTo(336));
+    await tester.tapAt(const Offset(4, 130));
+    await tester.pump();
+    expect(paste, findsNothing);
+  }, variant: mobile);
+
+  testWidgets('tap Select word at the original caret after the keyboard resized the video', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester, onProbeTextTarget: (point) async => point == null ? null : true);
+    final video = tester.getRect(find.byKey(const Key('session.texture')));
+    await tester.tapAt(video.topLeft + Offset(video.width * .67, video.height * .35));
+    await tester.pump();
+    await tester.pump();
+    final click = sent.first;
+    sent.clear();
+    await tester.tap(find.byKey(const Key('selection.word')));
+    await tester.pump();
+    expect(sent, [
+      {'type': 'releaseAll'},
+      click,
+      for (var i = 0; i < 2; i++) ...[
+        {'type': 'mouseButton', 'button': 'left', 'down': true},
+        {'type': 'mouseButton', 'button': 'left', 'down': false},
+      ],
+    ]);
+    expect(find.byKey(const Key('selection.copy')), findsOneWidget);
+    expect(find.byKey(const Key('selection.paste')), findsOneWidget);
+    expect(find.byKey(const Key('selection.word')), findsNothing);
+    if (tester.testTextInput.isVisible) {
+      await tester.tap(find.byKey(const Key('session.hideKeyboard')));
+      await tester.pump();
+    }
+  }, variant: mobile);
+
+  testWidgets('paste at a confirmed field waits for its own write reply before rapid deletes', (
+    tester,
+  ) async {
+    final clipboard = mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester, onProbeTextTarget: (point) async => point == null ? null : true);
+    await announcePasteAck(tester);
+    clipboard.text = '中文段落👋\n' * 20000;
+    await tester.tap(find.byKey(const Key('session.videoTap')));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const Key('selection.copy')), findsNothing);
+    expect(tester.testTextInput.isVisible, defaultTargetPlatform == TargetPlatform.iOS);
+    sent.clear();
+    await tester.tap(find.byKey(const Key('selection.paste')));
+    await tester.pump();
+    final write = link.commands.last;
+    expect(write['cmd'], 'preparePaste');
+    expect(write.containsKey('id'), isFalse);
+    expect(write['text'], clipboard.text);
+    final id = write['pasteId'] as int;
+    expect(find.byKey(const Key('selection.paste')), findsNothing);
+    for (var i = 0; i < 3; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    }
+    await tester.pump(const Duration(milliseconds: 550));
+    sessionEvent({'type': 'pasteReady', 'id': id + 1, 'ok': true});
+    sessionEvent({'type': 'pasteReady', 'id': id, 'ok': true}, channel: 2);
+    await tester.pump();
+    expect(sent, isEmpty);
+    sessionEvent({'type': 'pasteReady', 'id': id, 'ok': true});
+    await tester.pump();
+    expect(sent.map((e) => e['code']), [
+      'MetaLeft', 'KeyV', 'KeyV', 'MetaLeft', ...List.filled(6, 'Backspace'),
+    ]);
+    expect(sent.map((e) => e['down']), [
+      true, true, false, false, true, false, true, false, true, false,
+    ]);
+    sessionEvent({'type': 'pasteReady', 'id': id, 'ok': true});
+    await tester.pump();
+    expect(sent, hasLength(10));
+    if (tester.testTextInput.isVisible) {
+      await tester.tap(find.byKey(const Key('session.keybar.backspace')));
+      expect(sent.last, {'type': 'key', 'code': 'Backspace', 'down': false});
+      await tester.tap(find.byKey(const Key('session.hideKeyboard')));
+      await tester.pump();
+    }
+  }, variant: mobile);
+
+  testWidgets('paste from the selection menu preserves the selection and rejects failed writes', (
+    tester,
+  ) async {
+    mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await announcePasteAck(tester);
+    await tester.longPressAt(tester.getCenter(find.byKey(const Key('session.videoTap'))));
+    await tester.pump();
+    sent.clear();
+    await tester.tap(find.byKey(const Key('selection.paste')));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    sessionEvent({'type': 'pasteReady', 'id': link.commands.last['pasteId'], 'ok': false});
+    await tester.pump();
+    expect(sent, isEmpty);
+    expect(find.textContaining('Unable to send clipboard'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    expect(sent.map((e) => e['down']), [true, false]);
+  }, variant: mobile);
+
+  testWidgets('oversize multibyte paste is rejected whole and the next paste works', (tester) async {
+    final clipboard = mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester, onToggleLandscape: () {});
+    await announcePasteAck(tester);
+    clipboard.text = '字' * 350000;
+    final button = find.byKey(const Key('clipboard.paste'));
+    await tester.tap(button);
+    await tester.pump();
+    expect(find.textContaining('1 MiB'), findsOneWidget);
+    expect(sent, isEmpty);
+    expect(link.commands.where((c) => c['cmd'] == 'preparePaste'), isEmpty);
+    clipboard.text = '字' * 349525 + 'a';
+    await tester.tap(button);
+    await tester.pump();
+    final request = link.commands.last;
+    expect(request['cmd'], 'preparePaste');
+    expect(request['text'], clipboard.text);
+    sessionEvent({'type': 'pasteReady', 'id': request['pasteId'], 'ok': true});
+    await tester.pump();
+    expect(sent.map((e) => e['code']), ['MetaLeft', 'KeyV', 'KeyV', 'MetaLeft']);
+  });
+
+  testWidgets('new pointer target invalidates a late paste including queued Backspace', (tester) async {
+    mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester, onToggleLandscape: () {});
+    await announcePasteAck(tester);
+    await tester.tap(find.byKey(const Key('clipboard.paste')));
+    await tester.pump();
+    final id = link.commands.last['pasteId'];
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.tap(find.byKey(const Key('session.videoTap')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('clipboard.paste')));
+    await tester.pump();
+    final next = link.commands.last['pasteId'];
+    expect(next, isNot(id));
+    sessionEvent({'type': 'pasteReady', 'id': id, 'ok': true});
+    await tester.pump();
+    expect(sent.map((e) => e['type']), ['mouseMove', 'mouseButton', 'mouseButton']);
+    sent.clear();
+    sessionEvent({'type': 'pasteReady', 'id': next, 'ok': true});
+    await tester.pump();
+    expect(sent.map((e) => e['code']), ['MetaLeft', 'KeyV', 'KeyV', 'MetaLeft']);
+  });
+
+  testWidgets('a slow editability probe cannot reopen the menu after typing', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    final editable = Completer<bool?>();
+    await pumpPage(tester, onProbeTextTarget: (_) => editable.future);
+    await tester.tap(find.byKey(const Key('session.videoTap')));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    editable.complete(true);
+    await tester.pump();
+    expect(find.byKey(const Key('selection.paste')), findsNothing);
+    expect(tester.testTextInput.isVisible, isFalse);
+  }, variant: mobile);
+
+  testWidgets('timeout never triggers a blind paste or replays deletes on a new request', (tester) async {
+    mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester, onToggleLandscape: () {});
+    await announcePasteAck(tester);
+    final paste = find.byKey(const Key('clipboard.paste'));
+    await tester.tap(paste);
+    await tester.pump();
+    final stale = link.commands.last['pasteId'];
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.pump(const Duration(seconds: 9));
+    expect(sent, isEmpty);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.tapAt(const Offset(10, 90));
+    await tester.pump();
+    sent.clear();
+    await tester.tap(paste);
+    await tester.pump();
+    final next = link.commands.last['pasteId'];
+    expect(next, isNot(stale));
+    sessionEvent({'type': 'pasteReady', 'id': stale, 'ok': true});
+    await tester.pump();
+    expect(sent, isEmpty);
+    sessionEvent({'type': 'pasteReady', 'id': next, 'ok': true});
+    await tester.pump();
+    expect(sent.map((e) => e['code']), ['MetaLeft', 'KeyV', 'KeyV', 'MetaLeft']);
+  });
+
   testWidgets('video input surface exposes its remote viewport accessibility label', (
     tester,
   ) async {
@@ -431,6 +693,29 @@ void main() {
       <String, Object>{'type': 'key', 'code': 'Backspace', 'down': false},
       <String, Object>{'type': 'key', 'code': 'ArrowDown', 'down': true},
       <String, Object>{'type': 'key', 'code': 'ArrowDown', 'down': false},
+    ]);
+  });
+
+  testWidgets('explicit paste clears sticky modifiers before the next Backspace', (tester) async {
+    mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await announcePasteAck(tester);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('session.keybar.alt')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('session.keybar.paste')));
+    await tester.pump();
+    expect(sent.last, {'type': 'releaseAll'});
+    expect(input.pressedCodes, isEmpty);
+    sent.clear();
+    await tester.tap(find.byKey(const Key('session.keybar.backspace')));
+    expect(sent, isEmpty);
+    sessionEvent({'type': 'pasteReady', 'id': link.commands.last['pasteId'], 'ok': true});
+    await tester.pump();
+    expect(sent.map((e) => e['code']), [
+      'MetaLeft', 'KeyV', 'KeyV', 'MetaLeft', 'Backspace', 'Backspace',
     ]);
   });
 
@@ -863,7 +1148,7 @@ void main() {
     expect(tester.testTextInput.isVisible, isTrue);
   });
 
-  testWidgets('a tap skips the text-target probe while the Android keyboard is closed', (tester) async {
+  testWidgets('an editable Android tap offers paste and keeps the keyboard closed', (tester) async {
     coordinator = await buildConnectedCoordinator(tester, link);
     var probes = 0;
     await pumpPage(
@@ -876,9 +1161,10 @@ void main() {
     await tester.tap(find.byKey(const Key('session.videoTap')));
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump();
-    // The probe round-trip buys nothing here: the keyboard cannot auto-open
-    // on Android, and nothing needs closing either.
-    expect(probes, 0);
+    expect(probes, 1);
+    expect(find.byKey(const Key('selection.paste')), findsOneWidget);
+    expect(find.byKey(const Key('selection.copy')), findsNothing);
+    expect(tester.testTextInput.isVisible, isFalse);
   });
 
   testWidgets('session chrome auto-hides after 3s idle', (tester) async {

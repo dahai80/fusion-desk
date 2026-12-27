@@ -87,6 +87,7 @@ impl Place {
             | HostMsg::Camera { .. }
             | HostMsg::Annotation { .. }
             | HostMsg::TextTarget { .. }
+            | HostMsg::PasteReady { .. }
             | HostMsg::TextAreas { .. }
             | HostMsg::HostMute { .. }
             | HostMsg::ViewOnly { .. }
@@ -302,6 +303,7 @@ mod tests {
 
     fn hello(name: &str) -> HostMsg {
         HostMsg::Hello(HostHello {
+            paste_ack: false,
             hostname: "PC".into(),
             os: "test".into(),
             version: "0".into(),

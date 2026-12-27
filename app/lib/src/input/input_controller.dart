@@ -134,6 +134,8 @@ final class InputController extends ChangeNotifier {
     VideoRect get videoRect => _mapper.videoRect;
     Size get videoSize => _mapper.videoSize;
     bool get selecting => _selecting;
+    RemotePoint? _selectionAnchor;
+    RemotePoint? get selectionAnchor => _selectionAnchor;
     bool get zoomed => _zoom > 1;
     Duration get longPressDelay => Duration(milliseconds: _gestures.longPressMs);
     List<InputEvent> startWordSelection(int pointer) => _translate(_gestures.startWordSelection(pointer));
@@ -193,8 +195,27 @@ final class InputController extends ChangeNotifier {
     }
 
     List<InputEvent> pointerUp(int pointer, Offset position, int timeMs) {
-        return _translate(_gestures.up(pointer, position.dx, position.dy, timeMs));
+        final outputs = _gestures.up(pointer, position.dx, position.dy, timeMs);
+        _selectionAnchor = null;
+        for (final output in outputs) {
+            if (output is GestureSelectWord) {
+                _selectionAnchor = _mapper.toRemote(output.position);
+            } else if (output is GestureSelectionEnd && _selecting) {
+                _selectionAnchor = _mapper.toRemoteClamped(position);
+            }
+        }
+        return _translate(outputs);
     }
+
+    /// The menu can outlive a keyboard resize. Use the original normalized
+    /// click position even if the video has since moved on the phone.
+    static List<InputEvent> selectWord(MouseMoveInput at) => <InputEvent>[
+        at,
+        for (var i = 0; i < 2; i++) ...[
+            const MouseButtonInput(button: 'left', down: true),
+            const MouseButtonInput(button: 'left', down: false),
+        ],
+    ];
 
     List<InputEvent> pointerCancel(int pointer) {
         return _translate(_gestures.cancel(pointer));
@@ -275,6 +296,7 @@ final class InputController extends ChangeNotifier {
         _ime?.cancelComposition();
         _pressed.clear();
         _selecting = false;
+        _selectionAnchor = null;
         _gestures.reset();
         return const <InputEvent>[ReleaseAllInput()];
     }
@@ -329,12 +351,7 @@ final class InputController extends ChangeNotifier {
                 case GestureSelectWord(:final position):
                     final remote = _mapper.toRemote(position);
                     if (remote == null) break;
-                    events.add(MouseMoveInput(x: remote.x, y: remote.y));
-                    for (var i = 0; i < 2; i++) {
-                        events
-                          ..add(const MouseButtonInput(button: 'left', down: true))
-                          ..add(const MouseButtonInput(button: 'left', down: false));
-                    }
+                    events.addAll(selectWord(MouseMoveInput(x: remote.x, y: remote.y)));
                 case GestureSelectionStart(:final position, :final word):
                     final remote = _mapper.toRemote(position);
                     if (remote == null) break;
