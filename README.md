@@ -1,5 +1,8 @@
 # fusion-desk
 
+
+Part of the **Fusion** ecosystem: local-first AI infrastructure for Apple Silicon. Local-first remote desktop over Headscale/WireGuard: zero public ports, fail-closed security. macOS host; Web & mobile clients incl. HarmonyOS (in testing). Apache 2.0. Explore the full stack on the [dahai80 GitHub profile](https://github.com/dahai80).
+<!-- readme-search-keywords -->
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/badge/Release-v0.4.3-0f172a)](https://github.com/dahai80/fusion-desk/releases)
 [![Clients](https://img.shields.io/badge/Clients-Web_%7C_Android_%7C_iOS_%7C_HarmonyOS*_-0284c7)](#platform-support)
