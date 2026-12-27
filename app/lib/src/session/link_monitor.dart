@@ -63,6 +63,14 @@ final class LinkMonitor {
     _record('First video packet overdue');
   }
 
+  void firstPicture() {
+    _record('First texture frame read by Flutter');
+  }
+
+  void recoverPicture({required bool manual}) {
+    _record(manual ? 'Manual video retry' : 'No texture frame, reopening video');
+  }
+
   void interrupted() {
     _record('Session interrupted');
   }
@@ -84,13 +92,16 @@ final class LinkMonitor {
 
   /// At most one application-level ping. The timer is independent of video
   /// arrival so a backed-up media socket can signal congestion by itself.
-  void start({required Future<Object?> Function() ping}) {
+  void start({required Future<Object?> Function() ping, void Function()? onFirstTimeout}) {
     pause();
     final epoch = _epoch;
     var busy = false;
+    var first = true;
     Future<void> probe() async {
       if (busy || epoch != _epoch) return;
       busy = true;
+      final initial = first;
+      first = false;
       final watch = Stopwatch()..start();
       try {
         await ping();
@@ -104,6 +115,7 @@ final class LinkMonitor {
         _rttMs = null;
         if (error is ConsoleRequestTimeout) {
           _record('Console RTT timeout');
+          if (initial) onFirstTimeout?.call();
         } else {
           _record('Console RTT unavailable');
         }

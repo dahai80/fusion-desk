@@ -81,6 +81,12 @@ class VideoPlugin private constructor(
                         result.success(accepted)
                     }
                 }
+                "renderedFrames" -> {
+                    // A still desktop might not submit another packet. Drain
+                    // pending output while waiting for the first surface read.
+                    decoder.drain()?.let { texture.setDefaultBufferSize(it.first, it.second) }
+                    result.success(if (decoder.hasRenderedFrame) 1 else 0)
+                }
                 "destroyTexture" -> result.success(null)
                 "dispose" -> {
                     decoder.dispose()

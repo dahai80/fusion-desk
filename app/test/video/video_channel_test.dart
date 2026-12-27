@@ -278,6 +278,25 @@ void main() {
             expect(controller.statistics.keyframeRequests, 2);
         });
 
+        test('fresh hardware session can recover after a failed previous decoder', () async {
+            channel.decodeResult = false;
+            for (var i = 1; i <= 5; i++) {
+                await submit(i, bytes: idrAnnexb);
+            }
+            expect(controller.statistics.terminal, isTrue);
+            controller.reset();
+            expect(controller.statistics.terminal, isTrue);
+            controller.beginSession();
+            channel.decodeResult = true;
+            await controller.start(const H264Config(width: 1920, height: 1080));
+            expect(controller.statistics.status, DecoderStatus.hardware);
+            expect((await submit(6, bytes: idrAnnexb)).accepted, isTrue);
+            controller.beginSession();
+            channel.startStatus = DecoderStatus.software;
+            await controller.start(const H264Config(width: 1920, height: 1080));
+            expect(controller.statistics.terminal, isTrue);
+        });
+
         test('repeated failures become terminal', () async {
             channel.decodeResult = false;
             for (var i = 1; i <= 5; i++) {

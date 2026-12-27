@@ -16,6 +16,9 @@ final class VideoTexture: NSObject, FlutterTexture {
     private var notifyPending = false
     private var pixelBuffer: CVPixelBuffer?
     private var released = false
+    private var bufferTicket = 0
+    private var reportedTicket = 0
+    var onFirstRead: ((Int) -> Void)?
 
     init(registry: FlutterTextureRegistry) {
         self.registry = registry
@@ -30,13 +33,14 @@ final class VideoTexture: NSObject, FlutterTexture {
         return texture
     }
 
-    func publish(_ buffer: CVPixelBuffer) {
+    func publish(_ buffer: CVPixelBuffer, ticket: Int = 0) {
         lock.lock()
-        guard !released else {
+        guard !released, ticket >= bufferTicket else {
             lock.unlock()
             return
         }
         pixelBuffer = buffer
+        bufferTicket = ticket
         let shouldNotify = !notifyPending
         notifyPending = true
         lock.unlock()
@@ -56,6 +60,14 @@ final class VideoTexture: NSObject, FlutterTexture {
         lock.lock()
         defer { lock.unlock() }
         guard !released, let pixelBuffer else { return nil }
+        // Decode admission and even textureFrameAvailable do not establish
+        // that Flutter has consumed this frame. Notify once per foreground
+        // view, only after the raster thread asks for a real buffer.
+        if bufferTicket > reportedTicket {
+            let ticket = bufferTicket
+            reportedTicket = ticket
+            DispatchQueue.main.async { [weak self] in self?.onFirstRead?(ticket) }
+        }
         return Unmanaged.passRetained(pixelBuffer)
     }
 
@@ -65,6 +77,7 @@ final class VideoTexture: NSObject, FlutterTexture {
         released = true
         pixelBuffer = nil
         lock.unlock()
+        onFirstRead = nil
         registry.unregisterTexture(textureId)
         let id = textureId
         Self.logger.info("texture released id=\(id)")

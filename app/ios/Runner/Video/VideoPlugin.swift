@@ -17,8 +17,8 @@ final class VideoPlugin: NSObject {
     init(texture: VideoTexture) {
         self.texture = texture
         super.init()
-        decoder.onFrame = { [weak texture] buffer in
-            texture?.publish(buffer)
+        decoder.onFrame = { [weak texture] buffer, ticket in
+            texture?.publish(buffer, ticket: ticket)
         }
     }
 
@@ -28,6 +28,9 @@ final class VideoPlugin: NSObject {
         let channel = FlutterMethodChannel(
             name: channelName, binaryMessenger: registrar.messenger(),
         )
+        texture.onFirstRead = { ticket in
+            channel.invokeMethod("picturePresented", arguments: ticket)
+        }
         channel.setMethodCallHandler(VideoPlugin(texture: texture).handle)
         Self.logger.info("video bridge registered textureId=\(texture.textureId)")
     }
@@ -90,11 +93,12 @@ final class VideoPlugin: NSObject {
             result(FlutterError(code: "video", message: "decode requires frame bytes", details: nil))
             return
         }
+        let ticket = args["pictureTicket"] as? Int ?? 0
         queue.async { [weak self] in
             guard let self = self else { return }
             let units = self.parser.feed(data)
             for unit in units {
-                self.decoder.submit(unit)
+                self.decoder.submit(unit, ticket: ticket)
             }
             self.decoder.drain()
             // A decode malfunction marks the decoder terminal; the error makes
