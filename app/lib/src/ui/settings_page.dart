@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../platform/update_bridge.dart';
 import '../session/connection_settings.dart';
 import 'components.dart';
 import 'localization.dart';
 import 'theme.dart';
+import 'update_dialog.dart';
 
 /// Result of a live TLS probe against the edited endpoint: the leaf
 /// digest shown to the operator plus the DER bytes enrolled for strict
@@ -20,11 +22,13 @@ final class SettingsPage extends StatefulWidget {
         required this.store,
         required this.strings,
         required this.onVerifyFingerprint,
+        this.updates,
         super.key,
     });
 
     final ConnectionSettingsStore store;
     final UiStrings strings;
+    final UpdateBridge? updates;
     final Future<CertProbe?> Function(Uri endpoint) onVerifyFingerprint;
 
     @override
@@ -32,6 +36,7 @@ final class SettingsPage extends StatefulWidget {
 }
 
 final class _SettingsPageState extends State<SettingsPage> {
+    late final _updates = widget.updates ?? UpdateBridge.forDevice();
     final _endpoint = TextEditingController();
     final _cert = TextEditingController();
     final _code = TextEditingController();
@@ -176,6 +181,23 @@ final class _SettingsPageState extends State<SettingsPage> {
                     ? ListView(
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         children: [
+                            if (_updates case final updates?) ...[
+                                GroupedCard(children: [
+                                    SettingsRow(
+                                        rowKey: const Key('settings.checkUpdates'),
+                                        label: strings.checkUpdates,
+                                        leading: Icon(Icons.system_update_alt,
+                                            color: Theme.of(context).colorScheme.primary),
+                                        onTap: () => showDialog<void>(
+                                            context: context,
+                                            builder: (_) => UpdateDialog(
+                                                strings: strings, updates: updates,
+                                            ),
+                                        ),
+                                    ),
+                                ]),
+                                const SizedBox(height: 16),
+                            ],
                             GroupedCard(
                                 title: strings.settingsServerGroup,
                                 children: [

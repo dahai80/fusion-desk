@@ -198,6 +198,16 @@ The **browser console remains the production controller**. In parallel, a shared
 - **iOS**: the simulator builds and reaches the sign-in UI.
 - **Developer-focused mobile UX**: whole-gesture pinch-vs-scroll disambiguation, single-connection multi-display switching, system-IME passthrough for navigation keys, and a key bar above the keyboard (`Esc`, `Tab`, atomic `Shift+Tab`, latching Ctrl/Alt/Cmd, arrows).
 
+### Manual app updates
+
+Open **Settings → Check for updates** on the sign-in screen. Only a tap contacts [GitHub Releases](https://github.com/dahai80/fusion-desk/releases). The app shows the installed version and build, then looks for a newer stable release with a matching mobile package. It never sends the gateway URL, credentials or pairing data to GitHub.
+
+- **Android** — Download the APK, open it and confirm the system prompt. Updating in place requires the same application ID and signing key.
+- **iOS** — Use a configured [SideStore](https://docs.sidestore.io/docs/advanced/url-schema) to sign and install the IPA, or download it for manual signing. Device-specific personal builds are skipped.
+- **HarmonyOS** — Download a matching signed HAP and use your deployment tools. A device-specific signature must include your phone. Unsigned HAPs are skipped.
+
+If there is no compatible package, the release notes are still available. This feature first requires installing a build that includes it.
+
 ### One-tap QR and deep-link import
 
 After fusion-desk is installed and running on your Mac, generate a one-tap import link and QR code:

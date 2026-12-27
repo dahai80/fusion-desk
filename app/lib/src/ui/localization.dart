@@ -114,6 +114,56 @@ final class UiStrings {
     String get closeLabel => _pick('Close', '关闭');
 
     String get settingsTitle => _pick('Settings', '设置');
+    String get checkUpdates => _pick('Check for updates', '检查更新');
+    String get updateTitle => _pick('App update', '应用更新');
+    String get checkingUpdates => _pick('Checking for updates…', '正在检查更新…');
+    String installedVersion(String version, String build) =>
+        _pick('Installed $version ($build)', '当前版本 $version（$build）');
+    String availableVersion(String tag, String size) =>
+        _pick('Update to $tag · $size MB', '可更新到 $tag · $size MB');
+    String get upToDate => _pick('No newer stable version.', '暂无更新的稳定版。');
+    String noUpdatePackage(String tag) => _pick(
+        '$tag is out. No compatible update is available for this app yet.',
+        '$tag 已发布，暂时没有匹配当前应用的更新包。',
+    );
+    String get releaseNotes => _pick('Release notes', '查看发布说明');
+    String get allReleases => _pick('GitHub releases', '打开 GitHub 发布页');
+    String get downloadApk => _pick('Download APK', '下载 APK');
+    String get downloadHap => _pick('Download signed HAP', '下载已签名 HAP');
+    String get downloadIpa => _pick('Download IPA', '下载 IPA');
+    String get openSideStore => _pick('Open in SideStore', '用 SideStore 安装');
+    String get sideStoreHint => _pick(
+        'Use your configured SideStore to sign and install this IPA.',
+        '请使用已配置的 SideStore 签名并安装此 IPA。',
+    );
+    String get sideStoreUnavailable => _pick(
+        'Could not open SideStore. You can download the IPA for manual signing.',
+        '无法打开 SideStore，可以下载 IPA 后自行签名安装。',
+    );
+    String get apkHint => _pick(
+        'Open the downloaded APK and confirm the update in Android. The signing key must match.',
+        '下载后打开 APK，在系统中确认更新。覆盖安装需要签名一致。',
+    );
+    String get hapHint => _pick(
+        'Install the HAP with your HarmonyOS deployment tools. The signature must cover this device.',
+        '请用鸿蒙部署工具安装 HAP，签名需适用于这台设备。',
+    );
+    String get updateUnavailable => _pick(
+        'Could not reach GitHub. Check your connection and retry.',
+        '无法连接 GitHub，请检查网络后重试。',
+    );
+    String get updateRateLimited => _pick(
+        'GitHub has limited requests. Try again later.', 'GitHub 请求过于频繁，请稍后重试。',
+    );
+    String get updateInvalid => _pick(
+        'Could not read the release list.', '无法读取有效的发布信息。',
+    );
+    String get updateVersionUnknown => _pick(
+        'Could not read the installed version.', '无法读取当前应用版本。',
+    );
+    String get updateOpenFailed => _pick(
+        'Could not open the link. Copy it to your browser.', '无法打开链接，请复制到浏览器打开。',
+    );
     String get settingsServerGroup => _pick('Server', '服务器');
     String get settingsSessionGroup => _pick('Session', '会话');
     String get settingsEndpoint => _pick('Gateway URL', '网关地址');

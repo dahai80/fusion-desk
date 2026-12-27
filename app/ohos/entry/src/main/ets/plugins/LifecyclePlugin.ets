@@ -5,7 +5,7 @@ import {
   MethodChannel,
   MethodResult
 } from '@ohos/flutter_ohos';
-import { common } from '@kit.AbilityKit';
+import { bundleManager, common } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 
 const TAG = 'LifecyclePlugin';
@@ -31,6 +31,35 @@ export class LifecyclePlugin implements MethodCallHandler {
     }
 
     onMethodCall(call: MethodCall, result: MethodResult): void {
+        if (call.method === 'appVersion') {
+            try {
+                const info = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
+                const values = new Map<string, string>();
+                values.set('version', info.versionName);
+                values.set('build', info.versionCode.toString());
+                values.set('bundle', info.name);
+                result.success(values);
+            } catch (_) {
+                result.success(null);
+            }
+            return;
+        }
+        if (call.method === 'openUpdate') {
+            const url = (call.argument('url') as string) ?? '';
+            const valid = /^https:\/\/github\.com\/dahai80\/fusion-desk\/releases(\/tag\/v?\d+\.\d+\.\d+|\/download\/v?\d+\.\d+\.\d+\/fusion-desk-[A-Za-z0-9.-]+-signed\.hap)?$/;
+            if (!valid.test(url)) {
+                result.success(false);
+                return;
+            }
+            try {
+                this.context.openLink(url, { appLinkingOnly: false })
+                    .then(() => result.success(true))
+                    .catch(() => result.success(false));
+            } catch (_) {
+                result.success(false);
+            }
+            return;
+        }
         if (call.method === 'setObscurePreviews') {
             const enabled = (call.argument('enabled') as boolean) ?? true;
             this.setObscure(enabled, result);
