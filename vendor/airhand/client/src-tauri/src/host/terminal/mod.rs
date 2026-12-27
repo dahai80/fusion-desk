@@ -177,6 +177,7 @@ impl Platform for TerminalSession {
         let (hostname, os) = crate::sysinfo::host_identity();
         info!(session_id = self.session_id, "terminal session starting");
         self.out.send(&HostMsg::Hello(HostHello {
+            paste_ack: false,
             hostname,
             os,
             version: config::VERSION.to_string(),

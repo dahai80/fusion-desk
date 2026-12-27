@@ -166,6 +166,8 @@ final class SessionCoordinator {
 
     void _resetVideoTransport() {
         _finishTextProbe(null);
+        _finishPaste(false);
+        _pasteAck = false;
         _monitor?.stop();
         _manualRevision++;
         _acks.reset();
@@ -233,6 +235,12 @@ final class SessionCoordinator {
 
     Future<void> _selectionQueue = Future<void>.value();
     final RemoteClipboardCache _clipboard = RemoteClipboardCache();
+    int _remoteClipboardRevision = 0;
+    int get remoteClipboardRevision => _remoteClipboardRevision;
+    bool _pasteAck = false;
+    int _pasteId = 0;
+    Completer<bool>? _pasteReply;
+    Timer? _pasteTimeout;
     final StreamController<SessionViewState> _states =
         StreamController<SessionViewState>.broadcast();
     final StreamController<String> _diagnostics =
@@ -284,8 +292,6 @@ final class SessionCoordinator {
     int get generation => _generation;
 
     /// Returns the latest remote clipboard text, or null when unavailable.
-    /// Nothing is written to the OS clipboard implicitly; the platform layer
-    /// copies explicitly on the Receive action.
     String? receiveRemoteText() {
         return _clipboard.hasText ? _clipboard.latest : null;
     }
@@ -397,7 +403,10 @@ final class SessionCoordinator {
             debugPrint('clipboard: local push could not read system clipboard: $error');
             return;
         }
-        if (generation != _generation || !_connected || _disposed || _paused) return;
+        if (generation != _generation || !_connected || _disposed || _paused ||
+            _pasteReply != null) {
+            return;
+        }
         final text = data?.text;
         if (text == null || text.isEmpty) {
             debugPrint('clipboard: local push skipped, clipboard empty');
@@ -415,12 +424,18 @@ final class SessionCoordinator {
         }
     }
 
+    static bool exceedsClipboardLimit(String text) =>
+        text.length > RemoteClipboardCache.maxUtf8Bytes ||
+        utf8.encode(text).length > RemoteClipboardCache.maxUtf8Bytes;
+
     /// The controller acknowledges queueing, not the destination pasteboard write.
     Future<bool> sendLocalText(String text) async {
         final sid = _sessionId;
         final link = _link;
         if (sid == 0 || link == null || !link.open || text.isEmpty ||
-            utf8.encode(text).length > RemoteClipboardCache.maxUtf8Bytes) return false;
+            exceedsClipboardLimit(text)) {
+            return false;
+        }
         try {
             await link.sendCommand(
                 <String, Object>{'cmd': 'clipboard', 'sid': sid, 'text': text},
@@ -432,6 +447,55 @@ final class SessionCoordinator {
             _diag('clipboard send failed');
             return false;
         }
+    }
+
+    void _finishPaste(bool written) {
+        _pasteTimeout?.cancel();
+        _pasteTimeout = null;
+        final pending = _pasteReply;
+        _pasteReply = null;
+        pending?.complete(written);
+    }
+
+    // A new touch can move the insertion point before the write completes.
+    // Free the slot immediately. Late receipts use a different request id.
+    void cancelPaste() => _finishPaste(false);
+
+    // Explicit paste must wait for the host writer, not just the controller's
+    // bulk queue. Never retry the shortcut on a late, failed or missing reply.
+    Future<bool> preparePaste(String text) async {
+        final link = _link;
+        final sid = _sessionId;
+        final gen = _generation;
+        if (_disposed || _paused || !_connected || link == null || !link.open ||
+            sid == 0 || text.isEmpty || _pasteReply != null ||
+            exceedsClipboardLimit(text)) {
+            return false;
+        }
+        if (!_pasteAck) {
+            // Legacy installations only acknowledge queueing.
+            if (!await sendLocalText(text)) return false;
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+            return gen == _generation && _connected && !_paused && !_disposed &&
+                link.open && link == _link && sid == _sessionId;
+        }
+        final id = _pasteId = _pasteId == 0xffffffff ? 1 : _pasteId + 1;
+        final pending = _pasteReply = Completer<bool>();
+        _pasteTimeout = Timer(const Duration(seconds: 8), () => _finishPaste(false));
+        try {
+            link.sendNotification(<String, Object>{
+                'cmd': 'preparePaste', 'sid': sid, 'pasteId': id, 'text': text,
+            });
+        } on Object {
+            _finishPaste(false);
+        }
+        final written = await pending.future;
+        if (!written || gen != _generation || !_connected || _paused || _disposed ||
+            !link.open || link != _link || sid != _sessionId) {
+            return false;
+        }
+        if (Platform.operatingSystem != 'ohos') _pushedClipboard = text;
+        return true;
     }
 
     /// Serializes display selections: each switch completes its releaseAll +
@@ -499,6 +563,7 @@ final class SessionCoordinator {
             return false;
         }
         _finishTextProbe(null);
+        _finishPaste(false);
         final events = input.releaseAll();
         _diag('selecting remote display $index on stream 0');
         try {
@@ -614,6 +679,7 @@ final class SessionCoordinator {
 
     void onAppBackground() {
         _finishTextProbe(null);
+        _finishPaste(false);
         _paused = true;
         _monitor?.pause();
         _videoWatchdog?.cancel();
@@ -898,6 +964,16 @@ final class SessionCoordinator {
         final type = event['type'];
         if (type == 'event') {
             final inner = event['event'];
+            if (inner is Map && event['ch'] == connectChannel && inner['type'] == 'hello') {
+                _pasteAck = inner['pasteAck'] == true;
+            }
+            if (inner is Map && inner['type'] == 'pasteReady') {
+                if (_connected && !_paused && event['ch'] == connectChannel &&
+                    inner['id'] is int && inner['id'] == _pasteId && inner['ok'] is bool) {
+                    _finishPaste(inner['ok'] as bool);
+                }
+                return;
+            }
             if (inner is Map && inner['type'] == 'textTarget') {
                 if (_connected && !_paused && event['ch'] == connectChannel &&
                     inner['id'] is int && inner['id'] == _textId && inner['editable'] is bool) {
@@ -979,7 +1055,9 @@ final class SessionCoordinator {
             return;
         }
         debugPrint('clipboard: remote text received, ${text.length} chars');
-        if (!_clipboard.store(text) || Platform.operatingSystem == 'ohos') return;
+        if (!_clipboard.store(text)) return;
+        _remoteClipboardRevision++;
+        if (Platform.operatingSystem == 'ohos') return;
         if (_suppressNextAutoWrite) {
             // Our connect push is newer than this pre-session host push; only
             // refresh the cache so Paste local and Copy remote stay correct.

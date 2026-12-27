@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import type { RemoteSession } from "@vendor/lib/session.ts";
 import { IconKeyboard } from "@vendor/components/Icons.tsx";
-import { t } from "@vendor/lib/i18n.ts";
+import { t, useLang } from "@vendor/lib/i18n.ts";
 import { isDoubleTap, pinchZoom, type TapPoint } from "../lib/pinch.ts";
 import { nextTextId, watchTextAreas } from "../lib/text-areas.ts";
 
@@ -16,6 +16,12 @@ const HINT_WINDOW_MS = 1800;
 const HINT_VISIBLE_MS = 4000;
 type Point = { clientX: number; clientY: number };
 type Marker = Point & { kind: "tap" | "hold" | "keyboard"; id: number };
+type EditTarget = Point & {
+    kind: "word" | "selection" | "caret";
+    sid: RemoteSession["sid"];
+    x: number;
+    y: number;
+};
 type Probe = {
     id: number;
     retry?: number;
@@ -42,6 +48,14 @@ const midpoint = (a: Point, b: Point) => ({
 // toolbar, annotation, mouse and pen events on their original paths.
 export function TouchGestures({ s, children }: { s: RemoteSession; children: ReactNode }) {
     const ref = useRef<HTMLDivElement>(null);
+    const zh = useLang() === "zh";
+    const [edit, setEdit] = useState<EditTarget | null>(null);
+    const [pasteError, setPasteError] = useState<"failed" | "tooLarge">();
+    useLayoutEffect(() => {
+        if (!pasteError) return;
+        const timer = window.setTimeout(() => setPasteError(undefined), 2300);
+        return () => clearTimeout(timer);
+    }, [pasteError]);
     const [marker, setMarker] = useState<Marker | null>(null);
 
     useLayoutEffect(() => {
@@ -58,6 +72,22 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
         let recheckTimer: number | undefined;
         let target: Probe | null = null;
         const areas = watchTextAreas(s, () => points.size > 0);
+
+        function offer(at: Point, kind: EditTarget["kind"], rect = s.screen.getBoundingClientRect()) {
+            if (s.mode !== "desktop" || !s.canCaptureKeyboard || startSession !== s.sid) return;
+            if (!rect.width || !rect.height) return;
+            setEdit({
+                clientX: at.clientX, clientY: at.clientY, kind, sid: s.sid,
+                x: (at.clientX - rect.left) / rect.width,
+                y: (at.clientY - rect.top) / rect.height,
+            });
+        }
+
+        function dismiss() {
+            setEdit(null);
+            setPasteError(undefined);
+            s.cancelTouchPaste();
+        }
 
         function forgetTarget() {
             clearTimeout(recheckTimer);
@@ -100,14 +130,17 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
             if (t.predicted) {
                 // Only a point hit may enable plaintext. A stale rectangle
                 // must not close a keyboard the user has started using.
-                if (editable) s.input.onIme?.({ type: "privacy", plain: preview });
+                if (editable) {
+                    s.input.onIme?.({ type: "privacy", plain: preview });
+                    if (!t.typing) offer(start, "caret", t.rect);
+                }
                 else if (!t.typing) s.screen.focus({ preventScroll: true });
                 return;
             }
             if (!editable || t.focus !== document.activeElement || s.input.imeFocused) return;
             if (t.trusted && elapsed < AUTO_WINDOW_MS && navigator.userActivation?.isActive !== false) {
                 s.openKeyboard(preview);
-                if (s.input.imeFocused) return;
+                if (s.input.imeFocused) return offer(start, "caret", t.rect);
             }
             mark("keyboard", HINT_VISIBLE_MS);
         };
@@ -122,6 +155,7 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
         }
 
         function cancel() {
+            dismiss();
             stopSingle();
             points.clear();
             pinch = null;
@@ -231,6 +265,15 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
             }
             if (mode === "drag") {
                 if (!s.input.touchMouse(e, "up")) s.input.releaseAll();
+                else offer(e, "selection");
+                mode = "pending";
+                return;
+            }
+            if (mode === "held" && distance(e, start) < SLOP) {
+                // Holding an icon or resting a finger must not open it. A
+                // stationary press offers word selection as an explicit tap.
+                stopSingle();
+                offer(start, "word");
                 mode = "pending";
                 return;
             }
@@ -253,6 +296,7 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
             if (t.ready) {
                 forgetTarget();
                 s.openKeyboard(t.preview);
+                offer(start, "caret", t.rect);
                 return;
             }
             const released = performance.now();
@@ -274,8 +318,12 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
         const controller = new AbortController();
         let sid = s.sid;
         let wasInteractive = s.canCaptureKeyboard;
+        let shown = s.shown, displays = s.displays;
         const unsubscribe = s.subscribe(() => {
-            if (s.sid !== sid || s.annotating || s.state !== "live" || (wasInteractive && !s.canCaptureKeyboard)) cancel();
+            if (s.sid !== sid || shown !== s.shown || displays !== s.displays
+                || s.annotating || s.state !== "live" || (wasInteractive && !s.canCaptureKeyboard)) cancel();
+            shown = s.shown;
+            displays = s.displays;
             sid = s.sid;
             wasInteractive = s.canCaptureKeyboard;
         });
@@ -290,8 +338,9 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
         root.addEventListener("lostpointercapture", lost, capture);
         window.addEventListener("blur", cancel, { signal: controller.signal });
         document.addEventListener("visibilitychange", cancel, capture);
-        document.addEventListener("wheel", () => { areas.clear(); forgetTarget(); }, capture);
+        document.addEventListener("wheel", () => { dismiss(); areas.clear(); forgetTarget(); }, capture);
         const inputStarted = (e: Event) => {
+            setEdit(null);
             areas.clear();
             if (target?.predicted && !(e instanceof KeyboardEvent && ["Enter", "Tab", "Escape"].includes(e.key))) {
                 target.typing = true;
@@ -301,7 +350,9 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
             document.addEventListener(event, inputStarted, capture);
         }
         document.addEventListener("pointerdown", (e) => {
-            if (!points.size && !(e.target as Element).closest(".touch-keyboard")) {
+            if (!points.size && !(e.target as Element).closest(".touch-keyboard, .touch-edit-menu")) {
+                if (!(e.target as Element).closest(".keybar")) dismiss();
+                else setEdit(null);
                 forgetTarget();
                 mark();
                 if (e.pointerType !== "touch" || !s.screen.contains(e.target as Node)) {
@@ -319,10 +370,49 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
         };
     }, [s]);
 
+    function act(action: "word" | "copy" | "paste") {
+        setEdit(null);
+        if (!edit || !s.canCaptureKeyboard || edit.sid !== s.sid) return;
+        if (action === "word") {
+            // The keyboard may have moved the video after the caret tap.
+            const rect = s.screen.getBoundingClientRect();
+            const at = { clientX: rect.left + edit.x * rect.width, clientY: rect.top + edit.y * rect.height };
+            s.input.releaseAll();
+            if (s.input.touchMouse(at, "tap") && s.input.touchMouse(at, "tap")) {
+                setEdit({ ...edit, ...at, kind: "selection" });
+            }
+        } else if (action === "copy") {
+            s.sendCombo([s.hostPlatform === "mac" ? "MetaLeft" : "ControlLeft", "KeyC"]);
+        } else {
+            void s.pasteFromTouch().then(setPasteError);
+        }
+    }
+
     const position = marker && { left: marker.clientX, top: marker.clientY };
     return (
         <div ref={ref} style={{ display: "contents" }}>
             {children}
+            {edit && (
+                <div className="touch-edit-menu" role="group" aria-label={zh ? "文字操作" : "Text actions"}
+                    style={{
+                        left: "clamp(86px, " + edit.clientX + "px, 100% - 86px)",
+                        top: "clamp(32px, " + (edit.clientY < 84 ? edit.clientY + 50 : edit.clientY - 50) + "px, 100% - 32px)",
+                    }} onPointerDown={e => e.preventDefault()}>
+                    {edit.kind === "selection" ? (
+                        <button onClick={() => act("copy")}>{zh ? "复制" : "Copy"}</button>
+                    ) : (
+                        <button onClick={() => act("word")}>{zh ? "选择文字" : "Select word"}</button>
+                    )}
+                    {edit.kind !== "word" && (
+                        <button onClick={() => act("paste")}>{zh ? "粘贴" : "Paste"}</button>
+                    )}
+                </div>
+            )}
+            {pasteError && <div className="touch-edit-error" role="status">
+                {pasteError === "tooLarge"
+                    ? (zh ? "文字超过 1 MiB，请分段粘贴" : "Text exceeds 1 MiB. Paste it in smaller parts.")
+                    : (zh ? "未能粘贴，请检查剪贴板和连接" : "Could not paste. Check clipboard access and connection.")}
+            </div>}
             {marker && position && (marker.kind === "keyboard" ? (
                 <button className="touch-keyboard" style={{
                     left: `clamp(24px, ${marker.clientX}px, 100% - 24px)`,

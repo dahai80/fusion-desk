@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/services.dart' hide TextInput;
 
 import '../input/ime_bridge.dart';
 import '../input/input_controller.dart';
@@ -15,6 +15,7 @@ import 'components.dart';
 import 'localization.dart';
 import 'theme.dart';
 import 'scroll_wheel.dart';
+import 'session_edit_menu.dart';
 
 /// Live remote session view: fullscreen video texture with iOS-style overlay
 /// chrome (safety code, clipboard, IME, disconnect) that auto-hides after 3 s
@@ -71,7 +72,10 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   MouseMoveInput? _tapTarget;
   bool _chromeVisible = true;
   bool _wheel = false;
-  bool _pasting = false;
+  ({double x, double y, bool selected})? _editTarget;
+  List<InputEvent>? _afterPaste;
+  int _queuedTextLength = 0;
+  bool _copying = false;
   bool _keyboardVisible = false;
   int _textRevision = 0;
   bool _autoKeyboard = false;
@@ -88,13 +92,15 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     _imeClient = SystemImeClient(
       ime: widget.ime,
       input: widget.input,
-      onInputEvents: widget.onInputEvents,
+      onInputEvents: _send,
       onClosed: _handleKeyboardClosed,
     );
     _sessionStates = widget.coordinator.states.listen((state) {
       if (!mounted) return;
       if (state is! SessionConnected) {
         _holdTimer?.cancel();
+        _editTarget = null;
+        _cancelPaste();
         _wheel = false;
         _invalidateTextCheck();
         _hideKeyboard(releaseInput: false);
@@ -113,10 +119,8 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     _invalidateTextCheck();
     _chromeTimer?.cancel();
     _holdTimer?.cancel();
+    _cancelPaste();
     _imeClient.close();
-    if (widget.input.selecting) {
-      widget.onInputEvents(widget.input.releaseAll());
-    }
     _hardwareFocus.dispose();
     // Pop keeps the session alive (keep-alive handoff), but held keys and
     // latched modifiers must not leak to the host while the page is gone.
@@ -273,6 +277,9 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) {
+      _holdTimer?.cancel();
+      _dismissEditMenu();
+      if (state != AppLifecycleState.inactive) _cancelPaste();
       _invalidateTextCheck();
     } else if (_autoKeyboard) {
       _watchFocus();
@@ -282,12 +289,6 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   // A focus report alone can refer to the old field after tapping a button.
   // Only a hit at the actual click position can open the keyboard.
   Future<void> _followTap(MouseMoveInput point) async {
-    // On Android the keyboard only opens from the keyboard button, so while
-    // it is closed a tap needs no text-target probe: nothing can auto-open
-    // and nothing needs closing. Skip the network round-trip.
-    if (defaultTargetPlatform == TargetPlatform.android && !_keyboardVisible) {
-      return;
-    }
     final probe = widget.onProbeTextTarget;
     if (probe == null) return;
     final revision = _textRevision;
@@ -298,14 +299,16 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
       return;
     }
     if (editable == true) {
-      // iOS keeps the mainstream auto-keyboard behavior. On Android the
-      // keyboard must only come up when the keyboard button is tapped; a
-      // tap is a click on the remote view and nothing else.
+      // A confirmed field offers text actions at the caret on every platform.
+      // Only iOS opens the system keyboard automatically.
+      if (!widget.ime.composing) {
+        setState(() => _editTarget = (x: point.x, y: point.y, selected: false));
+      }
       if (defaultTargetPlatform == TargetPlatform.iOS) {
         _autoKeyboard = true;
         if (!_keyboardVisible) _showKeyboard();
       }
-    } else if (editable == false) {
+    } else if (editable == false && defaultTargetPlatform == TargetPlatform.iOS) {
       _handleKeyboardClosed();
       return;
     }
@@ -333,6 +336,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   }
 
   void _toggleKeyboard() {
+    _dismissEditMenu();
     _invalidateTextCheck();
     _autoKeyboard = false;
     if (_keyboardVisible) {
@@ -363,6 +367,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     _hardwareFocus.requestFocus();
     _latchedModifiers.clear();
     setState(() {
+      _editTarget = null;
       _keyboardVisible = false;
       _chromeVisible = _wheel;
     });
@@ -380,6 +385,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     _latchedModifiers.clear();
     _send(widget.input.releaseAll());
     setState(() {
+      _editTarget = null;
       _keyboardVisible = false;
       _chromeVisible = true;
     });
@@ -459,7 +465,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   };
 
   bool _handleImePassthroughKeyEvent(KeyEvent event) {
-    if (!_imePassthroughKeys.contains(event.logicalKey)) {
+    if (widget.ime.composing || !_imePassthroughKeys.contains(event.logicalKey)) {
       return false;
     }
     debugPrint('session: IME passthrough key ${event.logicalKey.keyLabel}');
@@ -467,18 +473,17 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     return true;
   }
 
-  /// Sends a real modifier+key shortcut to the host, e.g. Cmd+C or Cmd+V.
-  /// The host keeps modifier keys sticky, so the plain key event in between
-  /// carries the command flag and lands on the focused Mac app. Raw key
-  /// events bypass the IME tracker on purpose: the shortcut must fire even
-  /// while the system keyboard is composing.
-  void _sendShortcut(String modifier, String key) {
-    _send(<InputEvent>[
+  // Keep the entire chord in one input batch, independent of IME state.
+  List<InputEvent> _clipboardShortcut(String key) {
+    final state = widget.coordinator.currentState;
+    final os = state is SessionConnected ? state.info.hostOs.toLowerCase() : '';
+    final modifier = os.startsWith('windows') || os.startsWith('linux') ? 'ControlLeft' : 'MetaLeft';
+    return <InputEvent>[
       KeyInput(code: modifier, down: true),
       KeyInput(code: key, down: true),
       KeyInput(code: key, down: false),
       KeyInput(code: modifier, down: false),
-    ]);
+    ];
   }
 
   void _clipboardNotice(String message, {SnackBarAction? action}) {
@@ -503,19 +508,54 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     }
   }
 
+  void _dismissEditMenu() {
+    if (_editTarget != null && mounted) setState(() => _editTarget = null);
+  }
+
+  void _selectWord() {
+    final target = _editTarget;
+    if (!_online || target == null || target.selected) return;
+    // Start a new click sequence. The original caret click must not turn
+    // this double-click into a paragraph selection.
+    _latchedModifiers.clear();
+    _imeClient.resetEditingContext();
+    _send([
+      ...widget.input.releaseAll(),
+      ...InputController.selectWord(MouseMoveInput(x: target.x, y: target.y)),
+    ]);
+    setState(() => _editTarget = (x: target.x, y: target.y, selected: true));
+  }
+
+  void _clearClipboardModifiers() {
+    if (_latchedModifiers.isEmpty) return;
+    // A held Option or Command changes the meaning of Paste and Backspace.
+    setState(_latchedModifiers.clear);
+    _send(widget.input.releaseAll());
+  }
+
   Future<void> _copyRemote() async {
-    if (!_online) return;
+    if (!_online || _copying || _afterPaste != null) return;
+    _dismissEditMenu();
+    _clearClipboardModifiers();
+    _copying = true;
+    try {
+      await _copySelection();
+    } finally {
+      _copying = false;
+    }
+  }
+
+  Future<void> _copySelection() async {
     final generation = widget.coordinator.generation;
-    debugPrint('session: copy tapped, injecting Cmd+C');
-    _sendShortcut('MetaLeft', 'KeyC');
-    // The host notices the clipboard change on its next poll and pushes the
-    // new text; adopt the first push that differs from what we already had.
-    final before = widget.coordinator.receiveRemoteText();
+    debugPrint('session: copy tapped');
+    final before = widget.coordinator.remoteClipboardRevision;
+    _send(_clipboardShortcut('KeyC'));
+    // A new copy can have exactly the same text as the previous selection.
     for (var i = 0; i < 15; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
       if (!mounted || !_online || generation != widget.coordinator.generation) return;
       final text = widget.coordinator.receiveRemoteText();
-      if (text != null && text.isNotEmpty && text != before) {
+      if (text != null && text.isNotEmpty && widget.coordinator.remoteClipboardRevision != before) {
         await _saveCopy(text);
         debugPrint('session: copy adopted pushed text, ${text.length} chars');
         return;
@@ -537,52 +577,56 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     );
   }
 
+  void _cancelPaste() {
+    if (_afterPaste == null) return;
+    _afterPaste = null;
+    widget.coordinator.cancelPaste();
+  }
+
   Future<void> _pasteLocal() async {
-    if (!_online || _pasting) return;
-    _pasting = true;
+    if (!_online || _afterPaste != null) return;
+    _dismissEditMenu();
+    _clearClipboardModifiers();
+    _imeClient.resetEditingContext();
+    _queuedTextLength = 0;
+    final pending = _afterPaste = <InputEvent>[];
     try {
-      await _sendPaste();
+      await _sendPaste(pending);
     } finally {
-      _pasting = false;
+      if (identical(_afterPaste, pending)) _afterPaste = null;
     }
   }
 
-  Future<void> _sendPaste() async {
+  Future<void> _sendPaste(List<InputEvent> pending) async {
     final generation = widget.coordinator.generation;
+    bool current() => mounted && _online && generation == widget.coordinator.generation &&
+        identical(_afterPaste, pending);
     ClipboardData? data;
     try {
       data = await readPasteText();
       if (data == null) return;
     } on Object {
-      if (mounted) {
-        _clipboardNotice(widget.strings.clipboardDenied);
-      }
+      if (current()) _clipboardNotice(widget.strings.clipboardDenied);
       return;
     }
-    if (!mounted || !_online || generation != widget.coordinator.generation) return;
+    if (!current()) return;
     final text = data.text;
-    debugPrint(
-      'session: paste tapped, local clipboard '
-      '${text == null ? 'unreadable' : '${text.length} chars'}',
-    );
     if (text == null || text.isEmpty) {
-      if (mounted) {
-        _clipboardNotice(widget.strings.clipboardEmptyLocal);
-      }
+      _clipboardNotice(widget.strings.clipboardEmptyLocal);
       return;
     }
-    final accepted = await widget.coordinator.sendLocalText(text);
-    if (!mounted || !_online || generation != widget.coordinator.generation) return;
+    final accepted = await widget.coordinator.preparePaste(text);
+    if (!current()) return;
     if (!accepted) {
-      _clipboardNotice(widget.strings.pasteFailed);
+      _clipboardNotice(SessionCoordinator.exceedsClipboardLimit(text)
+          ? widget.strings.pasteTooLarge
+          : widget.strings.pasteFailed);
       return;
     }
-    // Give the host a moment to write the Mac clipboard before the Cmd+V
-    // lands, otherwise the focused app pastes the previous content.
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    if (!mounted || !_online || generation != widget.coordinator.generation) return;
-    debugPrint('session: paste injecting Cmd+V, ${text.length} chars');
-    _sendShortcut('MetaLeft', 'KeyV');
+    // Release Command before the first queued Backspace. A failed paste must
+    // never turn a queued delete into an edit of the previously focused text.
+    _afterPaste = null;
+    _send([..._clipboardShortcut('KeyV'), ...pending]);
   }
 
   @override
@@ -891,6 +935,8 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                 padding: EdgeInsets.zero,
                 onSelected: (index) {
                   if (index != displays.current) {
+                    _cancelPaste();
+                    _dismissEditMenu();
                     _invalidateTextCheck();
                     // The display switch already releases held input.
                     if (_autoKeyboard) _hideKeyboard(releaseInput: false);
@@ -1072,6 +1118,14 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
           children: [
             Expanded(child: shortcuts),
             IconButton(
+              key: const Key('session.keybar.backspace'),
+              tooltip: widget.strings.backspace,
+              onPressed: () => _tapKey(LogicalKeyboardKey.backspace),
+              color: Colors.white,
+              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+              icon: const Icon(Icons.backspace_outlined, size: 21),
+            ),
+            IconButton(
               key: const Key('session.hideKeyboard'),
               tooltip: widget.strings.hideKeyboard,
               onPressed: _hideKeyboard,
@@ -1089,13 +1143,15 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     return LayoutBuilder(
       builder: (context, constraints) {
         widget.input.layout(constraints.biggest);
-        return Semantics(
+        final surface = Semantics(
           container: true,
           label: 'Remote desktop video',
           child: Listener(
             key: const Key('session.videoTap'),
             behavior: HitTestBehavior.opaque,
             onPointerDown: (event) {
+              _cancelPaste();
+              _dismissEditMenu();
               _invalidateTextCheck();
               _chromeTimer?.cancel();
               _holdTimer?.cancel();
@@ -1135,11 +1191,17 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                 event.timeStamp.inMilliseconds,
               );
               _send(events);
-              if (events case [
+              final point = widget.input.selectionAnchor;
+              if (_online && point != null) {
+                _imeClient.resetEditingContext();
+                setState(() => _editTarget = (x: point.x, y: point.y, selected: true));
+                _watchFocus();
+              } else if (events case [
                 final MouseMoveInput point,
                 MouseButtonInput(button: 'left', down: true),
                 MouseButtonInput(button: 'left', down: false),
               ]) {
+                _imeClient.resetEditingContext();
                 unawaited(_followTap(point));
               } else {
                 _watchFocus();
@@ -1218,14 +1280,56 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
             ),
           ),
         );
+        final edit = _editTarget;
+        final rect = widget.input.videoRect;
+        final safe = MediaQuery.paddingOf(context);
+        return Stack(fit: StackFit.expand, children: [
+          surface,
+          if (edit != null && _online)
+            SessionEditMenu(
+              anchor: Offset(rect.left + rect.width * edit.x, rect.top + rect.height * edit.y),
+              insets: EdgeInsets.fromLTRB(
+                safe.left + 8,
+                _keyboardVisible ? 4 : safe.top + 56,
+                safe.right + 8,
+                _keyboardVisible ? 4 : safe.bottom + 40,
+              ),
+              strings: widget.strings,
+              onSelectWord: _selectWord,
+              onCopy: edit.selected ? () => unawaited(_copyRemote()) : null,
+              onPaste: () => unawaited(_pasteLocal()),
+            ),
+        ]);
       },
     );
   }
 
   void _send(List<InputEvent> events) {
-    if (events.isNotEmpty) {
-      widget.onInputEvents(events);
+    if (events.isEmpty) return;
+    _dismissEditMenu();
+    if (events.first is KeyInput || events.first is TextInput) {
+      _invalidateTextCheck();
+      _watchFocus();
+      final pending = _afterPaste;
+      if (pending != null) {
+        // Bound the batch below the 64 KiB control-frame limit. On overflow
+        // cancel the whole edit instead of replaying only part of a chord.
+        for (final event in events.whereType<TextInput>()) {
+          _queuedTextLength += event.text.length;
+        }
+        if (pending.length + events.length > 512 || _queuedTextLength > 12 * 1024) {
+          _cancelPaste();
+          _latchedModifiers.clear();
+          widget.onInputEvents(widget.input.releaseAll());
+          _clipboardNotice(widget.strings.pasteFailed);
+          return;
+        }
+        pending.addAll(events);
+        return;
+      }
+    } else {
+      _cancelPaste();
     }
+    widget.onInputEvents(events);
   }
-
 }

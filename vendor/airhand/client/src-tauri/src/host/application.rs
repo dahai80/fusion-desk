@@ -228,6 +228,7 @@ impl Platform for Application {
         let (hostname, os) = crate::sysinfo::host_identity();
         let codecs = tokio::task::spawn_blocking(super::encoder::available_codecs).await?;
         self.senders.out.send(&HostMsg::Hello(HostHello {
+            paste_ack: false,
             hostname,
             os,
             version: crate::config::VERSION.into(),

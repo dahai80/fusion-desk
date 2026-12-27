@@ -183,6 +183,7 @@ impl Platform for Phone {
         {
             let info = sh.info.lock().unwrap();
             self.out.send(&HostMsg::Hello(HostHello {
+                paste_ack: false,
                 hostname: info.hostname.clone(),
                 os: info.os.clone(),
                 version: info.version.clone(),

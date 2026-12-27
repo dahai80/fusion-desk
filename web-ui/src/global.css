@@ -137,6 +137,42 @@
     box-shadow: 0 0 0 1px rgb(0 0 0 / 45%), 0 2px 8px rgb(0 0 0 / 25%);
     background: rgb(30 118 255 / 15%);
 }
+.touch-edit-menu, .touch-edit-error {
+    position: fixed;
+    display: flex;
+    z-index: 26;
+    translate: -50% -50%;
+    max-width: calc(100% - 16px);
+    overflow: hidden;
+    color: #fff;
+    background: rgb(38 38 42 / 96%);
+    border-radius: 13px;
+    box-shadow: 0 3px 14px rgb(0 0 0 / 26%);
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+.touch-edit-menu button {
+    flex: 1 1 auto;
+    min-width: 76px;
+    min-height: 44px;
+    padding: 0 14px;
+    border: none;
+    color: inherit;
+    background: transparent;
+    font-size: 15px;
+    white-space: nowrap;
+    touch-action: manipulation;
+}
+.touch-edit-menu button + button { border-inline-start: 1px solid rgb(255 255 255 / 20%); }
+.touch-edit-menu button:active { background: rgb(255 255 255 / 16%); }
+.touch-edit-error {
+    left: 50%;
+    top: 26%;
+    width: max-content;
+    padding: 10px 16px;
+    font-size: 14px;
+    pointer-events: none;
+}
 .touch-marker { pointer-events: none; }
 .touch-marker.hold {
     width: 58px;

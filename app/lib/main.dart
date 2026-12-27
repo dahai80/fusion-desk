@@ -414,12 +414,6 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         debugPrint('video: display switch confirmed display=$pending epoch=$_mediaEpoch');
     }
 
-    void _onViewportChanged() {
-        if (mounted) {
-            setState(() {});
-        }
-    }
-
     /// Codec admission for the native decoder. Overridable in tests; the
     /// production default rejects H.265 on iOS, whose VideoPlugin decodes
     /// H.264 only - admitting HEVC there would report readiness over a
@@ -719,11 +713,9 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
                     textureId: _textureId,
                     readStatistics: () => _video.statistics,
                     onInputEvents: _sendInput,
-                    onProbeTextTarget: defaultTargetPlatform == TargetPlatform.iOS
-                        ? (point) => _pendingDisplay == null
-                            ? _coordinator.probeTextTarget(point)
-                            : Future<bool?>.value()
-                        : null,
+                    onProbeTextTarget: (point) => _pendingDisplay == null
+                        ? _coordinator.probeTextTarget(point)
+                        : Future<bool?>.value(),
                     onSelectDisplay: (index) {
                         unawaited(_selectDisplay(index));
                     },

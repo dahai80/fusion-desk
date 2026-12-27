@@ -590,6 +590,7 @@ export interface TextArea {
 export type SessionEvent =
   | {
       type: "hello";
+      pasteAck?: boolean;
       hostname: string;
       os: string;
       version: string;
@@ -630,6 +631,7 @@ export type SessionEvent =
   | { type: "notice"; notice: RemoteNotice }
   /** 被控端复制的文本（只有网页版会收到，由 backend/web.ts 处理） */
   | { type: "clipboard"; text: string }
+  | { type: "pasteReady"; id: number; ok: boolean }
   /** 被控端能不能接本机的麦克风：会话开始时一次，之后有变化再来；对方的版本旧时没有。detail：出错时的技术信息 */
   | { type: "mic"; state: MicState; detail: string | null }
   | { type: "camera"; generation: number; state: CameraState }
@@ -730,6 +732,7 @@ export type Command =
   | { cmd: "extend"; sid: number; on: boolean }
   /** 把这里复制的文本发给被控端（网页版：浏览器自己读剪贴板） */
   | { cmd: "clipboard"; sid: number; text: string }
+  | { cmd: "preparePaste"; sid: number; pasteId: number; text: string }
   /** 打开 / 关闭剪贴板同步 */
   | { cmd: "clipboardSync"; sid: number; enabled: boolean }
   /** 这里的剪贴板换成了文件以外的东西：之前公告的文件不再是最新的（网页版） */

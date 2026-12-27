@@ -5,6 +5,7 @@ declare global {
     interface Window {
         fixture: {
             events: InputEvent[];
+            writes: { id: number; length: number }[];
             areaRequests: number[];
             focusRequests: number[];
             immediateMatch?: boolean;
@@ -14,7 +15,8 @@ declare global {
                 mode: string;
                 setScaleMode(mode: string, zoom?: number): void;
                 shown: number[];
-                onEvent(event: { type: "textTarget"; id: number; editable: boolean; preview?: boolean }
+                onEvent(event: { type: "pasteReady"; id: number; ok: boolean }
+                    | { type: "textTarget"; id: number; editable: boolean; preview?: boolean }
                     | { type: "textAreas"; id: number; areas: TextArea[] }): void;
             };
         };
@@ -451,6 +453,93 @@ test.describe("touch gestures", () => {
         expect(await sent(page)).toEqual([]);
     });
 
+    test("a stationary hold can select a word and copy without a third click", async ({ page }) => {
+        await pointer(page, "pointerdown");
+        await expect(page.locator(".touch-marker.hold")).toBeVisible();
+        await pointer(page, "pointerup");
+        await page.locator(".touch-edit-menu").getByText("Select word").tap();
+        await page.locator(".touch-edit-menu").getByText("Copy").tap();
+        await expect(page.locator(".touch-edit-menu")).toHaveCount(0);
+        const events = await sent(page);
+        expect(events.filter(e => e.type === "mouseButton").map(e => e.down)).toEqual([true, false, true, false]);
+        expect(events.filter(e => e.type === "key").map(e => e.code)).toEqual(["MetaLeft", "KeyC", "KeyC", "MetaLeft"]);
+    });
+
+    test("a confirmed field allows explicit word selection at the caret", async ({ page }) => {
+        await confirmedTap(page, true);
+        await page.locator(".touch-edit-menu").getByText("Select word").tap();
+        const events = await sent(page);
+        const positions = events.filter(e => e.type === "mouseMove");
+        expect(positions).toHaveLength(3);
+        expect(positions[2].x).toBeCloseTo(positions[0].x, 3);
+        expect(positions[2].y).toBeCloseTo(positions[0].y, 3);
+        await expect(page.locator(".touch-edit-menu").getByText("Copy")).toBeVisible();
+        await page.keyboard.press("Backspace");
+        await expect(page.locator(".touch-edit-menu")).toHaveCount(0);
+    });
+
+    test("text over the UTF-8 clipboard limit is rejected without sending a paste", async ({ page }) => {
+        await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+            configurable: true, value: { readText: async () => "字".repeat(350000) },
+        }));
+        await confirmedTap(page, true);
+        await page.locator(".touch-edit-menu").getByText("Paste").tap();
+        await expect(page.locator(".touch-edit-error")).toContainText("1 MiB");
+        expect(await page.evaluate(() => window.fixture.writes)).toHaveLength(0);
+        expect((await sent(page)).filter(e => e.type === "key")).toHaveLength(0);
+    });
+
+    for (const outcome of ["ready", "failed", "other target"] as const) {
+        test("a large touch paste orders soft-keyboard deletes on " + outcome, async ({ page }) => {
+            await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+                configurable: true, value: { readText: async () => "远程输入👋".repeat(30000) },
+            }));
+            await confirmedTap(page, true);
+            await page.locator(".touch-edit-menu").getByText("Paste").tap();
+            await expect.poll(() => page.evaluate(() => window.fixture.writes.length)).toBe(1);
+            const write = await page.evaluate(() => window.fixture.writes[0]);
+            expect(write.length).toBe(180000);
+            await expect(page.locator(field)).toBeFocused();
+            await page.locator(field).evaluate(el => {
+                const field = el as HTMLTextAreaElement;
+                for (let i = 0; i < 3; i++) {
+                    field.dispatchEvent(new InputEvent("beforeinput", {
+                        inputType: "deleteContentBackward", cancelable: false, bubbles: true,
+                    }));
+                    field.value = "";
+                    field.dispatchEvent(new InputEvent("input", { inputType: "deleteContentBackward", bubbles: true }));
+                    if (field.value.length !== 1 || field.selectionStart !== 1) throw Error("Missing guard");
+                }
+            });
+            if (outcome === "other target") await page.locator(".remote-canvas").tap();
+            await page.evaluate(id => window.fixture.s.onEvent({ type: "pasteReady", id: id + 1, ok: true }), write.id);
+            expect((await sent(page)).filter(e => e.type === "key")).toHaveLength(0);
+            await page.evaluate(({ id, ok }) => window.fixture.s.onEvent({ type: "pasteReady", id, ok }),
+                { id: write.id, ok: outcome !== "failed" });
+            const keys = (await sent(page)).filter(e => e.type === "key");
+            if (outcome === "ready") {
+                expect(keys.map(e => e.code)).toEqual(["MetaLeft", "KeyV", "KeyV", "MetaLeft", ...Array(6).fill("Backspace")]);
+                expect(keys.map(e => e.down)).toEqual([true, true, false, false, true, false, true, false, true, false]);
+            } else {
+                expect(keys).toEqual([]);
+                if (outcome === "failed") await expect(page.locator(".touch-edit-error")).toBeVisible();
+            }
+        });
+    }
+
+    test("an Android keyboard sending keydown and a non-cancelable input deletes once", async ({ page }) => {
+        await confirmedTap(page, false);
+        await page.locator(field).evaluate(el => {
+            el.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }));
+            el.dispatchEvent(new InputEvent("beforeinput", { inputType: "deleteContentBackward", bubbles: true }));
+            el.dispatchEvent(new InputEvent("input", { inputType: "deleteContentBackward", bubbles: true }));
+            el.dispatchEvent(new InputEvent("input", { inputType: "deleteContentForward", bubbles: true }));
+        });
+        const keys = (await sent(page)).filter(e => e.type === "key");
+        expect(keys.map(e => e.code)).toEqual(["Backspace", "Backspace", "Delete", "Delete"]);
+        expect(keys.map(e => e.down)).toEqual([true, false, true, false]);
+    });
+
     test("a delayed answer after panning or cancellation is ignored", async ({ page }) => {
         await zoomIn(page);
         await pointer(page, "pointerdown");
@@ -480,6 +569,11 @@ test.describe("touch gestures", () => {
         const moves = events.filter(e => e.type === "mouseMove");
         expect(moves[0].x).toBeLessThan(moves.at(-1)!.x);
         await expect(page.locator(field)).not.toBeFocused();
+        await expect(page.locator(".touch-edit-menu").getByText("Paste")).toBeVisible();
+        await page.locator(".touch-edit-menu").getByText("Copy").tap();
+        const afterCopy = await sent(page);
+        expect(afterCopy.filter(e => e.type === "mouseButton")).toHaveLength(2);
+        expect(afterCopy.filter(e => e.type === "key").map(e => e.code)).toEqual(["MetaLeft", "KeyC", "KeyC", "MetaLeft"]);
     });
 
     for (const reason of ["pointercancel", "lostpointercapture", "blur", "second finger"]) {

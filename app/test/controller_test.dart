@@ -226,7 +226,11 @@ void main() {
         await tap.moveBy(const Offset(13, 5));
         await tap.up();
         await tester.pump();
-        final events = link.commands.singleWhere((c) => c['cmd'] == 'input')['events'] as List;
+        final batches = link.commands.where((c) => c['cmd'] == 'input').map((c) => c['events'] as List);
+        final events = batches.singleWhere((batch) => batch.first['type'] == 'mouseMove');
+        final probe = batches.singleWhere((batch) => batch.first['type'] == 'probeTextTarget').single;
+        expect(probe['x'], events.first['x']);
+        expect(probe['y'], events.first['y']);
         expect(events[0]['type'], 'mouseMove');
         expect(events[0]['x'], closeTo((point.dx - rect.left) / rect.width, 0.0001));
         expect(events[0]['y'], closeTo((point.dy - rect.top) / rect.height, 0.0001));

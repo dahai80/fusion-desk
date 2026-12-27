@@ -114,3 +114,20 @@ keycode, up/down state, and the combined modifier flags. No behavior
 changes; production code paths and wire formats are untouched.
 `third_party/airhand-files.sha256` is regenerated against the patched
 tree after each documented patch.
+
+### Fusion Desk touch editing and clipboard write acknowledgements
+The airhand-proto session and framing modules add an optional desktop
+capability and two messages for preparing a paste on the bulk lane and
+returning its result on the control lane. The airhand-link controller,
+console, host dispatch and queues translate the messages and keep view-only
+sessions read-only. Desktop, application, terminal and mobile hello
+constructors advertise support only for the desktop writer.
+
+In client/src-tauri/src, clipboard.rs and host/session.rs acknowledge
+completed current writes and distinguish another copy of identical text
+from a write echo. host/input/macos.rs carries the click count through a
+drag and clears the click sequence on input release. In client/src/lib,
+api.ts, backend/web.ts and session.ts coordinate explicit browser paste
+and keyboard ordering. local-ime.ts also handles edit notifications from
+keyboards that cannot cancel beforeinput. The source manifest records the
+patched files.

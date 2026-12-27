@@ -29,15 +29,20 @@ Android builds run through `scripts/build-mobile-android.sh` (analyze, shared te
 | Tap the desktop | Click at the touched position, including while zoomed |
 | Pinch | Zoom around the fingers, up to 8×. Lift to keep the view or pinch inward to return to fit |
 | Drag one finger | Pan the enlarged image. At fit, move the remote pointer |
-| Hold for half a second and release | Double-click to select a word in apps that support it |
-| Hold for half a second, then drag | Select a range with the remote left button held |
+| Tap a field confirmed by macOS Accessibility | Select a word or paste at the caret. iOS can open the keyboard automatically |
+| Hold for half a second and release | Select a word in editors that support double-click, then choose Copy or Paste |
+| Hold for half a second, then drag | Extend the selection with the left button held. Lift to show Copy and Paste |
 | Tap or scroll with two fingers | Right-click or scroll on the remote Mac |
 
-The hide-keyboard button stays at the right edge of the shortcut row above the keyboard. A short-lived ring marks the mapped click point. It indicates local touch recognition, not remote execution.
+The shortcut row keeps Backspace and Hide keyboard within reach. Backspace edits uncommitted Chinese composition locally. After a paste, the keyboard retains only a short local editing context so that holding Backspace continues to produce delete events. A brief ring marks where the app mapped the tap.
+
+Clipboard actions require an interactive session and an editor that supports the corresponding shortcuts. Text is limited to 1 MiB in UTF-8. On HarmonyOS, approve the system paste action when prompted. The client never extracts text from pixels.
 
 iOS starts with Balanced quality (30 fps, 4 Mbps, 1080p short-side cap). You can switch to Smooth for 60 fps. A reconnect preserves the selected quality. The client acknowledges video on receipt independently of decoding. If decoding falls behind, it discards queued dependent frames and requests a fresh keyframe. Input goes out in ordered batches without consuming pending request slots.
 
 ## Protocol
+
+A desktop hello with `pasteAck: true` enables `preparePaste`. The console request uses `sid` and `pasteId`, leaving the outer reply ID independent. Text travels on the bulk lane. A matching `pasteReady` event on the session channel confirms the host clipboard write. Only then does the controller send the paste shortcut, release its modifier, and replay queued keyboard events. A failed write, changed target, disconnected session or eight-second timeout discards the pending edit. This receipt cannot confirm what a third-party editor did with the shortcut. Older hosts use the existing clipboard command with a short settling delay.
 
 `app/lib/src/protocol` parses the existing console JSON and media protocol. Media acknowledgement is receipt-time behavior: a structurally valid video packet is acknowledged even when its codec is unsupported, without waiting for native decoder admission, decoding, or painting. A session identifier is required before acknowledgement can be sent; only the latest sequence per stream is retained beforehand.
 

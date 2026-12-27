@@ -90,8 +90,16 @@ final class UiStrings {
     String get wheelDrag => _pick('Drag to scroll, hold to move', '上下滑动滚屏，长按拖动换位置');
     String get copied => _pick('Copied to this device', '已复制到手机');
     String get pasteFailed => _pick('Unable to send clipboard text. Try again.', '未能发送剪贴板文字，请重试。');
+    String get pasteTooLarge => _pick(
+        'Text exceeds 1 MiB. Paste it in smaller parts.',
+        '文字超过 1 MiB，请分段粘贴。',
+    );
     String get previousCopy => _pick('Use last copy', '使用上次复制');
     String get clipboardDenied => _pick('Allow clipboard access to paste text.', '请允许读取剪贴板后再粘贴。');
+    String get selectWord => _pick('Select word', '选择文字');
+    String get selectionCopy => _pick('Copy', '复制');
+    String get selectionPaste => _pick('Paste', '粘贴');
+    String get backspace => _pick('Backspace', '退格');
     String get clipboardCopy => _pick('Copy remote', '复制远端');
     String get clipboardPaste => _pick('Paste local', '粘贴本机');
     String get imeHint => _pick('Type text for the host', '输入要发送的文字');

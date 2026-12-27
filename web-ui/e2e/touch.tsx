@@ -12,11 +12,16 @@ import { KeyBar } from "../src/components/KeyBar.tsx";
 // Exercise the real session, layout, gesture and IME pipeline. Only the
 // network transport and decoded video are replaced.
 const events: InputEvent[] = [];
+const writes: { id: number; length: number }[] = [];
 const areaRequests: number[] = [];
 const focusRequests: number[] = [];
 const link = {
     view: () => ({ setLayout() {} }),
     command: async (c: Command) => {
+        if (c.cmd === "preparePaste") {
+            writes.push({ id: c.pasteId, length: c.text.length });
+            return;
+        }
         if (c.cmd !== "input") return;
         for (const event of c.events) {
             if (event.type === "probeTextFocus") {
@@ -37,11 +42,11 @@ const link = {
 } as unknown as SessionLink;
 const s = new RemoteSession({ server: "fixture", link }, "", presetSettings("balanced", "h264"));
 Object.assign(s, {
-    state: "live", sid: 7, hostPlatform: "mac",
+    state: "live", sid: 7, hostPlatform: "mac", pasteAck: true,
     displays: [{ width: 1920, height: 1080, x: 0, y: 0, index: 0, name: "Fixture", primary: true }],
     shown: [0], frames: [{ w: 1920, h: 1080 }],
 });
-Object.assign(window, { fixture: { s, events, areaRequests, focusRequests } });
+Object.assign(window, { fixture: { s, events, writes, areaRequests, focusRequests } });
 createRoot(document.getElementById("root")!).render(
     <div className="app"><main className="main">
         <TouchGestures s={s}><SessionView s={s} /></TouchGestures>

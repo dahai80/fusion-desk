@@ -228,6 +228,158 @@ void main() {
     ]);
   });
 
+  Map<String, Object?> deletion(String oldText, int start, int end) {
+    return <String, Object?>{
+      ...insertion(oldText, start, ''),
+      'deltaEnd': end,
+    };
+  }
+
+  test('the native keyboard can delete on a fresh connection and after every refill', () async {
+    final client = createClient()..show();
+    addTearDown(client.close);
+    for (var i = 0; i < 32; i++) {
+      final value = client.currentTextEditingValue!;
+      expect(value.text, isNotEmpty);
+      expect(value.selection, TextSelection.collapsed(offset: value.text.length));
+      expect(calls.lastWhere((call) => call.method == 'TextInput.setEditingState').arguments,
+          value.toJSON());
+      await sendDelta(deletion(value.text, value.text.length - 1, value.text.length));
+    }
+    expect(sent, [
+      for (var i = 0; i < 32; i++) ...[
+        {'type': 'key', 'code': 'Backspace', 'down': true},
+        {'type': 'key', 'code': 'Backspace', 'down': false},
+      ],
+    ]);
+    expect(input.pressedCodes, isEmpty);
+  });
+
+  test('a long IME paste is sent once and never becomes the keyboard shadow buffer', () async {
+    final client = createClient()..show();
+    addTearDown(client.close);
+    final original = client.currentTextEditingValue!.text;
+    final text = '中文👩🏽‍💻\n' * 10000;
+    await sendDelta(insertion(original, original.length, text));
+    expect(sent.single, {'type': 'text', 'text': text});
+    final after = client.currentTextEditingValue!;
+    expect(after.text.length, inInclusiveRange(1, 64));
+    await sendDelta(deletion(after.text, after.text.length - 1, after.text.length));
+    expect(sent.skip(1), [
+      {'type': 'key', 'code': 'Backspace', 'down': true},
+      {'type': 'key', 'code': 'Backspace', 'down': false},
+    ]);
+  });
+
+  test('one backspace per grapheme including emoji, flags and combining marks', () async {
+    final client = createClient()..show();
+    addTearDown(client.close);
+    for (final text in ['中', '👩🏽‍💻', '🇨🇳', 'e\u0301']) {
+      await sendDelta(insertion('', 0, text));
+      sent.clear();
+      await sendDelta(deletion(text, 0, text.length));
+      expect(sent, [
+        {'type': 'key', 'code': 'Backspace', 'down': true},
+        {'type': 'key', 'code': 'Backspace', 'down': false},
+      ]);
+    }
+  });
+
+  test('full editing states and platform delete actions work without delta callbacks', () {
+    final client = createClient()..show();
+    addTearDown(client.close);
+    final prefix = client.currentTextEditingValue!.text;
+    client.updateEditingValue(TextEditingValue(
+      text: '$prefix' '好',
+      selection: TextSelection.collapsed(offset: prefix.length + 1),
+    ));
+    client.updateEditingValue(TextEditingValue(
+      text: prefix,
+      selection: TextSelection.collapsed(offset: prefix.length),
+    ));
+    client.performSelector('deleteBackward:');
+    client.performSelector('deleteForward:');
+    expect(sent, [
+      {'type': 'text', 'text': '好'},
+      for (final code in ['Backspace', 'Backspace', 'Delete']) ...[
+        {'type': 'key', 'code': code, 'down': true},
+        {'type': 'key', 'code': code, 'down': false},
+      ],
+    ]);
+  });
+
+  test('snapshot replacement keeps graphemes and previously marked prefixes intact', () {
+    final client = createClient()..show();
+    addTearDown(client.close);
+    final prefix = client.currentTextEditingValue!.text;
+    void update(String text, {bool marked = false}) {
+      client.updateEditingValue(TextEditingValue(
+        text: prefix + text,
+        selection: TextSelection.collapsed(offset: prefix.length + text.length),
+        composing: marked
+            ? TextRange(start: prefix.length, end: prefix.length + text.length)
+            : TextRange.empty,
+      ));
+    }
+
+    update('👩🏽‍💻');
+    update('👩🏽‍🔧');
+    expect(sent, [
+      {'type': 'text', 'text': '👩🏽‍💻'},
+      {'type': 'key', 'code': 'Backspace', 'down': true},
+      {'type': 'key', 'code': 'Backspace', 'down': false},
+      {'type': 'text', 'text': '👩🏽‍🔧'},
+    ]);
+    client.resetEditingContext();
+    sent.clear();
+    update('hel', marked: true);
+    update('hello');
+    expect(sent.single, {'type': 'text', 'text': 'hello'});
+  });
+
+  test('late delete of an obsolete long keyboard shadow cannot flood the remote', () async {
+    final client = createClient()..show();
+    addTearDown(client.close);
+    final text = '临时长段落' * 10000;
+    await sendDelta(insertion('', 0, text));
+    sent.clear();
+    await sendDelta(deletion(text, 0, text.length));
+    expect(sent, [
+      {'type': 'key', 'code': 'Backspace', 'down': true},
+      {'type': 'key', 'code': 'Backspace', 'down': false},
+    ]);
+  });
+
+  test('replacing marked text keeps the guard local and preserves intentional spaces', () async {
+    final client = createClient()..show();
+    addTearDown(client.close);
+    final prefix = client.currentTextEditingValue!.text;
+    await sendDelta(insertion(prefix, 1, 'ni', composingBase: 1, composingExtent: 3));
+    const text = '你\u200b好';
+    client.updateEditingValueWithDeltas([
+      TextEditingDeltaReplacement(
+        oldText: prefix + 'ni',
+        replacementText: prefix + text,
+        replacedRange: const TextRange(start: 0, end: 3),
+        selection: const TextSelection.collapsed(offset: 4),
+        composing: TextRange.empty,
+      ),
+    ]);
+    expect(sent.single, {'type': 'text', 'text': text});
+  });
+
+  test('cancelling Chinese composition does not erase the remote character', () async {
+    final client = createClient()..show();
+    addTearDown(client.close);
+    final prefix = client.currentTextEditingValue!.text;
+    final n = prefix.length;
+    await sendDelta(insertion(prefix, n, 'ni', composingBase: n, composingExtent: n + 2));
+    await sendDelta(deletion('${prefix}ni', n, n + 2));
+    expect(sent, isEmpty);
+    expect(ime.composing, isFalse);
+    expect(client.currentTextEditingValue!.text, isNotEmpty);
+  });
+
   test('deleting committed text sends Backspace down and up', () async {
     final client = createClient();
     client.show();

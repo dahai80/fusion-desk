@@ -158,6 +158,10 @@ pub enum Request {
     },
     /// 控制端复制了文本（不会超过 [`airhand_proto::session::MAX_CLIPBOARD_TEXT`]）
     Clipboard(String),
+    PreparePaste {
+        id: u32,
+        text: String,
+    },
     /// 控制端复制了文件（见 [`crate::files`]）：放进本机剪贴板，本机有程序粘贴时才去取内容。
     /// 放好了（放不了也要）调用 [`crate::files::RemoteOffer::ready`]
     ClipboardFiles(crate::files::RemoteOffer),
@@ -958,6 +962,10 @@ mod tests {
                 events: click(),
             },
             ControllerMsg::Clipboard { text: "hi".into() },
+            ControllerMsg::PreparePaste {
+                id: 8,
+                text: "blocked".into(),
+            },
             ControllerMsg::Privacy { on: true },
             ControllerMsg::HostMute { on: true },
             ControllerMsg::Extend { on: true },
@@ -1124,6 +1132,11 @@ mod tests {
         })
         .await;
         h.send(ControllerMsg::Clipboard { text: "hi".into() }).await;
+        h.send(ControllerMsg::PreparePaste {
+            id: 8,
+            text: "中文👋".repeat(20_000),
+        })
+        .await;
         h.events.send(9).await.unwrap();
         assert!(matches!(
             h.received().await[..],
@@ -1150,6 +1163,10 @@ mod tests {
                 Call::Request(Request::Input(click())),
                 Call::Request(Request::Settings(fast().sanitized())),
                 Call::Request(Request::Clipboard("hi".into())),
+                Call::Request(Request::PreparePaste {
+                    id: 8,
+                    text: "中文👋".repeat(20_000),
+                }),
             ]
         );
         // 控制端断开：正常结束
