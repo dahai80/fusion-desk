@@ -30,11 +30,11 @@ Android builds run through `scripts/build-mobile-android.sh` (analyze, shared te
 | Pinch | Zoom around the fingers, up to 8×. Lift to keep the view or pinch inward to return to fit |
 | Drag one finger | Pan the enlarged image. At fit, move the remote pointer |
 | Tap a field confirmed by macOS Accessibility | Select a word or paste at the caret. iOS can open the keyboard automatically |
-| Hold for half a second and release | Select a word in editors that support double-click, then choose Copy or Paste |
-| Hold for half a second, then drag | Extend the selection with the left button held. Lift to show Copy and Paste |
+| Hold for half a second and release | Select a word in editors that support double-click, then use Copy or Paste in the bottom toolbar |
+| Hold for half a second, then drag | Extend the selection with the left button held. Lift to finish and keep the selection visible |
 | Tap or scroll with two fingers | Right-click or scroll on the remote Mac |
 
-The shortcut row keeps Backspace and Hide keyboard within reach. Backspace edits uncommitted Chinese composition locally. After a paste, the keyboard retains only a short local editing context so that holding Backspace continues to produce delete events. A brief ring marks where the app mapped the tap.
+Use Backspace on the system keyboard. The shortcut row keeps Copy, Paste, the arrow keys and Hide keyboard within reach. Backspace edits uncommitted Chinese composition locally. After a paste, the keyboard retains only a short local editing context so that holding Backspace continues to produce delete events. A brief ring marks where the app mapped the tap.
 
 Clipboard actions require an interactive session and an editor that supports the corresponding shortcuts. Text is limited to 1 MiB in UTF-8. On HarmonyOS, approve the system paste action when prompted. The client never extracts text from pixels.
 

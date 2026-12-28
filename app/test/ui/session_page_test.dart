@@ -345,10 +345,10 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('hold, drag, lift and copy without clicking through the menu', (tester) async {
+  testWidgets('hold and drag selects without a popup and toolbar copy preserves the selection', (tester) async {
     final clipboard = mockClipboard();
     coordinator = await buildConnectedCoordinator(tester, link);
-    await pumpPage(tester);
+    await pumpPage(tester, onToggleLandscape: () {});
     final surface = find.byKey(const Key('session.videoTap'));
     final finger = await tester.startGesture(tester.getCenter(surface));
     await tester.pump(const Duration(milliseconds: 510));
@@ -358,10 +358,12 @@ void main() {
     await finger.up();
     await tester.pump();
     expect(sent.last, {'type': 'mouseButton', 'button': 'left', 'down': false});
-    expect(find.byKey(const Key('selection.paste')), findsOneWidget);
+    expect(find.byKey(const Key('selection.copy')), findsNothing);
+    expect(find.byKey(const Key('selection.paste')), findsNothing);
+    expect(find.byKey(const Key('selection.word')), findsNothing);
     expect(tester.testTextInput.isVisible, isFalse);
     sent.clear();
-    await tester.tap(find.byKey(const Key('selection.copy')));
+    await tester.tap(find.byKey(const Key('clipboard.copy')));
     await tester.pump();
     expect(sent.map((e) => e['code']), ['MetaLeft', 'KeyC', 'KeyC', 'MetaLeft']);
     expect(find.byKey(const Key('selection.copy')), findsNothing);
@@ -371,7 +373,7 @@ void main() {
     expect(clipboard.text, '远端所选文字');
   }, variant: mobile);
 
-  testWidgets('stationary selection menu fits the viewport, cancels and never appears for pinch', (
+  testWidgets('holding near either edge, cancelling and pinching leave the desktop unobstructed', (
     tester,
   ) async {
     coordinator = await buildConnectedCoordinator(tester, link);
@@ -383,8 +385,8 @@ void main() {
     final paste = find.byKey(const Key('selection.paste'));
     await tester.longPressAt(texture.topLeft + const Offset(2, 5));
     await tester.pump();
-    expect(tester.getRect(copy).left, greaterThanOrEqualTo(8));
-    expect(tester.getRect(paste).right, lessThanOrEqualTo(336));
+    expect(copy, findsNothing);
+    expect(paste, findsNothing);
     final first = await tester.startGesture(texture.center);
     await tester.pump();
     expect(copy, findsNothing);
@@ -403,7 +405,8 @@ void main() {
     expect(paste, findsNothing);
     await tester.longPressAt(texture.centerRight - const Offset(3, 0));
     await tester.pump();
-    expect(tester.getRect(paste).right, lessThanOrEqualTo(336));
+    expect(copy, findsNothing);
+    expect(paste, findsNothing);
     await tester.tapAt(const Offset(4, 130));
     await tester.pump();
     expect(paste, findsNothing);
@@ -479,24 +482,26 @@ void main() {
     await tester.pump();
     expect(sent, hasLength(10));
     if (tester.testTextInput.isVisible) {
-      await tester.tap(find.byKey(const Key('session.keybar.backspace')));
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      expect(sent, hasLength(12));
       expect(sent.last, {'type': 'key', 'code': 'Backspace', 'down': false});
       await tester.tap(find.byKey(const Key('session.hideKeyboard')));
       await tester.pump();
     }
   }, variant: mobile);
 
-  testWidgets('paste from the selection menu preserves the selection and rejects failed writes', (
+  testWidgets('toolbar paste after a hold preserves the selection and rejects failed writes', (
     tester,
   ) async {
     mockClipboard();
     coordinator = await buildConnectedCoordinator(tester, link);
-    await pumpPage(tester);
+    await pumpPage(tester, onToggleLandscape: () {});
     await announcePasteAck(tester);
     await tester.longPressAt(tester.getCenter(find.byKey(const Key('session.videoTap'))));
     await tester.pump();
     sent.clear();
-    await tester.tap(find.byKey(const Key('selection.paste')));
+    expect(find.byKey(const Key('selection.paste')), findsNothing);
+    await tester.tap(find.byKey(const Key('clipboard.paste')));
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     sessionEvent({'type': 'pasteReady', 'id': link.commands.last['pasteId'], 'ok': false});
@@ -710,7 +715,7 @@ void main() {
     expect(sent.last, {'type': 'releaseAll'});
     expect(input.pressedCodes, isEmpty);
     sent.clear();
-    await tester.tap(find.byKey(const Key('session.keybar.backspace')));
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     expect(sent, isEmpty);
     sessionEvent({'type': 'pasteReady', 'id': link.commands.last['pasteId'], 'ok': true});
     await tester.pump();
@@ -725,6 +730,9 @@ void main() {
     await pumpPage(tester);
     await tester.tap(find.byKey(const Key('session.keyboard')));
     await tester.pump();
+    expect(find.byKey(const Key('session.keybar.backspace')), findsNothing);
+    expect(find.byIcon(Icons.backspace_outlined), findsNothing);
+    expect(find.byKey(const Key('session.hideKeyboard')), findsOneWidget);
     expect(find.byKey(const Key('session.keybar.copy')), findsOneWidget);
     expect(find.byKey(const Key('session.keybar.paste')), findsOneWidget);
     await tester.tap(find.byKey(const Key('session.keybar.copy')));
@@ -893,19 +901,26 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('session.keybar')), findsNothing);
     expect(find.byKey(const Key('session.keyboard')), findsNothing);
-    expect(find.textContaining('Keyboard paused'), findsOneWidget);
+    expect(find.textContaining('Input paused'), findsOneWidget);
     final before = batches;
     await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
     expect(batches, before);
   });
 
-  testWidgets('reconnect status is announced', (tester) async {
+  testWidgets('reconnecting masks a stale texture and consumes taps without feedback', (tester) async {
     coordinator = await buildConnectedCoordinator(tester, link);
     await pumpPage(tester);
     link.drop();
     await tester.pump();
     await tester.pump();
     expect(find.byKey(const Key('session.reconnecting')), findsOneWidget);
+    expect(find.byKey(const Key('session.offlineShield')), findsOneWidget);
+    expect(find.textContaining('Connected. Waiting'), findsNothing);
+    final before = batches;
+    await tester.tapAt(tester.getCenter(find.byKey(const Key('session.texture'))));
+    await tester.pump();
+    expect(batches, before);
+    expect(find.byKey(const Key('session.tapTarget')), findsNothing);
   });
 
   testWidgets('keyboard owns one compact action row with disconnect', (tester) async {

@@ -152,7 +152,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         sharedVideoLinkFactory: _mobileVideoLane ? () => _openConsole(sharedVideo: true) : null,
         identity: _identity,
         initialQuality: widget.preferredQuality ??
-            (Platform.isIOS ? iosInitialQuality : const QualitySettings()),
+            (Platform.isIOS ? iosInitialQuality : null),
         saveQuality: Platform.isIOS ? widget.settingsStore.saveIosQuality : null,
         monitorLink: _mobileVideoLane,
         requireRenderedVideo: _mobileVideoLane,

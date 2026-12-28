@@ -92,11 +92,16 @@ final class LinkMonitor {
 
   /// At most one application-level ping. The timer is independent of video
   /// arrival so a backed-up media socket can signal congestion by itself.
-  void start({required Future<Object?> Function() ping, void Function()? onFirstTimeout}) {
+  void start({
+    required Future<Object?> Function() ping,
+    void Function()? onFirstTimeout,
+    void Function()? onRepeatedTimeout,
+  }) {
     pause();
     final epoch = _epoch;
     var busy = false;
     var first = true;
+    var timeouts = 0;
     Future<void> probe() async {
       if (busy || epoch != _epoch) return;
       busy = true;
@@ -106,6 +111,7 @@ final class LinkMonitor {
       try {
         await ping();
         if (epoch != _epoch) return;
+        timeouts = 0;
         final elapsed = watch.elapsed;
         _rttMs = elapsed.inMilliseconds;
         final queueMs = timing.takePeakMs();
@@ -116,7 +122,9 @@ final class LinkMonitor {
         if (error is ConsoleRequestTimeout) {
           _record('Console RTT timeout');
           if (initial) onFirstTimeout?.call();
+          if (++timeouts >= 2) onRepeatedTimeout?.call();
         } else {
+          timeouts = 0;
           _record('Console RTT unavailable');
         }
       } finally {

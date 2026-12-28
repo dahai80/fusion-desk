@@ -752,8 +752,8 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
           children.add(
             StatusBanner(
               key: const Key('session.reconnecting'),
-              text: widget.strings.keyboardPaused,
-              semanticsLabel: widget.strings.keyboardPaused,
+              text: widget.strings.inputPaused,
+              semanticsLabel: widget.strings.inputPaused,
             ),
           );
         }
@@ -820,10 +820,18 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
               child: ValueListenableBuilder<PictureState>(
                 valueListenable: widget.coordinator.pictureState,
                 builder: (context, state, _) {
+                  // During transport loss the previous texture can still be
+                  // marked ready. Hide it and absorb touches until reconnected.
+                  if (!_online) {
+                    return const ColoredBox(
+                      key: Key('session.offlineShield'),
+                      color: Colors.black,
+                    );
+                  }
                   if (state == PictureState.ready) return const SizedBox.shrink();
                   // Keep the texture mounted behind the shield. Its raster read
                   // dismisses the shield, without leaking a previous desktop.
-                  final waiting = state == PictureState.waiting || !_online;
+                  final waiting = state == PictureState.waiting;
                   final text = switch (state) {
                     PictureState.noPackets => widget.strings.noScreenPackets,
                     PictureState.noOutput => widget.strings.noScreenPicture,
@@ -1175,14 +1183,6 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
           children: [
             Expanded(child: shortcuts),
             IconButton(
-              key: const Key('session.keybar.backspace'),
-              tooltip: widget.strings.backspace,
-              onPressed: () => _tapKey(LogicalKeyboardKey.backspace),
-              color: Colors.white,
-              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
-              icon: const Icon(Icons.backspace_outlined, size: 21),
-            ),
-            IconButton(
               key: const Key('session.hideKeyboard'),
               tooltip: widget.strings.hideKeyboard,
               onPressed: _hideKeyboard,
@@ -1248,10 +1248,10 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                 event.timeStamp.inMilliseconds,
               );
               _send(events);
-              final point = widget.input.selectionAnchor;
-              if (_online && point != null) {
+              if (_online && widget.input.selectionAnchor != null) {
+                // A hold already selected text on the Mac. Leave the desktop
+                // unobstructed and use the existing toolbar for copy/paste.
                 _imeClient.resetEditingContext();
-                setState(() => _editTarget = (x: point.x, y: point.y, selected: true));
                 _watchFocus();
               } else if (events case [
                 final MouseMoveInput point,

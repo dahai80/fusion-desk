@@ -212,7 +212,6 @@ export function KeyBar({ s }: { s: RemoteSession }) {
                 {keyButton(mac ? "⌘V" : "Ctrl+V", () => tap([copyMod], "KeyV"))}
             </div>
             <div className="keybar-row">
-                {keyButton("Del", () => tap(latched, "Backspace"))}
                 {keyButton("←", () => tap(latched, "ArrowLeft"))}
                 {keyButton("↑", () => tap(latched, "ArrowUp"))}
                 {keyButton("↓", () => tap(latched, "ArrowDown"))}

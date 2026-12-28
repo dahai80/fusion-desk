@@ -116,6 +116,7 @@ test.describe("touch gestures", () => {
         await summonKeyboard(page);
         await expect(page.locator(field)).toBeFocused();
         await expect(page.locator(keybar)).toBeVisible();
+        expect(await page.locator(keybar).getByRole("button", { name: "Del", exact: true }).count()).toBe(0);
         await page.locator(".remote-canvas").tap();
         await expect(page.locator(field)).not.toBeFocused();
         await expect(page.locator(keybar)).toHaveCount(0);
@@ -221,7 +222,7 @@ test.describe("touch gestures", () => {
         await page.keyboard.insertText("👩‍💻");
         await page.keyboard.press("Backspace");
         await expect(page.locator(line)).toHaveText("Hi你好");
-        await page.getByRole("button", { name: "Del", exact: true }).tap();
+        await page.keyboard.press("Backspace");
         await expect(page.locator(line)).toHaveText("Hi你");
         expect((await sent(page)).filter(e => e.type === "text").map(e => e.text)).toEqual(["Hi", "你好", "👩‍💻"]);
         await page.getByRole("button", { name: "Tab", exact: true }).tap();
