@@ -195,13 +195,17 @@ launchctl start com.fusion.desk.host
 
 ### 手动更新手机应用
 
-在登录页打开 **设置 → 检查更新**（Settings → Check for updates）。点击后，应用才会访问 [GitHub 发布页](https://github.com/dahai80/fusion-desk/releases) 查询版本。页面显示已安装的版本和构建号，并查找有匹配安装包的较新稳定版。网关地址、登录信息和配对码不会发给 GitHub。
+登录页的 **设置 → 检查更新**（Settings → Check for updates）随时可手动执行同样的检查。页面显示已安装的版本和构建号，并查找有匹配安装包的较新稳定版。网关地址、登录信息和配对码不会发给 GitHub。
+
+手机应用还会在登录页稳定后自动静默检查一次：有新版本时弹出同一个对话框；已是最新版或检查失败时保持安静。
 
 - **Android** 下载并打开 APK，按系统提示确认更新。覆盖安装需要包名和签名一致。
 - **iOS** 可交给已配置的 [SideStore](https://docs.sidestore.io/zh/docs/advanced/url-schema) 签名安装，也可下载 IPA 后自行签名。应用会跳过仅供特定设备使用的个人签名包。
 - **鸿蒙** 下载匹配的已签名 HAP 后，用部署工具安装。设备签名需包含当前手机。应用会跳过未签名包。
 
 暂时没有适用的安装包时，仍可查看发布说明。旧版用户需要先安装一次包含此功能的版本。
+
+web 服务端也会监测同一个发布源：启动后每隔 `[update] interval_hours`（默认 12 小时）读取仓库最新版本，写入日志，并向已登录的控制器提供 `GET /api/server/update-status`。设置 `[update] enabled = false` 可完全关闭对外请求；服务端永远不会下载或替换自身。
 
 ### 一键扫码与链接导入
 
