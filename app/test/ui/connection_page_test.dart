@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:fusion_desk/src/auth/native_auth_models.dart';
+import 'package:fusion_desk/src/platform/update_bridge.dart';
 import 'package:fusion_desk/src/session/connection_settings.dart';
 import 'package:fusion_desk/src/session/host_identity_store.dart';
 import 'package:fusion_desk/src/session/session_coordinator.dart';
@@ -11,7 +15,9 @@ import 'package:fusion_desk/src/session/session_models.dart';
 import 'package:fusion_desk/src/ui/connection_page.dart';
 import 'package:fusion_desk/src/ui/localization.dart';
 import 'package:fusion_desk/src/ui/theme.dart';
+import 'package:fusion_desk/src/update/mobile_updates.dart';
 
+import '../support/release_fixtures.dart';
 import '../support/session_fakes.dart';
 
 final endpoint = Uri.parse('https://desk.example');
@@ -73,6 +79,7 @@ void main() {
         void Function(SessionConnected)? onConnected,
         void Function()? onScanQr,
         Future<void> Function(String text)? onImportText,
+        UpdateBridge? updates,
     }) {
         return ConnectionPage(
             strings: UiStrings(UiLocale.en),
@@ -93,7 +100,21 @@ void main() {
             onConnected: onConnected,
             onScanQr: onScanQr,
             onImportText: onImportText,
+            updates: updates,
         );
+    }
+
+    UpdateBridge bridge(List<Map<String, Object>> catalog, {String version = '0.4.5'}) {
+        final channel = const MethodChannel('fusion.desk/lifecycle');
+        TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+          if (call.method != 'appVersion') throw MissingPluginException(call.method);
+          return {'version': version, 'build': '405', 'bundle': 'com.fusion.desk'};
+        });
+        return UpdateBridge(MobilePlatform.android,
+            releases: MobileUpdates(
+                client: () => MockClient((_) async =>
+                    http.Response(jsonEncode(catalog), 200))));
     }
 
     setUp(() {
@@ -111,6 +132,63 @@ void main() {
         await loginAs(tester, page());
         expect(find.byKey(const Key('connect.code')), findsOneWidget);
         expect(find.byKey(const Key('connect.submit')), findsOneWidget);
+    });
+
+    testWidgets('a newer release is offered once after the page settles', (tester) async {
+        final channel = const MethodChannel('fusion.desk/lifecycle');
+        addTearDown(() => tester.binding.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null));
+        coordinator = await buildCoordinator(link);
+        await tester.pumpWidget(MaterialApp(
+            theme: fusionTheme(Brightness.light),
+            home: page(updates: bridge([release('v0.5.1', ['fusion-desk-0.5.1-android.apk'])])),
+        ));
+        await tester.pump();
+        // The prompt waits for the page to settle before checking.
+        expect(find.byKey(const Key('update.install')), findsNothing);
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('update.install')), findsOneWidget);
+    });
+
+    testWidgets('an up-to-date install stays quiet', (tester) async {
+        final channel = const MethodChannel('fusion.desk/lifecycle');
+        addTearDown(() => tester.binding.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null));
+        coordinator = await buildCoordinator(link);
+        await tester.pumpWidget(MaterialApp(
+            theme: fusionTheme(Brightness.light),
+            home: page(updates: bridge([release('v0.4.5', ['fusion-desk-0.4.5-android.apk'])], version: '0.4.5')),
+        ));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('update.install')), findsNothing);
+        expect(find.byKey(const Key('login.password')), findsOneWidget);
+    });
+
+    testWidgets('a failed check never interrupts sign-in', (tester) async {
+        final channel = const MethodChannel('fusion.desk/lifecycle');
+        addTearDown(() => tester.binding.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null));
+        coordinator = await buildCoordinator(link);
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,
+            (call) async => {'version': '0.4.5', 'build': '405', 'bundle': 'com.fusion.desk'});
+        final updates = UpdateBridge(
+            MobilePlatform.android,
+            releases: MobileUpdates(
+                client: () => MockClient((_) async => http.Response('oops', 503)),
+            ),
+        );
+        await tester.pumpWidget(MaterialApp(
+            theme: fusionTheme(Brightness.light),
+            home: page(updates: updates),
+        ));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('update.install')), findsNothing);
+        expect(find.byKey(const Key('login.password')), findsOneWidget);
     });
 
     testWidgets('password field opts into autofill hints', (tester) async {
