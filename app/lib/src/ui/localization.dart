@@ -252,9 +252,9 @@ final class UiStrings {
         '重连中（第 $attempt 次，$seconds 秒后重试）…',
     );
 
-    String get keyboardPaused => _pick(
-        'Reconnecting… Keyboard paused.',
-        '正在重连，键盘输入已暂停。',
+    String get inputPaused => _pick(
+        'Reconnecting… Input paused.',
+        '正在重连，触控和键盘输入已暂停。',
     );
 
     String failureBody(String kind) => _pick(

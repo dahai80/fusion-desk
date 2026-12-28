@@ -897,19 +897,26 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('session.keybar')), findsNothing);
     expect(find.byKey(const Key('session.keyboard')), findsNothing);
-    expect(find.textContaining('Keyboard paused'), findsOneWidget);
+    expect(find.textContaining('Input paused'), findsOneWidget);
     final before = batches;
     await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
     expect(batches, before);
   });
 
-  testWidgets('reconnect status is announced', (tester) async {
+  testWidgets('reconnecting masks a stale texture and consumes taps without feedback', (tester) async {
     coordinator = await buildConnectedCoordinator(tester, link);
     await pumpPage(tester);
     link.drop();
     await tester.pump();
     await tester.pump();
     expect(find.byKey(const Key('session.reconnecting')), findsOneWidget);
+    expect(find.byKey(const Key('session.offlineShield')), findsOneWidget);
+    expect(find.textContaining('Connected. Waiting'), findsNothing);
+    final before = batches;
+    await tester.tapAt(tester.getCenter(find.byKey(const Key('session.texture'))));
+    await tester.pump();
+    expect(batches, before);
+    expect(find.byKey(const Key('session.tapTarget')), findsNothing);
   });
 
   testWidgets('keyboard owns one compact action row with disconnect', (tester) async {

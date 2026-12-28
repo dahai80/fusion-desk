@@ -752,8 +752,8 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
           children.add(
             StatusBanner(
               key: const Key('session.reconnecting'),
-              text: widget.strings.keyboardPaused,
-              semanticsLabel: widget.strings.keyboardPaused,
+              text: widget.strings.inputPaused,
+              semanticsLabel: widget.strings.inputPaused,
             ),
           );
         }
@@ -820,10 +820,18 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
               child: ValueListenableBuilder<PictureState>(
                 valueListenable: widget.coordinator.pictureState,
                 builder: (context, state, _) {
+                  // During transport loss the previous texture can still be
+                  // marked ready. Hide it and absorb touches until reconnected.
+                  if (!_online) {
+                    return const ColoredBox(
+                      key: Key('session.offlineShield'),
+                      color: Colors.black,
+                    );
+                  }
                   if (state == PictureState.ready) return const SizedBox.shrink();
                   // Keep the texture mounted behind the shield. Its raster read
                   // dismisses the shield, without leaking a previous desktop.
-                  final waiting = state == PictureState.waiting || !_online;
+                  final waiting = state == PictureState.waiting;
                   final text = switch (state) {
                     PictureState.noPackets => widget.strings.noScreenPackets,
                     PictureState.noOutput => widget.strings.noScreenPicture,
