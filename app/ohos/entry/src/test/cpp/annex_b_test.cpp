@@ -32,6 +32,23 @@ int main()
     const auto params = Parse({0,0,0,0,1,0x67,12, 0,0,1,0x68,34});
     assert(!params.config.empty() && params.picture.empty());
 
+    for (const auto &key : {avc, hevc}) {
+        std::deque<fusion::AccessUnit> pending;
+        assert(fusion::QueueAccessUnit(pending, key));
+        assert(fusion::QueueAccessUnit(pending, delta));
+        assert(fusion::QueueAccessUnit(pending, key));
+        assert(pending.size() == 1 && pending.front().picture == key.picture);
+        const auto partial = Parse({0,0,1,0x67,12, 0,0,1,0x65,99});
+        assert(partial.sync && !partial.completeConfig);
+        assert(fusion::QueueAccessUnit(pending, partial));
+        assert(fusion::QueueAccessUnit(pending, delta));
+        assert(fusion::QueueAccessUnit(pending, delta));
+        assert(!fusion::QueueAccessUnit(pending, partial));
+        assert(pending.size() == 4);
+        assert(fusion::QueueAccessUnit(pending, key));
+        assert(pending.size() == 1);
+    }
+
     for (const auto &bad : std::vector<Bytes>{{}, {0,0}, {0,0,1}, {0,0,0,1}, {1,2,3,4},
            {9,0,0,1,0x65}, {0,0,1,0xff}, {0,0,1,0x65,0,0,1}, {0,0,1,6,99}}) {
         fusion::AccessUnit unit;

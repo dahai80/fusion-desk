@@ -12,7 +12,6 @@ namespace {
 constexpr uint32_t kDomain = 0x0000;
 constexpr const char *kTag = "FusionVideo";
 constexpr size_t kMaxPacketBytes = 8 * 1024 * 1024;
-constexpr size_t kMaxFrames = 4;
 } // namespace
 
 bool Decoder::Open(uint64_t surface, int width, int height, bool hevc)
@@ -99,12 +98,7 @@ bool Decoder::Submit(const uint8_t *bytes, size_t size)
     if (size > kMaxPacketBytes || !SplitAnnexB(bytes, size, hevc_, unit)) return false;
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopped_) return false;
-    if (pending_.size() >= kMaxFrames) {
-        // Only a self-contained random access picture can supersede queued references.
-        if (!unit.sync || unit.config.empty()) return false;
-        pending_.clear();
-    }
-    pending_.push_back(std::move(unit));
+    if (!QueueAccessUnit(pending_, std::move(unit))) return false;
     ready_.notify_one();
     return true;
 }

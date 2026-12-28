@@ -40,6 +40,10 @@ Clipboard actions require an interactive session and an editor that supports the
 
 iOS starts with Balanced quality (30 fps, 4 Mbps, 1080p short-side cap). You can switch to Smooth for 60 fps. A reconnect preserves the selected quality. The client acknowledges video on receipt independently of decoding. If decoding falls behind, it discards queued dependent frames and requests a fresh keyframe. Input goes out in ordered batches without consuming pending request slots.
 
+A replacement keyframe supersedes unsent video on the same channel and screen. The gateway keeps control messages in order and holds the byte budget for the current write. Without a safe replacement, the existing hard limits still apply. The gateway never acknowledges video on behalf of a phone.
+
+Both app and browser compare capture intervals with arrival intervals. When delay grows by 500 ms, they discard the dependent pictures and request a new keyframe. The local queue also expires after 180 ms of waiting, measured from the intended playback time when browser audio sync is active. A static desktop or a steady high round trip does not by itself indicate backlog. If a group of mobile decoder submissions fails together, it counts as one failure. The decoder can restart at the next keyframe without replaying input.
+
 ## Protocol
 
 A desktop hello with `pasteAck: true` enables `preparePaste`. The console request uses `sid` and `pasteId`, leaving the outer reply ID independent. Text travels on the bulk lane. A matching `pasteReady` event on the session channel confirms the host clipboard write. Only then does the controller send the paste shortcut, release its modifier, and replay queued keyboard events. A failed write, changed target, disconnected session or eight-second timeout discards the pending edit. This receipt cannot confirm what a third-party editor did with the shortcut. Older hosts use the existing clipboard command with a short settling delay.

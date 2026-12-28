@@ -276,7 +276,7 @@ fa3395e08f949c6f13a0e876c402223fb4a6a57f451f96739ada704e6eddbfb9  ./client/src/l
 cf74295b27b8f30c39d7b34266bda79ffe3b6daef20ce42bf6140c0b155c9dc8  ./client/src/lib/theme.ts
 21c696cf157ab31312ffa24ae5b70af66d92e7538eeda5d9185954b8fd684f1a  ./client/src/lib/toolbar.ts
 a2cedd1ede513fc3d567b64d32c08f02e93f11bf42afdbf869f28fe807aebbbb  ./client/src/lib/usb-video.ts
-95ce5468eb8dfd76bd092db5e070aa2a9f7fc132ab9cd4637018dfa76aa1af5b  ./client/src/lib/video.ts
+bea161db86aad88b4b80c6e5c737c3a11092320de55ada57fabd9dad3aebaaf3  ./client/src/lib/video.ts
 402140fec422e9650e30bde3c5895ba2cbd0f80e9119216f9dbe7b1fdd9816b5  ./client/src/lib/visibility.ts
 da61fe2e36f7a4a1a2cc4ef242697d3067db74f6c449af61243c32ba62630fbf  ./client/src/lib/wallpaper.ts
 6aee8e194a128dc50cbe44fc5596301dfdcf354f733ce64f45301c58415b4916  ./client/src/locales/en.ts
@@ -318,7 +318,8 @@ db918978a30d9df10330b226743e66f74c4092beb3136b09c2d87a92082cc1c6  ./crates/airha
 30faa46502bdf423549304f98d8623b327beab4c15c0f8c04a097423b67a5f34  ./crates/airhand-link/src/audio.rs
 238b93b6513217c5af2e922f8c2013cce969aef9f8d807ed49341835db37b805  ./crates/airhand-link/src/camera.rs
 618aa741325106d67d0da5f25d99a5a514017ac63e1299bade9f4649c7851ee6  ./crates/airhand-link/src/clock.rs
-f3b1e7d328ea27f2f34bf2c8be06746531ce7a34412a9029a6a3a2cfbecbc0f6  ./crates/airhand-link/src/console.rs
+0d53e193d79e0fc2f238c059f1a692c58a3c8cd80bcbc2e778b4e38839a33fcb  ./crates/airhand-link/src/console.rs
+ee8f08af842bb327a8f1c8a04acdb63b3c39caa1e2315e8c767175e080573c25  ./crates/airhand-link/src/console/outbox.rs
 a8ad5e1473fe2abd3b8224647e4db60b49af2e2904790876589f128f1351b740  ./crates/airhand-link/src/controller/cursor.rs
 28aa9a2379f524e4c6f24aed16ffc47d76e6442bfa75d5a1712ff0e59acfd621  ./crates/airhand-link/src/controller/link.rs
 6e23c9c2c7d0cfa2a4399028c962aa42c258d63810c2c2e9b8b65efc3a5da717  ./crates/airhand-link/src/controller/mod.rs

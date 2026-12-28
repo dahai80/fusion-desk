@@ -171,6 +171,14 @@ final class NativeVideoController {
         await _applyStart(config, expectKeyframe: true);
     }
 
+    // Some native decoders reject every input once a codec session fails.
+    // Reopen only at a recovery keyframe, retaining the failure counter until
+    // a frame succeeds. A regular display restart also resets that counter.
+    Future<void> recoverIfNeeded(H264Config config) async {
+        if (_stats.decodeFailures == 0 || !_queue.expectKeyframe) return;
+        await _applyStart(config, expectKeyframe: true);
+    }
+
     Future<void> restart({VideoCodec? codec}) async {
         final config = _config;
         if (_disposed || _stats.terminal || config == null) {
@@ -213,6 +221,7 @@ final class NativeVideoController {
             annexBHasKeyframe(annexB, codec: _config?.codec ?? VideoCodec.h264);
         if (_queue.expectKeyframe && !keyframe) {
             _stats.droppedByKeyframeGate++;
+            if (_stats.decodeFailures > 0) _requestRecovery(stream);
             return const FrameAdmission(
                 accepted: false,
                 shouldAck: true,
@@ -254,6 +263,11 @@ final class NativeVideoController {
             _stats.decodeFailures = 0;
             return const FrameAdmission(accepted: true, shouldAck: true);
         }
+        // A single broken reference can fail every outstanding iOS call.
+        // Only count the first failure in this chain. The next independent
+        // frame may recover, while repeated failed keyframes remain terminal.
+        _decoderEpoch++;
+        _queue.reset(expectKeyframe: true);
         _stats.decodeFailures++;
         if (_stats.decodeFailures >= terminalFailureThreshold) {
             _stats.terminal = true;
@@ -266,10 +280,7 @@ final class NativeVideoController {
                 reason: 'decodeFailed',
             );
         }
-        if (_gate.allow(stream, _now())) {
-            _stats.keyframeRequests++;
-            onRequestKeyframe?.call(stream);
-        }
+        _requestRecovery(stream);
         // The frame was admitted and handed to the decoder; only the decode
         // failed. Admission stays true so the ack path is unaffected.
         return const FrameAdmission(
@@ -277,6 +288,13 @@ final class NativeVideoController {
             shouldAck: true,
             reason: 'decodeFailed',
         );
+    }
+
+    void _requestRecovery(int stream) {
+        if (_gate.allow(stream, _now())) {
+            _stats.keyframeRequests++;
+            onRequestKeyframe?.call(stream);
+        }
     }
 
     Future<void> dispose() async {

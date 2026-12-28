@@ -36,12 +36,29 @@ void main() {
     final policy = DeliveryTiming();
     policy.videoTiming(captureUs: 750000000, arrivalUs: 10000);
     policy.videoTiming(captureUs: 752000000, arrivalUs: 2010000);
+    expect(policy.backlogged, isFalse);
     expect(policy.takePeakMs(), 0);
     policy.videoTiming(captureUs: 752030000, arrivalUs: 2770000);
+    expect(policy.backlogged, isTrue);
     expect(policy.takePeakMs(), 730);
     policy.resetTiming();
+    expect(policy.backlogged, isFalse);
     policy.videoTiming(captureUs: 12, arrivalUs: 9900000);
     expect(policy.takePeakMs(), 0);
+  });
+
+  test('slow delivery can fall behind without a local decode queue', () {
+    final policy = DeliveryTiming();
+    for (var i = 0; i < 11; i++) {
+      policy.videoTiming(captureUs: 1200000000 + i * 30000, arrivalUs: 1000 + i * 85000);
+    }
+    expect(policy.backlogged, isTrue);
+    policy.videoTiming(captureUs: 0, arrivalUs: 930000);
+    expect(policy.backlogged, isFalse);
+    policy.videoTiming(captureUs: 30, arrivalUs: 1900000);
+    expect(policy.backlogged, isFalse);
+    policy.videoTiming(captureUs: 5000030, arrivalUs: 9500000);
+    expect(policy.backlogged, isFalse);
   });
 
   test('tap tracking is bounded and never replays a rejected or ambiguous click', () async {

@@ -251,6 +251,93 @@ void main() {
         expect(link.commands.where((c) => c['cmd'] == 'connect'), hasLength(1));
     });
 
+    testWidgets('expired queued deltas are discarded even when the wire goes quiet', (tester) async {
+        final link = await connect(tester);
+        const channel = MethodChannel('fusion.desk/video');
+        final gate = Completer<void>();
+        final decoded = <int>[];
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'createTexture') return 17;
+            if (call.method == 'start') return {'hardware': true};
+            if (call.method != 'decode') return null;
+            decoded.add((call.arguments['bytes'] as Uint8List).last);
+            if (decoded.length == 1) await gate.future;
+            return true;
+        });
+        addTearDown(() {
+            if (!gate.isCompleted) gate.complete();
+            messenger.setMockMethodCallHandler(channel, null);
+        });
+        void frame(int seq, {bool key = false}) {
+            final bytes = videoPacket(sequence: seq, keyframe: key);
+            bytes.last = seq;
+            link.emitBinary(bytes);
+        }
+        frame(1, key: true);
+        await tester.pump();
+        await tester.pump();
+        for (var i = 2; i <= 6; i++) {
+            frame(i);
+        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        gate.complete();
+        await tester.pump();
+        expect(decoded, [1]);
+        expect(link.commands.where((c) => c['cmd'] == 'keyframe'), hasLength(1));
+        expect(ByteData.sublistView(link.sentBinary.last).getUint32(5, Endian.little), 6);
+        frame(7);
+        frame(8, key: true);
+        frame(9);
+        await tester.pumpAndSettle();
+        expect(decoded, [1, 8, 9]);
+        expect(link.commands.where((c) => c['cmd'] == 'connect'), hasLength(1));
+    }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.android, TargetPlatform.iOS}));
+
+    testWidgets('a failed decoder reopens on the queued IDR without replaying stale deltas', (tester) async {
+        final link = await connect(tester);
+        const channel = MethodChannel('fusion.desk/video');
+        final first = Completer<bool>();
+        final decoded = <int>[];
+        var starts = 0;
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'createTexture') return 17;
+            if (call.method == 'start') {
+                starts++;
+                return {'hardware': true};
+            }
+            if (call.method != 'decode') return null;
+            decoded.add((call.arguments['bytes'] as Uint8List).last);
+            if (decoded.length == 1) return first.future;
+            return starts > 1;
+        });
+        addTearDown(() {
+            if (!first.isCompleted) first.complete(false);
+            messenger.setMockMethodCallHandler(channel, null);
+        });
+        void frame(int seq, {bool key = false}) {
+            final bytes = videoPacket(sequence: seq, keyframe: key);
+            bytes.last = seq;
+            link.emitBinary(bytes);
+        }
+        frame(1, key: true);
+        await tester.pump();
+        await tester.pump();
+        expect(decoded, [1]);
+        frame(2);
+        frame(3);
+        frame(4, key: true);
+        frame(5);
+        await tester.pump();
+        first.complete(false);
+        await tester.pumpAndSettle();
+        expect(starts, 2);
+        expect(decoded, [1, 4, 5]);
+        expect(link.commands.where((c) => c['cmd'] == 'connect'), hasLength(1));
+    }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.android, TargetPlatform.iOS}));
+
     testWidgets('short compressed bursts preserve every reference without requesting an IDR', (tester) async {
         final link = await connect(tester);
         const channel = MethodChannel('fusion.desk/video');

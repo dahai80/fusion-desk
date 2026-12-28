@@ -54,8 +54,8 @@ use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::runtime::Handle;
-use tokio::sync::mpsc::error::TrySendError;
-use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, mpsc};
+#[cfg(test)]
+use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tracing::debug;
 
@@ -70,6 +70,9 @@ use crate::{LinkConfig, Problem, ServerState};
 use airhand_proto::files::{FileEntry, FileError};
 use airhand_proto::media::VideoHeader;
 use std::collections::HashMap;
+
+pub mod outbox;
+use outbox::Sender as Outbox;
 
 /// 控制台发来的单条消息上限（剪贴板文本最多 1 MiB，JSON 转义后可能变大）
 pub const MAX_MESSAGE: usize = 4 << 20;
@@ -353,13 +356,8 @@ where
     E: std::fmt::Display,
 {
     let (mut sink, mut stream) = socket.split();
-    let (tx, mut rx) = mpsc::channel::<Queued>(OUTBOX);
-    let overflow = Arc::new(Notify::new());
-    let out = Outbox {
-        tx,
-        overflow: overflow.clone(),
-        budget: Arc::new(Semaphore::new(OUTBOX_BYTES)),
-    };
+    let (out, mut rx) = outbox::channel(OUTBOX, OUTBOX_BYTES);
+    let overflow = out.overflow.clone();
 
     let writer = async move {
         let mut ping = tokio::time::interval(PING_EVERY);
@@ -464,44 +462,7 @@ where
     // console 在这里释放：中止进行中的 connect，断开所有会话和到中转服务器的连接
 }
 
-struct Queued {
-    message: WsMessage,
-    permit: OwnedSemaphorePermit,
-}
-
-#[derive(Clone)]
-struct Outbox {
-    tx: mpsc::Sender<Queued>,
-    overflow: Arc<Notify>,
-    /// 排着的字节数
-    budget: Arc<Semaphore>,
-}
-
 impl Outbox {
-    fn push(&self, message: WsMessage) -> Result<(), UiClosed> {
-        let len = match &message {
-            WsMessage::Text(t) => t.len(),
-            WsMessage::Binary(b) => b.len(),
-            WsMessage::Ping | WsMessage::Close => 0,
-        };
-        let permit = self
-            .budget
-            .clone()
-            .try_acquire_many_owned(len.clamp(1, u32::MAX as usize) as u32)
-            .map_err(|_| {
-                self.overflow.notify_one();
-                UiClosed
-            })?;
-        match self.tx.try_send(Queued { message, permit }) {
-            Ok(()) => Ok(()),
-            Err(TrySendError::Full(_)) => {
-                self.overflow.notify_one();
-                Err(UiClosed)
-            }
-            Err(TrySendError::Closed(_)) => Err(UiClosed),
-        }
-    }
-
     fn json(&self, v: &impl Serialize) -> Result<(), UiClosed> {
         let text = serde_json::to_string(v).map_err(|_| UiClosed)?;
         self.push(WsMessage::Text(text))
@@ -995,7 +956,7 @@ mod tests {
             std::io::Read::read_to_end(&mut r, &mut out).unwrap();
             out
         });
-        let next = |rx: &mut mpsc::Receiver<Queued>| -> Value {
+        let next = |rx: &mut outbox::Receiver| -> Value {
             let q = rx.blocking_recv().unwrap();
             let WsMessage::Text(t) = q.message else {
                 panic!()
@@ -1029,15 +990,7 @@ mod tests {
         assert_eq!(worker.join().unwrap(), b"ello");
     }
 
-    fn outbox(messages: usize, bytes: usize) -> (Outbox, mpsc::Receiver<Queued>) {
-        let (tx, rx) = mpsc::channel(messages);
-        let out = Outbox {
-            tx,
-            overflow: Arc::new(Notify::new()),
-            budget: Arc::new(Semaphore::new(bytes)),
-        };
-        (out, rx)
-    }
+    use super::outbox::channel as outbox;
 
     #[tokio::test]
     async fn media_envelope_reuses_the_decrypted_buffer() {

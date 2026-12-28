@@ -271,11 +271,27 @@ void main() {
             expect((await submit(1, bytes: idrAnnexb)).accepted, isTrue);
             expect(keyframeRequests, hasLength(1));
             // Inside the 500 ms gate window: no second request.
-            expect((await submit(2, offsetMs: 100)).accepted, isTrue);
+            expect((await submit(2, offsetMs: 100)).reason, 'keyframeRequired');
             expect(keyframeRequests, hasLength(1));
-            expect((await submit(3, offsetMs: 500)).accepted, isTrue);
+            expect((await submit(3, offsetMs: 500)).reason, 'keyframeRequired');
             expect(keyframeRequests, hasLength(2));
             expect(controller.statistics.keyframeRequests, 2);
+        });
+
+        test('one failed batch cannot end video or decode dependent frames', () async {
+            final gate = channel.decodeGate = Completer<bool>();
+            final batch = List.generate(8, (i) => submit(i + 1, bytes: i == 0 ? idrAnnexb : interAnnexb));
+            channel.decodeGate = null;
+            gate.complete(false);
+            final results = await Future.wait(batch);
+            expect(results.every((r) => r.shouldAck), isTrue);
+            expect(controller.statistics.terminal, isFalse);
+            expect(controller.statistics.decodeFailures, 1);
+            expect(keyframeRequests, [0]);
+            expect((await submit(9)).reason, 'keyframeRequired');
+            expect((await submit(10, bytes: idrAnnexb)).accepted, isTrue);
+            expect((await submit(11)).accepted, isTrue);
+            expect(controller.statistics.decodeFailures, 0);
         });
 
         test('fresh hardware session can recover after a failed previous decoder', () async {
