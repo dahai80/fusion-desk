@@ -7,10 +7,13 @@ import '../session/connection_settings.dart';
 import '../session/paste_code.dart';
 import '../session/session_coordinator.dart';
 import '../platform/paste_text.dart';
+import '../platform/update_bridge.dart';
 import '../session/session_models.dart';
+import '../update/mobile_updates.dart';
 import 'components.dart';
 import 'localization.dart';
 import 'theme.dart';
+import 'update_dialog.dart';
 
 /// Login and connect flow in an iOS grouped-list layout: SERVER card with
 /// gateway and trust, SESSION card with password/code, IMPORT card with the
@@ -33,6 +36,7 @@ final class ConnectionPage extends StatefulWidget {
         this.onOpenSettings,
         this.onScanQr,
         this.onImportText,
+        this.updates,
         DateTime Function()? now,
         super.key,
     }) : _now = now ?? DateTime.now;
@@ -50,6 +54,10 @@ final class ConnectionPage extends StatefulWidget {
     final void Function()? onOpenSettings;
     final void Function()? onScanQr;
     final Future<void> Function(String text)? onImportText;
+
+    /// Injectable update checks for tests; null resolves the real device
+    /// bridge (null itself on desktop platforms, which never auto-check).
+    final UpdateBridge? updates;
     final DateTime Function() _now;
 
     @override
@@ -73,6 +81,7 @@ final class _ConnectionPageState extends State<ConnectionPage> {
     bool _forgettingPassword = false;
     int _passwordRevision = 0;
     bool _connectedHandedOff = false;
+    bool _updatePrompted = false;
     StreamSubscription<SessionViewState>? _stateSubscription;
 
     String get _pin => widget.settings?.certSha256 ?? '';
@@ -98,6 +107,36 @@ final class _ConnectionPageState extends State<ConnectionPage> {
         _code.addListener(_refresh);
         _subscribeToStates();
         unawaited(_restorePassword());
+        unawaited(_autoCheckUpdate());
+    }
+
+    /// One quiet release check per launch, after the page settles. A newer
+    /// release opens the same dialog as the Settings check; anything else —
+    /// up to date, desktop platform, no bridge, any failure — stays silent so
+    /// the check can never block or scare a sign-in.
+    Future<void> _autoCheckUpdate() async {
+        final updates = widget.updates ?? UpdateBridge.forDevice();
+        if (updates == null) return;
+        await Future<void>.delayed(const Duration(seconds: 4));
+        if (!mounted || _updatePrompted) return;
+        _updatePrompted = true;
+        try {
+            final installed = await updates.installed();
+            final result = await updates.releases.check(installed);
+            if (!mounted || !result.hasNewerRelease) return;
+            await showDialog<void>(
+                context: context,
+                builder: (_) => UpdateDialog(
+                    strings: widget.strings,
+                    updates: updates,
+                    prechecked: result,
+                ),
+            );
+        } on UpdateError catch (error) {
+            debugPrint('update: automatic check skipped ($error)');
+        } on Object catch (error) {
+            debugPrint('update: automatic check failed ($error)');
+        }
     }
 
     Future<void> _restorePassword() async {

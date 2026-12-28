@@ -204,13 +204,17 @@ After the first picture appears, two consecutive control timeouts trigger a fres
 
 ### Manual app updates
 
-Open **Settings → Check for updates** on the sign-in screen. Only a tap contacts [GitHub Releases](https://github.com/dahai80/fusion-desk/releases). The app shows the installed version and build, then looks for a newer stable release with a matching mobile package. It never sends the gateway URL, credentials or pairing data to GitHub.
+**Settings → Check for updates** on the sign-in screen runs the same check on demand. The app shows the installed version and build, then looks for a newer stable release with a matching mobile package. It never sends the gateway URL, credentials or pairing data to GitHub.
+
+Mobile apps also check once, quietly, right after the sign-in screen settles: a newer release opens the same dialog; up-to-date installs and any failure stay silent.
 
 - **Android** — Download the APK, open it and confirm the system prompt. Updating in place requires the same application ID and signing key.
 - **iOS** — Use a configured [SideStore](https://docs.sidestore.io/docs/advanced/url-schema) to sign and install the IPA, or download it for manual signing. Device-specific personal builds are skipped.
 - **HarmonyOS** — Download a matching signed HAP and use your deployment tools. A device-specific signature must include your phone. Unsigned HAPs are skipped.
 
 If there is no compatible package, the release notes are still available. This feature first requires installing a build that includes it.
+
+The web service also watches the same feed: after startup it reads the repository's latest release every `[update] interval_hours` (default 12), logs what it found, and answers `GET /api/server/update-status` for signed-in controllers. Set `[update] enabled = false` to turn the outbound check off; the server never downloads or replaces itself.
 
 ### One-tap QR and deep-link import
 

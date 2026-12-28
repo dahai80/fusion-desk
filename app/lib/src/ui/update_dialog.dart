@@ -4,13 +4,23 @@ import '../platform/update_bridge.dart';
 import '../update/mobile_updates.dart';
 import 'localization.dart';
 
-/// Created only by an explicit tap in Settings. Keep network and installation
-/// actions separate so a version check never downloads or opens a package.
+/// Opened by an explicit tap in Settings or by the quiet startup check on the
+/// connection page. Keep network and installation actions separate so a
+/// version check never downloads or opens a package.
 final class UpdateDialog extends StatefulWidget {
-  const UpdateDialog({required this.strings, required this.updates, super.key});
+  const UpdateDialog({
+    required this.strings,
+    required this.updates,
+    this.prechecked,
+    super.key,
+  });
 
   final UiStrings strings;
   final UpdateBridge updates;
+
+  /// A result already fetched before opening (the startup check). When set,
+  /// the dialog shows it without issuing another request.
+  final UpdateResult? prechecked;
 
   @override
   State<UpdateDialog> createState() => _UpdateDialogState();
@@ -27,7 +37,13 @@ final class _UpdateDialogState extends State<UpdateDialog> {
   @override
   void initState() {
     super.initState();
-    _check();
+    final prechecked = widget.prechecked;
+    if (prechecked == null) {
+      _check();
+    } else {
+      _installed = prechecked.installed;
+      _result = prechecked;
+    }
   }
 
   Future<void> _check() async {
