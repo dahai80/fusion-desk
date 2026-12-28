@@ -1183,14 +1183,6 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
           children: [
             Expanded(child: shortcuts),
             IconButton(
-              key: const Key('session.keybar.backspace'),
-              tooltip: widget.strings.backspace,
-              onPressed: () => _tapKey(LogicalKeyboardKey.backspace),
-              color: Colors.white,
-              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
-              icon: const Icon(Icons.backspace_outlined, size: 21),
-            ),
-            IconButton(
               key: const Key('session.hideKeyboard'),
               tooltip: widget.strings.hideKeyboard,
               onPressed: _hideKeyboard,

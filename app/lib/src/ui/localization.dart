@@ -107,7 +107,6 @@ final class UiStrings {
     String get selectWord => _pick('Select word', '选择文字');
     String get selectionCopy => _pick('Copy', '复制');
     String get selectionPaste => _pick('Paste', '粘贴');
-    String get backspace => _pick('Backspace', '退格');
     String get clipboardCopy => _pick('Copy remote', '复制远端');
     String get clipboardPaste => _pick('Paste local', '粘贴本机');
     String get imeHint => _pick('Type text for the host', '输入要发送的文字');

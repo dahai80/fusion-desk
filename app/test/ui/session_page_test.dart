@@ -482,7 +482,8 @@ void main() {
     await tester.pump();
     expect(sent, hasLength(10));
     if (tester.testTextInput.isVisible) {
-      await tester.tap(find.byKey(const Key('session.keybar.backspace')));
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      expect(sent, hasLength(12));
       expect(sent.last, {'type': 'key', 'code': 'Backspace', 'down': false});
       await tester.tap(find.byKey(const Key('session.hideKeyboard')));
       await tester.pump();
@@ -714,7 +715,7 @@ void main() {
     expect(sent.last, {'type': 'releaseAll'});
     expect(input.pressedCodes, isEmpty);
     sent.clear();
-    await tester.tap(find.byKey(const Key('session.keybar.backspace')));
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     expect(sent, isEmpty);
     sessionEvent({'type': 'pasteReady', 'id': link.commands.last['pasteId'], 'ok': true});
     await tester.pump();
@@ -729,6 +730,9 @@ void main() {
     await pumpPage(tester);
     await tester.tap(find.byKey(const Key('session.keyboard')));
     await tester.pump();
+    expect(find.byKey(const Key('session.keybar.backspace')), findsNothing);
+    expect(find.byIcon(Icons.backspace_outlined), findsNothing);
+    expect(find.byKey(const Key('session.hideKeyboard')), findsOneWidget);
     expect(find.byKey(const Key('session.keybar.copy')), findsOneWidget);
     expect(find.byKey(const Key('session.keybar.paste')), findsOneWidget);
     await tester.tap(find.byKey(const Key('session.keybar.copy')));
