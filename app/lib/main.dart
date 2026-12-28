@@ -24,6 +24,7 @@ import 'src/session/reconnect_policy.dart';
 import 'src/session/console_client.dart';
 import 'src/session/host_identity_store.dart';
 import 'src/session/import_payload.dart';
+import 'src/session/link_monitor.dart' show DeliveryTiming;
 import 'src/session/session_coordinator.dart';
 import 'src/session/session_models.dart';
 import 'src/ui/connection_page.dart';
@@ -188,6 +189,8 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
     // bursts here, and collapse *decoded* pixels in the iOS texture instead.
     final _pendingFrames = Queue<({VideoMediaPacket packet, int enqueuedMs})>();
     final _mediaClock = Stopwatch()..start();
+    final _delivery = DeliveryTiming();
+    Timer? _pendingExpiry;
     int? _drainingEpoch;
     bool _videoSuspended = false;
     bool _awaitingKeyframe = false;
@@ -218,7 +221,7 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         super.initState();
         WidgetsBinding.instance.addObserver(this);
         if (_mobileVideoLane) _videoChannel.listenForPictures(_coordinator.picturePresented);
-        _video.onRequestKeyframe = _coordinator.requestKeyframe;
+        _video.onRequestKeyframe = (stream) => _coordinator.requestKeyframe(stream, recovery: true);
         _mediaSub = _coordinator.media.listen(_onMedia);
         _displaysSub = _coordinator.displays.listen(_onDisplays);
         _deepLinkSub = _deepLinks.links.listen(_onDeepLink);
@@ -486,39 +489,73 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         if (_mediaPackets == 1 || _mediaPackets % 300 == 0) {
             debugPrint('video: media packets=$_mediaPackets generation=${_coordinator.generation}');
         }
-        final nowMs = _mediaClock.elapsedMilliseconds;
-        if (_pendingFrames.isNotEmpty &&
-            (_pendingFrames.length >= _maxPendingFrames ||
-             nowMs - _pendingFrames.first.enqueuedMs > _maxQueueAgeMs ||
-             _pendingBytes + header.payload.length > _maxPendingBytes)) {
-            _coordinator.decoderBacklog();
+        final nowUs = _mediaClock.elapsedMicroseconds;
+        // A slow socket may feed old frames one by one without ever filling
+        // the local queue. Compare capture and delivery intervals per chain.
+        if (header.isKeyframe) {
             _clearPendingFrames();
-            _awaitingKeyframe = true;
+            _awaitingKeyframe = false;
+            _delivery.resetTiming();
         }
-        if (_awaitingKeyframe || _pendingFrames.isNotEmpty) {
-            if (header.isKeyframe) {
-                // The new IDR can replace the entire queued dependency chain.
-                _clearPendingFrames();
-                _awaitingKeyframe = false;
-            } else if (_awaitingKeyframe) {
-                // Already ACKed on receipt. Never feed dependent frames
-                // to a decoder that missed their reference frames.
-                _coordinator.requestKeyframe(header.stream, recovery: true);
-                return;
-            }
+        _delivery.videoTiming(captureUs: header.captureTimestampMicros, arrivalUs: nowUs);
+        if (_awaitingKeyframe || _delivery.backlogged ||
+            _pendingFrames.length >= _maxPendingFrames || _pendingExpired ||
+            (_pendingFrames.isNotEmpty && _pendingBytes + header.payload.length > _maxPendingBytes)) {
+            _waitForKeyframe(packet.stream);
+            return;
         }
-        _pendingFrames.addLast((packet: packet, enqueuedMs: nowMs));
+        _pendingFrames.addLast((packet: packet, enqueuedMs: nowUs ~/ 1000));
         _pendingBytes += header.payload.length;
         if (_drainingEpoch != _mediaEpoch) unawaited(_drainMedia(_mediaEpoch));
+        _watchPendingFrames();
+    }
+
+    // A burst may be the very last read before a stall. Do not rely on
+    // another arrival to notice that the pending reference chain expired.
+    void _watchPendingFrames() {
+        if (_pendingFrames.isEmpty || _pendingExpiry != null) return;
+        final enqueuedMs = _pendingFrames.first.enqueuedMs;
+        final age = _mediaClock.elapsedMilliseconds - enqueuedMs;
+        _pendingExpiry = Timer(Duration(milliseconds: _maxQueueAgeMs - age), () {
+            _pendingExpiry = null;
+            if (_pendingFrames.isEmpty) return;
+            if (_pendingFrames.first.enqueuedMs == enqueuedMs) {
+                _waitForKeyframe(_pendingFrames.first.packet.stream);
+            } else {
+                _watchPendingFrames();
+            }
+        });
+    }
+
+    void _waitForKeyframe(int stream) {
+        if (!_awaitingKeyframe) {
+            _clearPendingFrames();
+            _awaitingKeyframe = true;
+            _coordinator.decoderBacklog();
+        }
+        _coordinator.requestKeyframe(stream, recovery: true);
+    }
+
+    VideoMediaPacket _takePendingFrame() {
+        final packet = _pendingFrames.removeFirst().packet;
+        _pendingBytes -= packet.header!.payload.length;
+        if (_pendingFrames.isEmpty) {
+            _pendingExpiry?.cancel();
+            _pendingExpiry = null;
+        }
+        return packet;
     }
 
     void _clearPendingFrames() {
+        _pendingExpiry?.cancel();
+        _pendingExpiry = null;
         _pendingFrames.clear();
         _pendingBytes = 0;
     }
 
     void _advanceMediaEpoch() {
         _mediaEpoch++;
+        _delivery.resetTiming();
         _clearPendingFrames();
         _awaitingKeyframe = false;
     }
@@ -529,14 +566,20 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         _drainingEpoch = epoch;
         try {
             while (mounted && epoch == _mediaEpoch && _pendingFrames.isNotEmpty) {
-                final packet = _pendingFrames.removeFirst().packet;
-                _pendingBytes -= packet.header!.payload.length;
-                await _submitMedia(packet, epoch);
+                // A platform completion can win the race with an overdue timer.
+                if (_pendingExpired) {
+                    _waitForKeyframe(_pendingFrames.first.packet.stream);
+                    break;
+                }
+                await _submitMedia(_takePendingFrame(), epoch);
             }
         } finally {
             if (_drainingEpoch == epoch) _drainingEpoch = null;
         }
     }
+
+    bool get _pendingExpired => _pendingFrames.isNotEmpty &&
+        _mediaClock.elapsedMilliseconds - _pendingFrames.first.enqueuedMs >= _maxQueueAgeMs;
 
     Future<FrameAdmission> _submitPacket(VideoMediaPacket packet) {
         final header = packet.header!;
@@ -579,12 +622,18 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
             if (previousSize != _decodedSize) {
                 _input.updateVideoSize(header.width.toDouble(), header.height.toDouble());
             }
+            // Decoder setup can outlive a queued burst. A newer independent
+            // frame supersedes this input, even if setup has just completed.
+            if (_awaitingKeyframe ||
+                (_pendingFrames.isNotEmpty && _pendingFrames.first.packet.header!.isKeyframe)) {
+                return;
+            }
             // Flutter delivers MethodChannel calls in FIFO order. VideoPlugin
             // enqueues them on one serial decoder queue. Submit only frames
             // already here, without waiting on the main thread between them.
             final first = _submitPacket(packet);
             if (!_iosVideo || _pendingFrames.isEmpty) {
-                _checkAdmission(await first);
+                _checkAdmission(await first, epoch);
                 return;
             }
             final group = [first];
@@ -596,21 +645,34 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
                     h.width != header.width || h.height != header.height) {
                     break;
                 }
-                _pendingFrames.removeFirst();
-                _pendingBytes -= h.payload.length;
-                group.add(_submitPacket(next));
+                if (_pendingExpired) {
+                    _waitForKeyframe(_pendingFrames.first.packet.stream);
+                    break;
+                }
+                group.add(_submitPacket(_takePendingFrame()));
             }
             for (final result in await Future.wait(group)) {
-                _checkAdmission(result);
+                _checkAdmission(result, epoch);
             }
         } on Object catch (error, stackTrace) {
+            if (!mounted || epoch != _mediaEpoch || _pendingDisplay != null) return;
+            if (_pendingFrames.isEmpty || !_pendingFrames.first.packet.header!.isKeyframe) {
+                _waitForKeyframe(packet.stream);
+            }
             debugPrint('video: media processing failed: $error');
             debugPrintStack(stackTrace: stackTrace);
         }
     }
 
-    void _checkAdmission(FrameAdmission admission) {
-        if (!admission.accepted) {
+    void _checkAdmission(FrameAdmission admission, int epoch) {
+        if (!mounted || epoch != _mediaEpoch) return;
+        if (admission.reason == 'decodeFailed' &&
+            (_pendingFrames.isEmpty || !_pendingFrames.first.packet.header!.isKeyframe)) {
+            // A queued IDR starts a new chain and must survive the old error.
+            _clearPendingFrames();
+            _awaitingKeyframe = true;
+        }
+        if (!admission.accepted && admission.reason != 'staleGeneration') {
             debugPrint('video: frame rejected reason=${admission.reason}');
         }
     }
@@ -658,6 +720,8 @@ final class _FusionDeskControllerState extends State<FusionDeskController>
         } else if (known != size) {
             _decodedSize = size;
             await _video.resize(size, codec: header.codec);
+        } else if (header.isKeyframe) {
+            await _video.recoverIfNeeded(config);
         }
     }
 

@@ -931,7 +931,7 @@ dependencies = [
 
 [[package]]
 name = "fusion-desk-host"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "airhand-dock",
  "airhand-link",
@@ -991,7 +991,7 @@ dependencies = [
 
 [[package]]
 name = "fusion-desk-relay"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "anyhow",
  "serde",
@@ -1001,7 +1001,7 @@ dependencies = [
 
 [[package]]
 name = "fusion-desk-web"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "airhand-link",
  "airhand-proto",

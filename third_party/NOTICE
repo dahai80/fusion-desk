@@ -131,3 +131,9 @@ api.ts, backend/web.ts and session.ts coordinate explicit browser paste
 and keyboard ordering. local-ime.ts also handles edit notifications from
 keyboards that cannot cancel beforeinput. The source manifest records the
 patched files.
+
+### Fusion Desk video backlog recovery
+The airhand-link console and its outbox module compact pending video
+per channel and stream when an independent frame arrives. The browser
+player in client/src/lib/video.ts handles delayed delivery and bounds
+decoder submissions. Existing packet formats and receipt ACKs are unchanged.

@@ -4,14 +4,14 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use airhand_link::console::{self, MAX_MESSAGE, Setup, WsMessage};
+use airhand_link::console::{self, MAX_MESSAGE, Setup, WsMessage, outbox};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{FromRequestParts, Request};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use futures_util::{SinkExt, StreamExt, stream};
 use serde_json::json;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
+use tokio::sync::{oneshot, watch};
 
 use crate::http::App;
 
@@ -118,16 +118,7 @@ pub(crate) async fn upgrade(app: Arc<App>, req: Request, access: NativeAccess) -
         })
 }
 
-struct Frame {
-    message: Message,
-    _bytes: OwnedSemaphorePermit,
-}
-
-fn to_control(
-    message: WsMessage,
-    frames: &mpsc::Sender<Frame>,
-    budget: &Arc<Semaphore>,
-) -> Result<Option<Message>, axum::Error> {
+fn to_control(message: WsMessage, frames: &outbox::Sender) -> Result<Option<Message>, axum::Error> {
     match message {
         // 4-byte channel + media header. The file-transfer channel is reserved.
         WsMessage::Binary(data)
@@ -135,15 +126,8 @@ fn to_control(
                 && data[4] == 1
                 && data[..4] != console::FILE_CHANNEL.to_le_bytes() =>
         {
-            let permit = budget
-                .clone()
-                .try_acquire_many_owned(data.len() as u32)
-                .map_err(axum::Error::new)?;
             frames
-                .try_send(Frame {
-                    message: Message::Binary(data),
-                    _bytes: permit,
-                })
+                .push(WsMessage::Binary(data))
                 .map_err(|_| axum::Error::new(std::io::Error::other("video outbox unavailable")))?;
             Ok(None)
         }
@@ -157,10 +141,9 @@ fn to_control(
 async fn run(control: WebSocket, video: WebSocket, app: Arc<App>) {
     // Bound both message count and bytes, including the write in progress.
     // The host normally caps in-flight video at 32 frames / 4 MiB.
-    let (tx, mut rx) = mpsc::channel::<Frame>(32);
-    let budget = Arc::new(Semaphore::new(32 << 20));
+    let (tx, mut rx) = outbox::channel(32, 32 << 20);
     let socket = control
-        .with_flat_map(move |m| stream::iter(to_control(m, &tx, &budget).transpose()))
+        .with_flat_map(move |m| stream::iter(to_control(m, &tx).transpose()))
         .map(|msg| {
             msg.map(|m| match m {
                 Message::Text(t) => WsMessage::Text(t.as_str().to_owned()),
@@ -190,7 +173,8 @@ async fn run(control: WebSocket, video: WebSocket, app: Arc<App>) {
         },
         _ = async {
             while let Some(frame) = rx.recv().await {
-                if writer.send(frame.message).await.is_err() { break; }
+                let WsMessage::Binary(data) = frame.message else { break };
+                if writer.send(Message::Binary(data)).await.is_err() { break; }
             }
         } => {},
         _ = async {
@@ -213,45 +197,69 @@ mod tests {
 
     #[test]
     fn a_blocked_video_writer_cannot_delay_control_or_consume_unbounded_memory() {
-        let (tx, mut rx) = mpsc::channel(1);
-        let budget = Arc::new(Semaphore::new(32));
-        assert!(to_control(packet(0, 1), &tx, &budget).unwrap().is_none());
-        assert_eq!(budget.available_permits(), 0);
+        let (tx, mut rx) = outbox::channel(1, 32);
+        assert!(to_control(packet(0, 1), &tx).unwrap().is_none());
         // A pending frame occupies all permits. Control still bypasses it.
-        assert!(
-            matches!(to_control(WsMessage::Text("reply".into()), &tx, &budget),
-            Ok(Some(Message::Text(t))) if t == "reply")
-        );
+        assert!(matches!(to_control(WsMessage::Text("reply".into()), &tx),
+            Ok(Some(Message::Text(t))) if t == "reply"));
         assert!(matches!(
-            to_control(WsMessage::Ping, &tx, &budget),
+            to_control(WsMessage::Ping, &tx),
             Ok(Some(Message::Ping(_)))
         ));
-        assert!(to_control(packet(0, 1), &tx, &budget).is_err());
+        assert!(to_control(packet(0, 1), &tx).is_err());
         let frame = rx.try_recv().unwrap();
-        assert_eq!(budget.available_permits(), 0);
+        assert!(to_control(packet(0, 1), &tx).is_err());
         drop(frame);
-        assert_eq!(budget.available_permits(), 32);
+        assert!(to_control(packet(0, 1), &tx).unwrap().is_none());
+    }
+
+    fn video_frame(channel: u32, stream: u8, seq: u32, key: bool) -> WsMessage {
+        let mut data = vec![0; 32];
+        data[..4].copy_from_slice(&channel.to_le_bytes());
+        data[4] = 1;
+        data[5] = u8::from(key);
+        data[7] = 24;
+        data[8..12].copy_from_slice(&seq.to_le_bytes());
+        data[12..16].copy_from_slice(&[64, 0, 64, 0]);
+        data[16] = stream;
+        WsMessage::Binary(data.into())
+    }
+
+    #[test]
+    fn a_new_keyframe_replaces_a_full_unsent_chain_without_losing_control() {
+        let (tx, mut rx) = outbox::channel(2, 64);
+        for msg in [
+            video_frame(7, 0, 1, true),
+            video_frame(7, 0, 2, false),
+            video_frame(7, 0, 3, true),
+            video_frame(7, 0, 4, false),
+        ] {
+            assert!(to_control(msg, &tx).unwrap().is_none());
+        }
+        assert!(matches!(
+            to_control(WsMessage::Ping, &tx),
+            Ok(Some(Message::Ping(_)))
+        ));
+        for seq in [3, 4] {
+            assert!(matches!(rx.try_recv().unwrap().message, WsMessage::Binary(b) if b[8] == seq));
+        }
     }
 
     #[test]
     fn only_video_uses_the_second_socket() {
-        let (tx, mut rx) = mpsc::channel(8);
-        let budget = Arc::new(Semaphore::new(512));
+        let (tx, mut rx) = outbox::channel(8, 512);
         for msg in [
             packet(0, 2),
             packet(0, 3),
             packet(console::FILE_CHANNEL, 1),
             WsMessage::Binary(vec![0, 0, 0, 0, 1].into()),
         ] {
-            assert!(matches!(
-                to_control(msg, &tx, &budget),
-                Ok(Some(Message::Binary(_)))
-            ));
+            assert!(matches!(to_control(msg, &tx), Ok(Some(Message::Binary(_)))));
         }
-        assert!(rx.try_recv().is_err());
-        assert!(to_control(packet(7, 1), &tx, &budget).unwrap().is_none());
+        assert!(rx.try_recv().is_none());
+        assert!(to_control(packet(7, 1), &tx).unwrap().is_none());
         assert!(
-            matches!(rx.try_recv().unwrap().message, Message::Binary(b) if b[0] == 7 && b[4] == 1)
+            matches!(rx.try_recv().unwrap().message, WsMessage::Binary(b) if b[0] == 7 && b[4] == 1)
         );
     }
 }

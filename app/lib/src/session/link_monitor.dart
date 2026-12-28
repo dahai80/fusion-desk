@@ -204,10 +204,18 @@ final class DeliveryTiming {
   int _peakDelayUs = 0;
   int _queueUs = 0;
 
+  // Give an isolated jitter spike more room than the local decoder queue.
+  // Baseline is the lowest observed transit time, not either wall clock.
+  bool get backlogged => _queueUs >= 500000;
+
   // Compare intervals, never absolute clocks. A stationary desktop that
   // captures every two seconds is healthy if delivery keeps the same cadence.
   void videoTiming({required int captureUs, required int arrivalUs}) {
-    if (captureUs <= 0) return;
+    if (captureUs <= 0) {
+      _lastCapture = _lastArrival = null;
+      _queueUs = 0;
+      return;
+    }
     final previous = _lastCapture;
     final received = _lastArrival;
     _lastCapture = captureUs;

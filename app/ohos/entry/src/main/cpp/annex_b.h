@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
+#include <utility>
 #include <vector>
 
 namespace fusion {
@@ -13,7 +15,21 @@ struct AccessUnit {
     std::vector<uint8_t> picture;
     bool sync = false;
     bool vcl = false;
+    bool completeConfig = false;
 };
+
+// Only a self-contained picture may supersede pending codec data and slices.
+inline bool QueueAccessUnit(std::deque<AccessUnit> &pending, AccessUnit unit)
+{
+    constexpr size_t kMaxFrames = 4;
+    if (unit.sync && unit.completeConfig) {
+        pending.clear();
+    } else if (pending.size() >= kMaxFrames) {
+        return false;
+    }
+    pending.push_back(std::move(unit));
+    return true;
+}
 
 inline size_t FindPrefix(const uint8_t *bytes, size_t size, size_t from)
 {
@@ -29,6 +45,7 @@ inline size_t FindPrefix(const uint8_t *bytes, size_t size, size_t from)
 inline bool SplitAnnexB(const uint8_t *bytes, size_t size, bool hevc, AccessUnit &unit)
 {
     if (!bytes || !size) return false;
+    unsigned parameterSets = 0;
     size_t start = FindPrefix(bytes, size, 0);
     for (size_t i = 0; i < start; ++i) {
         if (bytes[i] != 0) return false;
@@ -39,12 +56,15 @@ inline bool SplitAnnexB(const uint8_t *bytes, size_t size, bool hevc, AccessUnit
         if (end - header < (hevc ? 2u : 1u) || (bytes[header] & 0x80)) return false;
         const unsigned type = hevc ? ((bytes[header] >> 1) & 63) : (bytes[header] & 31);
         const bool config = hevc ? type >= 32 && type <= 34 : type == 7 || type == 8;
+        if (config) parameterSets |= 1u << (type - (hevc ? 32 : 7));
         unit.sync |= hevc ? type >= 16 && type <= 21 : type == 5;
         unit.vcl |= hevc ? type <= 31 : type >= 1 && type <= 5;
         auto &part = config ? unit.config : unit.picture;
         part.insert(part.end(), bytes + start, bytes + end);
         start = end;
     }
+    // HEVC needs VPS, SPS and PPS. H.264 needs SPS and PPS.
+    unit.completeConfig = parameterSets == (hevc ? 7u : 3u);
     if (!unit.vcl) unit.picture.clear();
     return unit.vcl || !unit.config.empty();
 }

@@ -36,6 +36,11 @@ interface VideoOptions {
 const MAX_QUEUED = 120;
 const MAX_BYTES = 32 * 1024 * 1024;
 const OUTPUT_TIMEOUT_MS = 2_000;
+const MAX_DECODE_QUEUE = 8;
+const MAX_PENDING_OUTPUT = 32;
+const RECOVERY_RETRY_MS = 1_250;
+const MAX_LATE_MS = 180;
+const MAX_DELIVERY_GROWTH_MS = 500;
 export class VideoPlayer {
   decodeAvg = 0;
   private options: VideoOptions;
@@ -44,8 +49,11 @@ export class VideoPlayer {
   private codec: Codec = "h264";
   private avc = false;
   private waitKey = true;
+  private lastCaptureUs = 0;
+  private transitFloor = Infinity;
   private decoded = 0;
   private outputTimer: ReturnType<typeof setTimeout> | undefined;
+  private recoveryTimer: ReturnType<typeof setTimeout> | undefined;
   private pending = new Map<number, number>();
   private queue: PendingVideo[] = [];
   private queuedBytes = 0;
@@ -82,6 +90,29 @@ export class VideoPlayer {
     this.closeDecoder();
     this.configKey = "";
     this.waitKey = true;
+    this.lastCaptureUs = 0;
+    this.transitFloor = Infinity;
+    this.cancelRecovery();
+    this.clearQueue();
+  }
+
+  private cancelRecovery() {
+    clearTimeout(this.recoveryTimer);
+    this.recoveryTimer = undefined;
+  }
+
+  private recoverBacklog() {
+    this.reset();
+    this.options.requestKeyframe();
+    // The worker may have throttled the first request. Retry once even if
+    // the desktop became static, without requesting an IDR per stale delta.
+    this.recoveryTimer = setTimeout(() => {
+      this.recoveryTimer = undefined;
+      if (this.waitKey) this.options.requestKeyframe();
+    }, RECOVERY_RETRY_MS);
+  }
+
+  private clearQueue() {
     clearTimeout(this.timer);
     this.timer = undefined;
     this.queue = [];
@@ -114,43 +145,75 @@ export class VideoPlayer {
     const v: PendingVideo = {
       key: h.key, codec: h.codec, seq: h.seq, width: h.width, height: h.height, hostUs, data, due: 0,
     };
-    if (v.key) this.waitKey = false;
-    else if (this.waitKey) { this.options.requestKeyframe(); return; }
     const now = performance.now();
-    v.due = this.options.sync.onVideo(hostUs, now, this.decodeAvg);
-    this.pump();
-    if (this.queue.length === 0 && v.due <= now + 1) { this.decode(v); return; }
+    const deadline = v.key ? this.queue[0]?.due ?? Infinity : Infinity;
+    if (v.key) {
+      // Supersede the old chain before pumping it. A saturated decoder
+      // must not consume (and then discard) the new recovery frame.
+      this.cancelRecovery();
+      this.clearQueue();
+      if (this.decoderBusy()) this.closeDecoder();
+      this.waitKey = false;
+    } else if (this.waitKey) {
+      if (this.recoveryTimer === undefined) this.options.requestKeyframe();
+      return;
+    }
+    // A slowly draining socket may never fill the decoder queue. Compare
+    // changes in transit time; the host and worker clocks need not agree.
+    const transit = now - hostUs / 1000;
+    if (v.key || !this.lastCaptureUs || hostUs <= this.lastCaptureUs ||
+        hostUs - this.lastCaptureUs > 3_000_000) this.transitFloor = transit;
+    this.lastCaptureUs = hostUs;
+    this.transitFloor = Math.min(this.transitFloor, transit);
+    if (transit - this.transitFloor >= MAX_DELIVERY_GROWTH_MS) {
+      this.recoverBacklog();
+      return;
+    }
+    // Frequent refresh frames must not keep postponing the first picture.
+    v.due = Math.min(this.options.sync.onVideo(hostUs, now, this.decodeAvg), Math.max(now, deadline));
     this.queue.push(v);
     this.queuedBytes += v.data.byteLength;
     if (this.queue.length > MAX_QUEUED || this.queuedBytes > MAX_BYTES) {
-      // Do not burst 120 stale frames into the decoder after a stalled UI.
-      this.reset();
-      this.options.requestKeyframe();
-    } else this.schedule();
+      this.recoverBacklog();
+      return;
+    }
+    this.pump();
+  }
+
+  private decoderBusy() {
+    return (this.decoder?.decodeQueueSize ?? 0) >= MAX_DECODE_QUEUE ||
+      this.pending.size >= MAX_PENDING_OUTPUT;
   }
 
   private pump = () => {
     clearTimeout(this.timer);
     this.timer = undefined;
-    const now = performance.now();
-    while (this.queue.length && this.queue[0].due <= now + 1) {
-      const v = this.queue.shift()!;
+    while (this.queue.length) {
+      const v = this.queue[0];
+      // Measure lateness relative to the A/V deadline, not receipt.
+      const late = performance.now() - v.due;
+      if (late >= MAX_LATE_MS) {
+        // No later key can be queued: push() replaces the whole chain.
+        this.recoverBacklog();
+        return;
+      }
+      if (late < -1 || this.decoderBusy()) {
+        // WebCodecs wakes the pump on dequeue. Also set a deadline so a
+        // silent decoder cannot strand the last burst on a static screen.
+        this.timer = setTimeout(this.pump, late < -1 ? -late : MAX_LATE_MS - late);
+        return;
+      }
+      this.queue.shift();
       this.queuedBytes -= v.data.byteLength;
       this.decode(v);
     }
-    this.schedule();
   };
-  private schedule() {
-    if (this.timer !== undefined || !this.queue.length) return;
-    this.timer = setTimeout(this.pump, Math.max(0, this.queue[0].due - performance.now()));
-  }
+
   flush() {
-    clearTimeout(this.timer);
-    this.timer = undefined;
-    const q = this.queue;
-    this.queue = [];
-    this.queuedBytes = 0;
-    for (const v of q) this.decode(v);
+    // Turning off A/V sync must not bypass the decoder pressure limit.
+    const now = performance.now();
+    for (const v of this.queue) v.due = Math.min(v.due, now);
+    this.pump();
   }
 
   private unsupported(codec: Codec) {
@@ -204,11 +267,8 @@ export class VideoPlayer {
       return;
     }
     const decoder = this.decoder!;
-    if (decoder.decodeQueueSize > 8) { this.reset(); this.options.requestKeyframe(); return; }
     if (this.avc && !v.key) data = annexBToAvc(data).data;
     const timestamp = v.seq * 1000;
-    // 没有输出时也要限制计时样本的数量，始终保留最新一次提交。
-    if (this.pending.size >= 32) this.pending.delete(this.pending.keys().next().value!);
     this.pending.set(timestamp, performance.now());
     this.watchOutput();
     try {
@@ -238,6 +298,9 @@ export class VideoPlayer {
         },
       });
       this.decoder = decoder;
+      decoder.ondequeue = () => {
+        if (this.decoder === decoder && this.queue.length) this.pump();
+      };
       decoder.configure({ codec, codedWidth: width, codedHeight: height, optimizeForLatency: true,
         hardwareAcceleration: "no-preference", ...(description ? { description } : {}) });
       this.configKey = key;
@@ -273,6 +336,8 @@ export class VideoPlayer {
     this.render(frame);
     this.presented = true;
     this.options.presented?.();
+    // A decoder may report an empty input queue before producing pixels.
+    if (this.timer !== undefined && this.queue.length) this.pump();
   }
 
   private render(frame: VideoFrame) {
