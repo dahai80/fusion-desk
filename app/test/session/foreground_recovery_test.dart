@@ -12,11 +12,16 @@ import 'package:fusion_desk/src/session/session_models.dart';
 import 'session_coordinator_test.dart' show FakeLink, FakeStore;
 
 class Harness {
+  Harness({this.openDelay = Duration.zero, this.preference});
+
+  final Duration openDelay;
+  final QualitySettings? preference;
   DateTime time = DateTime.utc(2026, 1, 1);
   final links = <FakeLink>[];
   final shared = <bool>[];
   Future<FakeLink> open({bool single = false}) async {
     final link = FakeLink();
+    time = time.add(openDelay);
     links.add(link);
     shared.add(single);
     return link;
@@ -25,6 +30,7 @@ class Harness {
   late final SessionCoordinator session = SessionCoordinator(
     identity: HostIdentityStore(FakeStore()),
     now: () => time,
+    initialQuality: preference,
     monitorLink: true,
     requireRenderedVideo: true,
     linkFactory: open,
@@ -151,6 +157,128 @@ void main() {
       await tester.pump();
       expect(h.links, hasLength(2));
       expect(h.links.first.open, isFalse);
+      h.links.last.succeed();
+      await tester.pump();
+      h.session.picturePresented(h.session.pictureTicket);
+      await h.tick(tester, 12);
+      expect(h.links, hasLength(2));
+    } finally {
+      h.close();
+      await tester.pump();
+    }
+  });
+
+  testWidgets('two missing control replies after first picture replace both lanes, never a tap', (tester) async {
+    final h = Harness();
+    try {
+      await h.connect(tester);
+      final old = h.links.single;
+      final previous = h.session.pictureTicket;
+      h.session.picturePresented(previous);
+      old.succeed();
+      await tester.pump();
+      const tap = [
+        MouseMoveInput(x: 0.25, y: 0.5),
+        MouseButtonInput(button: 'left', down: true),
+        MouseButtonInput(button: 'left', down: false),
+      ];
+      await h.session.sendInput(tap);
+      final staleInput = old.pending.removeFirst();
+      for (var i = 0; i < 2; i++) {
+        await tester.pump(const Duration(seconds: 2));
+        old.emitBinary(video());
+        await tester.pump();
+        expect(old.commands.last['cmd'], 'ping');
+        old.pending.removeFirst().completeError(ConsoleRequestTimeout(i + 1));
+        await tester.pump();
+        if (i == 0) expect(h.links, hasLength(1));
+      }
+      expect(h.links, hasLength(2));
+      expect(old.open, isFalse);
+      expect(h.shared.last, isFalse);
+      expect(h.session.pictureState.value, PictureState.waiting);
+      final fresh = h.links.last;
+      expect(fresh.commands.single['settings'], qualityPresets.first.settings.toJson());
+      staleInput.complete(null);
+      fresh.succeed();
+      await tester.pump();
+      h.session.picturePresented(previous);
+      await h.session.sendInput(tap);
+      expect(fresh.commands.where((e) => e['cmd'] == 'input'), isEmpty);
+      expect(h.session.linkHistory.join(' '), isNot(contains('Tap #1 zoomed=false accepted')));
+      h.session.picturePresented(h.session.pictureTicket);
+      await h.session.sendInput(tap);
+      expect(fresh.commands.where((e) => e['cmd'] == 'input'), hasLength(1));
+    } finally {
+      h.close();
+      await tester.pump();
+    }
+  });
+
+  testWidgets('a healthy control reply clears the streak even on an idle desktop', (tester) async {
+    final h = Harness();
+    try {
+      await h.connect(tester);
+      h.session.picturePresented(h.session.pictureTicket);
+      final link = h.links.single;
+      for (var i = 0; i < 5; i++) {
+        if (i.isEven) {
+          link.pending.removeFirst().completeError(ConsoleRequestTimeout(i));
+        } else {
+          link.succeed();
+        }
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+      }
+      expect(h.links, hasLength(1));
+      expect(h.session.pictureState.value, PictureState.ready);
+      expect(h.session.quality.toJson(), const QualitySettings().toJson());
+    } finally {
+      h.close();
+      await tester.pump();
+    }
+  });
+
+  testWidgets('slow setup starts light, but a manual choice survives control recovery', (tester) async {
+    final h = Harness(openDelay: const Duration(milliseconds: 1800));
+    try {
+      await h.connect(tester);
+      final link = h.links.single;
+      expect(link.commands.first['settings'], qualityPresets.first.settings.toJson());
+      expect(h.session.quality.toJson(), qualityPresets.first.settings.toJson());
+      h.session.picturePresented(h.session.pictureTicket);
+      link.succeed();
+      await tester.pump();
+      final update = h.session.updateQuality(balancedQuality);
+      link.succeed();
+      expect(await update, isTrue);
+      for (var i = 0; i < 2; i++) {
+        await tester.pump(const Duration(seconds: 2));
+        link.pending.removeFirst().completeError(ConsoleRequestTimeout(i));
+        await tester.pump();
+      }
+      expect(h.links, hasLength(2));
+      expect(h.links.last.commands.single['settings'], balancedQuality.toJson());
+    } finally {
+      h.close();
+      await tester.pump();
+    }
+  });
+
+  testWidgets('a saved fixed target survives a slow open and a silent control channel', (tester) async {
+    final h = Harness(openDelay: const Duration(seconds: 4), preference: iosInitialQuality);
+    try {
+      await h.connect(tester);
+      final first = h.links.single;
+      expect(first.commands.first['settings'], iosInitialQuality.toJson());
+      h.session.picturePresented(h.session.pictureTicket);
+      for (var i = 0; i < 2; i++) {
+        first.pending.removeFirst().completeError(ConsoleRequestTimeout(i));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+      }
+      expect(h.links, hasLength(2));
+      expect(h.links.last.commands.single['settings'], iosInitialQuality.toJson());
       h.links.last.succeed();
       await tester.pump();
       h.session.picturePresented(h.session.pictureTicket);

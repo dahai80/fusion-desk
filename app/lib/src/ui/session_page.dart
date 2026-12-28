@@ -1248,10 +1248,10 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                 event.timeStamp.inMilliseconds,
               );
               _send(events);
-              final point = widget.input.selectionAnchor;
-              if (_online && point != null) {
+              if (_online && widget.input.selectionAnchor != null) {
+                // A hold already selected text on the Mac. Leave the desktop
+                // unobstructed and use the existing toolbar for copy/paste.
                 _imeClient.resetEditingContext();
-                setState(() => _editTarget = (x: point.x, y: point.y, selected: true));
                 _watchFocus();
               } else if (events case [
                 final MouseMoveInput point,

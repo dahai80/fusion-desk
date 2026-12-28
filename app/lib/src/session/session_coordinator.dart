@@ -114,7 +114,7 @@ final class SessionCoordinator {
         required HostIdentityStore identity,
         SessionTimerFactory timerFactory = wallTimer,
         ReconnectPolicy? policy,
-        QualitySettings initialQuality = const QualitySettings(),
+        QualitySettings? initialQuality,
         bool monitorLink = false,
         bool requireRenderedVideo = false,
         this.now = DateTime.now,
@@ -122,7 +122,8 @@ final class SessionCoordinator {
         this.saveQuality,
     }) : _picture = FirstPicture(enabled: requireRenderedVideo),
          _policy = policy ?? ReconnectPolicy(),
-         _quality = initialQuality {
+         _qualityChosen = initialQuality != null,
+         _quality = initialQuality ?? const QualitySettings() {
         _linkFactory = linkFactory;
         _identity = identity;
         _timerFactory = timerFactory;
@@ -143,6 +144,16 @@ final class SessionCoordinator {
     final ReconnectPolicy _policy;
     final Future<void> Function(QualitySettings)? saveQuality;
     QualitySettings _quality;
+    bool _qualityChosen;
+
+    // A slow mobile handshake can fill the relay with the initial 8 Mbps
+    // stream before the first receipt reaches the host. Limit only the
+    // automatic default for this session. Never overwrite a saved/manual target.
+    void _protectControl() {
+        if (!_qualityChosen && _picture.enabled && monitoringLink) {
+            _quality = saverQuality;
+        }
+    }
 
     late final LinkMonitor? _monitor;
     int _manualRevision = 0;
@@ -245,7 +256,14 @@ final class SessionCoordinator {
             _monitor?.start(
                 // A split media socket can still deliver frames when the
                 // control socket was lost during suspension.
-                onFirstTimeout: resumed && _picture.enabled ? _reopenAfterSleep : null,
+                onFirstTimeout: resumed && _picture.enabled ? _reopenConsole : null,
+                // A rendered texture isn't proof that taps still get through.
+                // Ignore idle video and let the startup watchdog own first frame.
+                onRepeatedTimeout: () {
+                    if (!_picture.enabled || !_picture.ready) return;
+                    _protectControl();
+                    _reopenConsole(stalled: true);
+                },
                 ping: () => link.sendCommand(
                     const <String, Object>{'cmd': 'ping'},
                     timeout: const Duration(seconds: 3),
@@ -344,6 +362,7 @@ final class SessionCoordinator {
 
     Future<void> connect(String code, {String? pairing}) async {
         _monitor?.reset();
+        if (!_qualityChosen) _quality = const QualitySettings();
         _code = code;
         _pairing = pairing;
         _sessionId = 0;
@@ -579,6 +598,7 @@ final class SessionCoordinator {
                 link != _link || !_connected) {
                 return false;
             }
+            _qualityChosen = true;
             _quality = settings;
             _logTarget();
             try {
@@ -740,13 +760,13 @@ final class SessionCoordinator {
         _diag('app backgrounded, reconnect timers paused');
     }
 
-    void _reopenAfterSleep() {
+    void _reopenConsole({bool stalled = false}) {
         final code = _code;
         if (_paused || _disposed || code == null ||
             (!_connected && _latestState is! SessionConnecting && _latestState is! SessionReconnecting)) {
             return;
         }
-        _diag('foreground needs a fresh console');
+        _diag(stalled ? 'control probes timed out, reopening console' : 'foreground needs a fresh console');
         _setState(const SessionReconnecting(attempt: 1, delay: Duration.zero));
         unawaited(_attempt(code, fresh: true, resetPictureRetry: true));
     }
@@ -762,7 +782,7 @@ final class SessionCoordinator {
             if (_connected || _latestState is SessionConnecting) {
                 final expired = since != null && now().difference(since) >= _suspensionLimit;
                 if (_picture.enabled && (expired || _link?.open == false)) {
-                    _reopenAfterSleep();
+                    _reopenConsole();
                     return;
                 }
                 _picture.begin(resetRetry: true);
@@ -830,11 +850,10 @@ final class SessionCoordinator {
             link = null;
         }
         if (link == null || !link.open) {
-            final watch = Stopwatch()..start();
+            final startedAt = now();
             try {
                 final factory = sharedVideo ? sharedVideoLinkFactory ?? _linkFactory : _linkFactory;
                 link = await factory();
-                watch.stop();
             } catch (error) {
                 _diag('link factory failed: $error');
                 _handleFailure(gen, 'serverUnreachable');
@@ -845,7 +864,9 @@ final class SessionCoordinator {
                 return;
             }
             _link = link;
-            _monitor?.opened(watch.elapsed,
+            final elapsed = now().difference(startedAt);
+            if (elapsed >= const Duration(milliseconds: 1500)) _protectControl();
+            _monitor?.opened(elapsed,
                 split: link is ConsoleClientLink && link._client.hasVideoLane);
             _diag('link $gen established');
         }

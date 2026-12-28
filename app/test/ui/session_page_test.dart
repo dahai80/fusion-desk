@@ -345,10 +345,10 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('hold, drag, lift and copy without clicking through the menu', (tester) async {
+  testWidgets('hold and drag selects without a popup and toolbar copy preserves the selection', (tester) async {
     final clipboard = mockClipboard();
     coordinator = await buildConnectedCoordinator(tester, link);
-    await pumpPage(tester);
+    await pumpPage(tester, onToggleLandscape: () {});
     final surface = find.byKey(const Key('session.videoTap'));
     final finger = await tester.startGesture(tester.getCenter(surface));
     await tester.pump(const Duration(milliseconds: 510));
@@ -358,10 +358,12 @@ void main() {
     await finger.up();
     await tester.pump();
     expect(sent.last, {'type': 'mouseButton', 'button': 'left', 'down': false});
-    expect(find.byKey(const Key('selection.paste')), findsOneWidget);
+    expect(find.byKey(const Key('selection.copy')), findsNothing);
+    expect(find.byKey(const Key('selection.paste')), findsNothing);
+    expect(find.byKey(const Key('selection.word')), findsNothing);
     expect(tester.testTextInput.isVisible, isFalse);
     sent.clear();
-    await tester.tap(find.byKey(const Key('selection.copy')));
+    await tester.tap(find.byKey(const Key('clipboard.copy')));
     await tester.pump();
     expect(sent.map((e) => e['code']), ['MetaLeft', 'KeyC', 'KeyC', 'MetaLeft']);
     expect(find.byKey(const Key('selection.copy')), findsNothing);
@@ -371,7 +373,7 @@ void main() {
     expect(clipboard.text, '远端所选文字');
   }, variant: mobile);
 
-  testWidgets('stationary selection menu fits the viewport, cancels and never appears for pinch', (
+  testWidgets('holding near either edge, cancelling and pinching leave the desktop unobstructed', (
     tester,
   ) async {
     coordinator = await buildConnectedCoordinator(tester, link);
@@ -383,8 +385,8 @@ void main() {
     final paste = find.byKey(const Key('selection.paste'));
     await tester.longPressAt(texture.topLeft + const Offset(2, 5));
     await tester.pump();
-    expect(tester.getRect(copy).left, greaterThanOrEqualTo(8));
-    expect(tester.getRect(paste).right, lessThanOrEqualTo(336));
+    expect(copy, findsNothing);
+    expect(paste, findsNothing);
     final first = await tester.startGesture(texture.center);
     await tester.pump();
     expect(copy, findsNothing);
@@ -403,7 +405,8 @@ void main() {
     expect(paste, findsNothing);
     await tester.longPressAt(texture.centerRight - const Offset(3, 0));
     await tester.pump();
-    expect(tester.getRect(paste).right, lessThanOrEqualTo(336));
+    expect(copy, findsNothing);
+    expect(paste, findsNothing);
     await tester.tapAt(const Offset(4, 130));
     await tester.pump();
     expect(paste, findsNothing);
@@ -486,17 +489,18 @@ void main() {
     }
   }, variant: mobile);
 
-  testWidgets('paste from the selection menu preserves the selection and rejects failed writes', (
+  testWidgets('toolbar paste after a hold preserves the selection and rejects failed writes', (
     tester,
   ) async {
     mockClipboard();
     coordinator = await buildConnectedCoordinator(tester, link);
-    await pumpPage(tester);
+    await pumpPage(tester, onToggleLandscape: () {});
     await announcePasteAck(tester);
     await tester.longPressAt(tester.getCenter(find.byKey(const Key('session.videoTap'))));
     await tester.pump();
     sent.clear();
-    await tester.tap(find.byKey(const Key('selection.paste')));
+    expect(find.byKey(const Key('selection.paste')), findsNothing);
+    await tester.tap(find.byKey(const Key('clipboard.paste')));
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     sessionEvent({'type': 'pasteReady', 'id': link.commands.last['pasteId'], 'ok': false});

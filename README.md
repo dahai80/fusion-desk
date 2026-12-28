@@ -198,6 +198,10 @@ The **browser console remains the production controller**. In parallel, a shared
 - **iOS**: the simulator builds and reaches the sign-in UI.
 - **Developer-focused mobile UX**: whole-gesture pinch-vs-scroll disambiguation, single-connection multi-display switching, system-IME passthrough for navigation keys, and a key bar above the keyboard (`Esc`, `Tab`, atomic `Shift+Tab`, latching Ctrl/Alt/Cmd, arrows).
 
+Hold for half a second to select a word, then drag to extend the selection. Release and use **Copy** or **Paste** in the bottom toolbar. A tap in an editable field still opens the caret menu.
+
+After the first picture appears, two consecutive control timeouts trigger a fresh connection. Input stays paused until a new picture arrives. The app never resends unconfirmed taps or text. With the automatic mobile default, a connection that takes at least 1.5 seconds to open or recovers from this stall starts on **Saver** (720p, 24 fps, 1.2 Mbps). A saved or manually selected quality takes precedence.
+
 ### Manual app updates
 
 Open **Settings → Check for updates** on the sign-in screen. Only a tap contacts [GitHub Releases](https://github.com/dahai80/fusion-desk/releases). The app shows the installed version and build, then looks for a newer stable release with a matching mobile package. It never sends the gateway URL, credentials or pairing data to GitHub.
