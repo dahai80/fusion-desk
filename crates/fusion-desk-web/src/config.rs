@@ -29,6 +29,9 @@ pub struct Config {
     pub identity: PathBuf,
     /// Console web root (the built SPA, must contain index.html).
     pub web_root: PathBuf,
+    /// Release checks against the deployment's own GitHub repository.
+    #[serde(default)]
+    pub update: crate::update::UpdateConfig,
 }
 
 impl Config {
@@ -127,6 +130,7 @@ mod tests {
             key: "/etc/fusion-desk/web.key".into(),
             identity: "/var/lib/fusion-desk/web-identity.json".into(),
             web_root: "/usr/local/share/fusion-desk/web".into(),
+            update: Default::default(),
         }
     }
 

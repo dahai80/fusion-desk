@@ -77,7 +77,17 @@ async fn run(config_path: PathBuf) -> Result<()> {
         auth: Some(auth::Auth::configured(&cfg, config_path.canonicalize()?)),
         identity,
     });
-    let router = http::router(app.clone(), &cfg.web_root)
+
+    // Quiet release detection: log a newer release and expose it to signed-in
+    // controllers. Never downloads or restarts anything.
+    let update = Arc::new(fusion_desk_web::update::UpdateMonitor::new(env!("CARGO_PKG_VERSION")));
+    update.spawn(
+        cfg.update.enabled,
+        std::time::Duration::from_secs(cfg.update.interval_hours.saturating_mul(3600)),
+    );
+
+    let router = fusion_desk_web::update::status_router(app.clone(), update)
+        .merge(http::router(app.clone(), &cfg.web_root))
         .layer(middleware::from_fn(security::strict_headers));
 
     let listener = tokio::net::TcpListener::bind(&cfg.web_listen)

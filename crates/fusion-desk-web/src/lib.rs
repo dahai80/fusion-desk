@@ -10,6 +10,7 @@ mod credentials;
 mod login;
 mod mobile;
 pub mod security;
+pub mod update;
 
 #[rustfmt::skip]
 #[path = "../../../vendor/airhand/web/src/console.rs"]
