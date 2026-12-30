@@ -191,6 +191,7 @@ export function VoicePanel() {
             node.connect(ctx.destination);
             micRef.current = { ctx, stream, node };
             setListening(true);
+            navigator.vibrate?.(30);
             const ws = audioRef.current;
             if (ws && ws.readyState === WebSocket.OPEN) {
                 ws.send(JSON.stringify({ mode: "talk", encoding: "pcm16", tts_sink: "ws" }));
@@ -312,6 +313,7 @@ export function VoicePanel() {
                         type="button"
                         onPointerDown={() => {
                             setPressed(true);
+                            navigator.vibrate?.(30);
                             void startMic();
                         }}
                         onPointerUp={() => {
@@ -324,16 +326,22 @@ export function VoicePanel() {
                                 stopMic();
                             }
                         }}
-                        className={`flex h-24 w-24 flex-none select-none items-center justify-center rounded-full transition active:scale-95 ${
-                            listening
-                                ? "bg-indigo-600! text-white!"
-                                : pressed
-                                  ? "scale-95 bg-indigo-300! text-indigo-900!"
-                                  : "bg-indigo-100! text-indigo-700! hover:bg-indigo-200! dark:bg-indigo-500/25! dark:text-indigo-300! dark:hover:bg-indigo-500/40!"
+                        className={`relative flex h-24 w-24 flex-none select-none items-center justify-center rounded-full transition ${
+                            listening || pressed
+                                ? "scale-90 bg-indigo-600! text-white!"
+                                : "bg-indigo-100! text-indigo-700! hover:bg-indigo-200! dark:bg-indigo-500/25! dark:text-indigo-300! dark:hover:bg-indigo-500/40!"
                         }`}
                         aria-label={t("Push to talk", "按住说话")}
                     >
-                        {listening ? <MicOff className="h-10 w-10" /> : <Mic className="h-10 w-10" />}
+                        {listening && (
+                            <span
+                                className="absolute inset-0 rounded-full bg-indigo-400 opacity-60 animate-ping"
+                                aria-hidden
+                            />
+                        )}
+                        <span className="relative">
+                            {listening ? <MicOff className="h-10 w-10" /> : <Mic className="h-10 w-10" />}
+                        </span>
                     </button>
                 )}
                 <button
