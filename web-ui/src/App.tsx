@@ -6,6 +6,7 @@ import { TouchGestures } from "./components/TouchGestures.tsx";
 import { KeyBar } from "./components/KeyBar.tsx";
 import { MacAppFullscreen } from "./components/MacAppFullscreen.tsx";
 import { AccountPanel } from "./components/AccountPanel.tsx";
+import { VoicePanel } from "./components/VoicePanel.tsx";
 import { SettingsView } from "@vendor/components/SettingsView.tsx";
 import { TitleBar } from "@vendor/components/TitleBar.tsx";
 import { WallpaperProvider } from "@vendor/components/Wallpaper.tsx";
@@ -111,6 +112,7 @@ function Main() {
                                 <SessionView key={active.id} s={active} afterClipboard={<MacAppFullscreen s={active} />} />
                             </TouchGestures>
                             <KeyBar key={`kb-${active.id}`} s={active} />
+                            <VoicePanel key={`voice-${active.id}`} />
                         </>
                     ) : (
                         <HomeView />
