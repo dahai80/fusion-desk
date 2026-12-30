@@ -289,7 +289,7 @@ export function VoicePanel() {
                 </div>
             )}
 
-            <div className="flex items-center justify-center gap-4">
+            <div className="flex items-center justify-center gap-5">
                 {textMode ? (
                     <form onSubmit={submitText} className="flex min-w-0 flex-1 items-center gap-2">
                         <input
@@ -324,25 +324,49 @@ export function VoicePanel() {
                                 stopMic();
                             }
                         }}
-                        className={`flex h-16 w-16 flex-none select-none items-center justify-center rounded-full transition active:scale-95 ${
+                        className={`flex h-24 w-24 flex-none select-none items-center justify-center rounded-full transition active:scale-95 ${
                             listening
                                 ? "bg-indigo-600! text-white!"
                                 : pressed
-                                  ? "scale-95 bg-zinc-300! text-zinc-900! dark:bg-zinc-600! dark:text-zinc-100!"
-                                  : "border border-zinc-200/80! bg-zinc-50! text-zinc-700! hover:bg-zinc-100! dark:border-zinc-700! dark:bg-zinc-800! dark:text-zinc-200!"
+                                  ? "scale-95 bg-indigo-300! text-indigo-900!"
+                                  : "bg-indigo-100! text-indigo-700! hover:bg-indigo-200! dark:bg-indigo-500/25! dark:text-indigo-300! dark:hover:bg-indigo-500/40!"
                         }`}
                         aria-label={t("Push to talk", "按住说话")}
                     >
-                        {listening ? <MicOff className="h-6 w-6" /> : <Mic className="h-6 w-6" />}
+                        {listening ? <MicOff className="h-10 w-10" /> : <Mic className="h-10 w-10" />}
                     </button>
                 )}
                 <button
                     type="button"
                     onClick={panic}
-                    className="flex h-16 w-16 flex-none items-center justify-center rounded-full bg-red-600! text-white! transition hover:bg-red-700!"
+                    className="flex h-14 w-14 flex-none items-center justify-center rounded-full bg-red-600! text-white! transition hover:bg-red-700!"
                     aria-label={t("Panic stop", "紧急停止")}
                 >
                     <OctagonX className="h-6 w-6" />
+                </button>
+            </div>
+            {!textMode && (
+                <p className="mt-2 text-center text-xs text-zinc-500">
+                    {listening
+                        ? t("Ready — start speaking", "可以说话了")
+                        : pressed
+                          ? t("Release to send", "松开发送")
+                          : t("Hold to talk", "按住说话")}
+                </p>
+            )}
+
+            <div className="mt-3 flex items-center gap-2">
+                <button
+                    type="button"
+                    onClick={() => {
+                        setOpen(false);
+                        stopMic();
+                        eventsRef.current?.close();
+                        audioRef.current?.close();
+                    }}
+                    className="min-w-0 flex-1 rounded-xl border border-zinc-200/80! py-1.5 text-xs text-zinc-500! transition hover:bg-zinc-50! dark:border-zinc-700! dark:hover:bg-zinc-800!"
+                >
+                    {t("Close", "关闭")}
                 </button>
                 <button
                     type="button"
@@ -356,24 +380,6 @@ export function VoicePanel() {
                     {textMode ? <Mic className="h-5 w-5" /> : <Keyboard className="h-5 w-5" />}
                 </button>
             </div>
-            {!textMode && (
-                <p className="mt-2 text-center text-xs text-zinc-500">
-                    {listening || pressed ? t("Release to send", "松开发送") : t("Hold to talk", "按住说话")}
-                </p>
-            )}
-
-            <button
-                type="button"
-                onClick={() => {
-                    setOpen(false);
-                    stopMic();
-                    eventsRef.current?.close();
-                    audioRef.current?.close();
-                }}
-                className="mt-3 w-full rounded-xl border border-zinc-200/80! py-1.5 text-xs text-zinc-500! transition hover:bg-zinc-50! dark:border-zinc-700! dark:hover:bg-zinc-800!"
-            >
-                {t("Close", "关闭")}
-            </button>
         </div>
     );
 }
