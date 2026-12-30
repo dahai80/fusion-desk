@@ -347,7 +347,7 @@ fn watchdog_preempt() -> String {
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0),
         "source": "watchdog",
-        "new_plan_epoch": 0,
+        "new_plan_epoch": 1,
         "cancel_before_seq": 0,
         "flush_tts": true,
         "clear_overlay": true,
@@ -503,6 +503,9 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(first.contains("\"source\":\"watchdog\""));
+        // Contract floor: osagent rejects new_plan_epoch < 1, so a 0 here
+        // would silently void the watchdog preempt.
+        assert!(first.contains("\"new_plan_epoch\":1"));
         tokio::time::sleep(Duration::from_millis(1200)).await;
         assert!(
             srv_in.try_recv().is_err(),
