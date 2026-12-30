@@ -37,6 +37,7 @@ export function VoicePanel() {
     const [approval, setApproval] = useState<Approval | null>(null);
     const [text, setText] = useState("");
     const [textMode, setTextMode] = useState(false);
+    const [pressed, setPressed] = useState(false);
     const [error, setError] = useState("");
 
     const eventsRef = useRef<WebSocket | null>(null);
@@ -288,7 +289,7 @@ export function VoicePanel() {
                 </div>
             )}
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center justify-center gap-4">
                 {textMode ? (
                     <form onSubmit={submitText} className="flex min-w-0 flex-1 items-center gap-2">
                         <input
@@ -309,20 +310,40 @@ export function VoicePanel() {
                 ) : (
                     <button
                         type="button"
-                        onPointerDown={() => void startMic()}
-                        onPointerUp={stopMic}
-                        onPointerLeave={() => listening && stopMic()}
-                        className={`flex h-14 flex-1 select-none items-center justify-center gap-2 rounded-xl text-sm font-medium transition ${
+                        onPointerDown={() => {
+                            setPressed(true);
+                            void startMic();
+                        }}
+                        onPointerUp={() => {
+                            setPressed(false);
+                            stopMic();
+                        }}
+                        onPointerLeave={() => {
+                            if (pressed) {
+                                setPressed(false);
+                                stopMic();
+                            }
+                        }}
+                        className={`flex h-16 w-16 flex-none select-none items-center justify-center rounded-full transition active:scale-95 ${
                             listening
                                 ? "bg-indigo-600! text-white!"
-                                : "border border-zinc-200/80! bg-zinc-50! text-zinc-700! hover:bg-zinc-100! dark:border-zinc-700! dark:bg-zinc-800! dark:text-zinc-200!"
+                                : pressed
+                                  ? "scale-95 bg-zinc-300! text-zinc-900! dark:bg-zinc-600! dark:text-zinc-100!"
+                                  : "border border-zinc-200/80! bg-zinc-50! text-zinc-700! hover:bg-zinc-100! dark:border-zinc-700! dark:bg-zinc-800! dark:text-zinc-200!"
                         }`}
                         aria-label={t("Push to talk", "按住说话")}
                     >
-                        {listening ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
-                        {listening ? t("Release to send", "松开发送") : t("Hold to talk", "按住说话")}
+                        {listening ? <MicOff className="h-6 w-6" /> : <Mic className="h-6 w-6" />}
                     </button>
                 )}
+                <button
+                    type="button"
+                    onClick={panic}
+                    className="flex h-16 w-16 flex-none items-center justify-center rounded-full bg-red-600! text-white! transition hover:bg-red-700!"
+                    aria-label={t("Panic stop", "紧急停止")}
+                >
+                    <OctagonX className="h-6 w-6" />
+                </button>
                 <button
                     type="button"
                     onClick={() => {
@@ -335,16 +356,11 @@ export function VoicePanel() {
                     {textMode ? <Mic className="h-5 w-5" /> : <Keyboard className="h-5 w-5" />}
                 </button>
             </div>
-
-            <button
-                type="button"
-                onClick={panic}
-                className="mt-2 flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-red-600! text-sm font-medium text-white! transition hover:bg-red-700!"
-                aria-label={t("Panic stop", "紧急停止")}
-            >
-                <OctagonX className="h-4 w-4" />
-                {t("Stop", "停止")}
-            </button>
+            {!textMode && (
+                <p className="mt-2 text-center text-xs text-zinc-500">
+                    {listening || pressed ? t("Release to send", "松开发送") : t("Hold to talk", "按住说话")}
+                </p>
+            )}
 
             <button
                 type="button"
