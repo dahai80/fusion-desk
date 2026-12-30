@@ -27,9 +27,9 @@ export const buildPreempt = (session: VoiceSession, reason: string): string =>
         ...base(session),
         type: "control.preempt",
         source: "remote_ui",
-        // The osagent picks the new plan epoch itself when it applies the
-        // cancel; 0 means "no client-side epoch claim".
-        new_plan_epoch: 0,
+        // osagent rejects new_plan_epoch < 1 (contract floor); 1 lets the
+        // epoch gate self-advance past the active epoch on cancel.
+        new_plan_epoch: 1,
         cancel_before_seq: 0,
         flush_tts: true,
         clear_overlay: true,

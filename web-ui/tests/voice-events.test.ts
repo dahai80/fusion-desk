@@ -21,6 +21,8 @@ test("preempt carries every contract-required field", () => {
         assert.ok(ev[key] !== undefined && ev[key] !== null, `${key} present`);
     }
     assert.ok(ev.event_id.length >= 8);
+    // osagent rejects new_plan_epoch < 1; 1 lets the gate self-advance.
+    assert.equal(ev.new_plan_epoch, 1);
     assert.equal(ev.clear_overlay, true);
     assert.equal(ev.flush_tts, true);
 });
