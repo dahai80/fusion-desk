@@ -218,7 +218,7 @@ export function VoicePanel() {
                     setOpen(true);
                     connect();
                 }}
-                className="fixed bottom-20 right-4 z-40 flex h-16 w-16 items-center justify-center rounded-full border border-zinc-200/80 bg-white shadow-md shadow-zinc-900/5 transition hover:bg-zinc-50 dark:border-zinc-700/80 dark:bg-zinc-900 dark:hover:bg-zinc-800"
+                className="fixed bottom-20 right-4 z-40 flex h-16 w-16 items-center justify-center rounded-full border border-zinc-200/80! bg-white! shadow-md shadow-zinc-900/5 transition hover:bg-zinc-50! dark:border-zinc-700/80! dark:bg-zinc-900! dark:hover:bg-zinc-800!"
                 aria-label={t("Open voice control", "打开语音控制")}
             >
                 <Mic className="h-7 w-7 text-zinc-600 dark:text-zinc-300" />
@@ -247,7 +247,7 @@ export function VoicePanel() {
                     <button
                         type="button"
                         onClick={() => setOpen(false)}
-                        className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                        className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-zinc-100! dark:hover:bg-zinc-800!"
                         aria-label={t("Minimize (stays connected)", "收起（保持连接）")}
                     >
                         <ChevronDown className="h-4 w-4" />
@@ -273,14 +273,14 @@ export function VoicePanel() {
                         <button
                             type="button"
                             onClick={() => decide("approve")}
-                            className="flex-1 rounded-xl bg-emerald-600 px-2 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-700"
+                            className="flex-1 rounded-xl bg-emerald-600! px-2 py-1.5 text-xs font-medium text-white! transition hover:bg-emerald-700!"
                         >
                             {t("Approve", "批准")}
                         </button>
                         <button
                             type="button"
                             onClick={() => decide("reject")}
-                            className="flex-1 rounded-xl border border-zinc-300/80 px-2 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-600 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                            className="flex-1 rounded-xl border border-zinc-300/80! px-2 py-1.5 text-xs font-medium text-zinc-700! transition hover:bg-zinc-100! dark:border-zinc-600! dark:text-zinc-200! dark:hover:bg-zinc-800!"
                         >
                             {t("Reject", "拒绝")}
                         </button>
@@ -300,7 +300,7 @@ export function VoicePanel() {
                         />
                         <button
                             type="submit"
-                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white transition hover:bg-indigo-700"
+                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600! text-white! transition hover:bg-indigo-700!"
                             aria-label={t("Send", "发送")}
                         >
                             <Send className="h-4 w-4" />
@@ -314,8 +314,8 @@ export function VoicePanel() {
                         onPointerLeave={() => listening && stopMic()}
                         className={`flex h-14 flex-1 select-none items-center justify-center gap-2 rounded-xl text-sm font-medium transition ${
                             listening
-                                ? "bg-indigo-600 text-white"
-                                : "border border-zinc-200/80 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                                ? "bg-indigo-600! text-white!"
+                                : "border border-zinc-200/80! bg-zinc-50! text-zinc-700! hover:bg-zinc-100! dark:border-zinc-700! dark:bg-zinc-800! dark:text-zinc-200!"
                         }`}
                         aria-label={t("Push to talk", "按住说话")}
                     >
@@ -329,7 +329,7 @@ export function VoicePanel() {
                         setTextMode((v) => !v);
                         stopMic();
                     }}
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 bg-zinc-50 text-zinc-600 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80! bg-zinc-50! text-zinc-600! transition hover:bg-zinc-100! dark:border-zinc-700! dark:bg-zinc-800! dark:text-zinc-300!"
                     aria-label={textMode ? t("Switch to voice", "切换到语音") : t("Switch to text", "切换到文字")}
                 >
                     {textMode ? <Mic className="h-5 w-5" /> : <Keyboard className="h-5 w-5" />}
@@ -339,7 +339,7 @@ export function VoicePanel() {
             <button
                 type="button"
                 onClick={panic}
-                className="mt-2 flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-red-600 text-sm font-medium text-white transition hover:bg-red-700"
+                className="mt-2 flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-red-600! text-sm font-medium text-white! transition hover:bg-red-700!"
                 aria-label={t("Panic stop", "紧急停止")}
             >
                 <OctagonX className="h-4 w-4" />
@@ -354,7 +354,7 @@ export function VoicePanel() {
                     eventsRef.current?.close();
                     audioRef.current?.close();
                 }}
-                className="mt-3 w-full rounded-xl border border-zinc-200/80 py-1.5 text-xs text-zinc-500 transition hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                className="mt-3 w-full rounded-xl border border-zinc-200/80! py-1.5 text-xs text-zinc-500! transition hover:bg-zinc-50! dark:border-zinc-700! dark:hover:bg-zinc-800!"
             >
                 {t("Close", "关闭")}
             </button>
