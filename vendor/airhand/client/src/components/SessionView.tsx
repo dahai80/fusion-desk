@@ -142,7 +142,7 @@ type Menu =
 /** 鼠标模式的图标（工具栏的鼠标按钮显示现在的） */
 const MOUSE_ICONS: Record<MouseMode, typeof IconMouse> = { auto: IconMouse, desktop: IconPointer, game: IconGamepad };
 
-export function SessionView({ s }: { s: RemoteSession }) {
+export function SessionView({ s, afterClipboard }: { s: RemoteSession; afterClipboard?: ReactNode }) {
   const hostMuteId = useId();
   // 订阅语言切换（文案直接用导入的 t）
   useT();
@@ -605,6 +605,7 @@ export function SessionView({ s }: { s: RemoteSession }) {
               </Dropdown>
             )}
           </div>}
+          {afterClipboard}
           {!s.application && <div className="menu-anchor">
             <button
               className="tb-btn icon" aria-expanded={menu === "audio"}

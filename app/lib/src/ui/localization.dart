@@ -239,6 +239,7 @@ final class UiStrings {
     String get sessionReturn => _pick('Return to session', '返回会话');
     String get sessionDisplays => _pick('Switch display', '切换显示器');
     String displayName(int number) => _pick('Display $number', '显示器 $number');
+    String get macAppFullscreen => _pick('Toggle Mac app full screen', '切换 Mac 应用全屏');
 
     String get sessionLandscape => _pick('Rotate', '旋转');
     String get sessionFullscreen => _pick('Fullscreen', '全屏');

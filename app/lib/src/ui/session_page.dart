@@ -68,6 +68,10 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   late final SystemImeClient _imeClient;
   late final StreamSubscription<SessionViewState> _sessionStates;
   bool get _online => widget.coordinator.currentState is SessionConnected;
+  bool get _macDesktop {
+    final state = widget.coordinator.currentState;
+    return state is SessionConnected && state.info.hostOs.toLowerCase().startsWith('mac');
+  }
   Timer? _chromeTimer;
   Timer? _holdTimer;
   MouseMoveInput? _tapTarget;
@@ -509,6 +513,28 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     ];
   }
 
+  void _toggleMacAppFullscreen() {
+    if (!_macDesktop || widget.coordinator.pictureState.value != PictureState.ready) return;
+    _holdTimer?.cancel();
+    // Release sticky modifiers and cancel any pending paste. Keep this separate
+    // from the chord: only the safety release may pass during a display switch.
+    if (_keyboardVisible) {
+      _handleKeyboardClosed();
+    } else {
+      _invalidateTextCheck();
+      _send(widget.input.releaseAll());
+      _armChromeTimer();
+    }
+    _send(const [
+      KeyInput(code: 'ControlLeft', down: true),
+      KeyInput(code: 'MetaLeft', down: true),
+      KeyInput(code: 'KeyF', down: true),
+      KeyInput(code: 'KeyF', down: false),
+      KeyInput(code: 'MetaLeft', down: false),
+      KeyInput(code: 'ControlLeft', down: false),
+    ]);
+  }
+
   void _clipboardNotice(String message, {SnackBarAction? action}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -877,83 +903,106 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     });
   }
 
+  static const _actionSize = 28.0;
+
+  Widget _actionRow(RemoteDisplays? displays, PictureState picture) {
+    final showClipboard = _keyboardVisible || _systemImeHidden || widget.onToggleLandscape != null;
+    final buttons = <Widget>[
+      if (widget.onSelectDisplay != null && displays != null && displays.displays.length > 1)
+        _displaySelector(displays),
+      _compactAction(
+        const Key('session.quality'),
+        widget.strings.sessionQuality,
+        _showQualitySheet,
+        Icons.tune,
+      ),
+      if (_online) ...[
+        _compactAction(
+          const Key('session.wheel'),
+          widget.strings.wheelMode,
+          _toggleWheel,
+          Icons.swap_vert,
+          active: _wheel,
+        ),
+        _compactAction(
+          const Key('session.keyboard'),
+          _keyboardVisible ? widget.strings.hideKeyboard : widget.strings.sessionKeyboard,
+          _toggleKeyboard,
+          _keyboardVisible ? Icons.keyboard_hide : Icons.keyboard,
+        ),
+      ],
+      if (showClipboard) ...[
+        _compactAction(
+          const Key('clipboard.copy'),
+          widget.strings.clipboardCopy,
+          () => unawaited(_copyRemote()),
+          Icons.content_copy,
+        ),
+        _compactAction(
+          const Key('clipboard.paste'),
+          widget.strings.clipboardPaste,
+          () => unawaited(_pasteLocal()),
+          Icons.content_paste,
+        ),
+      ],
+      if (_macDesktop && picture == PictureState.ready)
+        _compactAction(
+          const Key('session.macAppFullscreen'),
+          widget.strings.macAppFullscreen,
+          _toggleMacAppFullscreen,
+          Icons.open_in_full,
+        ),
+      if (showClipboard)
+        _compactAction(
+          const Key('session.disconnect'),
+          widget.strings.disconnect,
+          () {
+            _send(widget.input.releaseAll());
+            widget.onDisconnect();
+          },
+          Icons.link_off,
+        ),
+      if (!_keyboardVisible && widget.onToggleLandscape != null)
+        _compactAction(
+          const Key('session.landscape'),
+          widget.strings.sessionLandscape,
+          widget.onToggleLandscape!,
+          Icons.screen_rotation,
+        ),
+      if (!_keyboardVisible && widget.onToggleFullscreen != null)
+        _compactAction(
+          const Key('session.fullscreen'),
+          widget.strings.sessionFullscreen,
+          widget.onToggleFullscreen!,
+          Icons.fullscreen,
+        ),
+    ];
+    final gaps = buttons.length - 1;
+    final iconsWidth = buttons.length * _actionSize;
+    return LayoutBuilder(builder: (context, bounds) {
+      // Use one gap for the whole row. Narrow screens lose spacing before scrolling.
+      final width = (bounds.maxWidth - 16).clamp(iconsWidth + gaps * 4, iconsWidth + gaps * 8).toDouble();
+      return Center(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: width,
+            child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: buttons),
+          ),
+        ),
+      );
+    });
+  }
+
   Widget _chrome() {
     final content = SizedBox(
-      height: 28,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            const SizedBox(width: 8),
-            _displaySelector(),
-            _compactAction(
-              const Key('session.quality'),
-              widget.strings.sessionQuality,
-              _showQualitySheet,
-              Icons.tune,
-            ),
-            if (_online) ...[
-              _compactAction(
-                const Key('session.wheel'),
-                widget.strings.wheelMode,
-                _toggleWheel,
-                Icons.swap_vert,
-                active: _wheel,
-              ),
-              const SizedBox(width: 8),
-            ],
-            if (_online) _compactAction(
-              const Key('session.keyboard'),
-              _keyboardVisible ? widget.strings.hideKeyboard : widget.strings.sessionKeyboard,
-              _toggleKeyboard,
-              _keyboardVisible ? Icons.keyboard_hide : Icons.keyboard,
-            ),
-            const SizedBox(width: 8),
-            if (_keyboardVisible || _systemImeHidden || widget.onToggleLandscape != null) ...[
-              _compactAction(
-                const Key('clipboard.copy'),
-                widget.strings.clipboardCopy,
-                () => unawaited(_copyRemote()),
-                Icons.content_copy,
-              ),
-              const SizedBox(width: 8),
-              _compactAction(
-                const Key('clipboard.paste'),
-                widget.strings.clipboardPaste,
-                () => unawaited(_pasteLocal()),
-                Icons.content_paste,
-              ),
-              const SizedBox(width: 8),
-              _compactAction(
-                const Key('session.disconnect'),
-                widget.strings.disconnect,
-                () {
-                  _send(widget.input.releaseAll());
-                  widget.onDisconnect();
-                },
-                Icons.link_off,
-              ),
-              const SizedBox(width: 8),
-            ],
-            if (!_keyboardVisible && widget.onToggleLandscape != null) ...[
-              _compactAction(
-                const Key('session.landscape'),
-                widget.strings.sessionLandscape,
-                widget.onToggleLandscape!,
-                Icons.screen_rotation,
-              ),
-              const SizedBox(width: 8),
-            ],
-            if (!_keyboardVisible && widget.onToggleFullscreen != null) ...[
-              _compactAction(
-                const Key('session.fullscreen'),
-                widget.strings.sessionFullscreen,
-                widget.onToggleFullscreen!,
-                Icons.fullscreen,
-              ),
-              const SizedBox(width: 8),
-            ],
-          ],
+      height: _actionSize,
+      child: StreamBuilder<RemoteDisplays?>(
+        stream: widget.coordinator.displays,
+        initialData: widget.coordinator.currentDisplays,
+        builder: (context, snapshot) => ValueListenableBuilder<PictureState>(
+          valueListenable: widget.coordinator.pictureState,
+          builder: (context, picture, _) => _actionRow(snapshot.data, picture),
         ),
       ),
     );
@@ -972,65 +1021,48 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     );
   }
 
-  Widget _displaySelector() {
-    final onSelectDisplay = widget.onSelectDisplay;
-    if (onSelectDisplay == null) {
-      return const SizedBox.shrink();
-    }
-    return StreamBuilder<RemoteDisplays?>(
-      stream: widget.coordinator.displays,
-      initialData: widget.coordinator.currentDisplays,
-      builder: (context, snapshot) {
-        final displays = snapshot.data;
-        if (displays == null || displays.displays.length < 2) {
-          return const SizedBox.shrink();
-        }
-        return Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: SizedBox(
-            width: 28,
-            height: 28,
-            child: Material(
-              color: FusionColors.glassFill(Theme.of(context).brightness),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              child: PopupMenuButton<int>(
-                key: const Key('session.displays'),
-                tooltip: widget.strings.sessionDisplays,
-                icon: const Icon(Icons.monitor, size: 20),
-                padding: EdgeInsets.zero,
-                onSelected: (index) {
-                  if (index != displays.current) {
-                    _cancelPaste();
-                    _dismissEditMenu();
-                    _invalidateTextCheck();
-                    // The display switch already releases held input.
-                    if (_autoKeyboard) _hideKeyboard(releaseInput: false);
-                  }
-                  onSelectDisplay(index);
-                },
-                itemBuilder: (context) => displays.displays.map((display) {
-                  return PopupMenuItem<int>(
-                    key: Key('session.display.${display.index}'),
-                    value: display.index,
-                    child: Row(
-                      children: [
-                        if (display.index == displays.current)
-                          const Icon(Icons.check, size: 16)
-                        else
-                          const SizedBox(width: 16),
-                        const SizedBox(width: 8),
-                        Text(display.name.trim().isNotEmpty
-                            ? display.name.trim()
-                            : widget.strings.displayName(display.index + 1)),
-                      ],
-                    ),
-                  );
-                }).toList(),
+  Widget _displaySelector(RemoteDisplays displays) {
+    return SizedBox(
+      width: _actionSize,
+      height: _actionSize,
+      child: Material(
+        color: FusionColors.glassFill(Theme.of(context).brightness),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        child: PopupMenuButton<int>(
+          key: const Key('session.displays'),
+          tooltip: widget.strings.sessionDisplays,
+          icon: const Icon(Icons.monitor, size: 20),
+          padding: EdgeInsets.zero,
+          onSelected: (index) {
+            if (index != displays.current) {
+              _cancelPaste();
+              _dismissEditMenu();
+              _invalidateTextCheck();
+              // The display switch already releases held input.
+              if (_autoKeyboard) _hideKeyboard(releaseInput: false);
+            }
+            widget.onSelectDisplay!(index);
+          },
+          itemBuilder: (context) => displays.displays.map((display) {
+            return PopupMenuItem<int>(
+              key: Key('session.display.${display.index}'),
+              value: display.index,
+              child: Row(
+                children: [
+                  if (display.index == displays.current)
+                    const Icon(Icons.check, size: 16)
+                  else
+                    const SizedBox(width: 16),
+                  const SizedBox(width: 8),
+                  Text(display.name.trim().isNotEmpty
+                      ? display.name.trim()
+                      : widget.strings.displayName(display.index + 1)),
+                ],
               ),
-            ),
-          ),
-        );
-      },
+            );
+          }).toList(),
+        ),
+      ),
     );
   }
 
@@ -1041,8 +1073,8 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
       toggled: active,
       child: SizedBox(
         key: key,
-        width: 28,
-        height: 28,
+        width: _actionSize,
+        height: _actionSize,
         child: Material(
           color: active == true ? const Color(0xff0969da) : FusionColors.glassFill(Theme.of(context).brightness),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
