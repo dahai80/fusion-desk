@@ -51,6 +51,23 @@ export function VoicePanel() {
     });
     const micRef = useRef<{ ctx: AudioContext; stream: MediaStream; node: ScriptProcessorNode } | null>(null);
     const approvalRef = useRef<Approval | null>(null);
+    const pttRef = useRef<HTMLButtonElement | null>(null);
+
+    // React attaches onTouchStart/onTouchEnd as passive listeners, where
+    // preventDefault is a no-op. A native non-passive listener is needed to
+    // actually stop the browser's long-press selection/menu takeover while
+    // the push-to-talk ball is held.
+    useEffect(() => {
+        const el = pttRef.current;
+        if (!el) return;
+        const block = (e: Event) => e.preventDefault();
+        el.addEventListener("touchstart", block, { passive: false });
+        el.addEventListener("touchend", block, { passive: false });
+        return () => {
+            el.removeEventListener("touchstart", block);
+            el.removeEventListener("touchend", block);
+        };
+    }, []);
 
     const sendEvent = useCallback((line: string) => {
         const ws = eventsRef.current;
@@ -311,7 +328,9 @@ export function VoicePanel() {
                 ) : (
                     <button
                         type="button"
-                        onPointerDown={() => {
+                        ref={pttRef}
+                        onPointerDown={(e) => {
+                            if (e.pointerType === "touch") return;
                             setPressed(true);
                             navigator.vibrate?.(30);
                             void startMic();
@@ -326,11 +345,20 @@ export function VoicePanel() {
                                 stopMic();
                             }
                         }}
-                        onPointerCancel={() => {
+                        onTouchStart={(e) => {
+                            e.preventDefault();
+                            setPressed(true);
+                            navigator.vibrate?.(30);
+                            void startMic();
+                        }}
+                        onTouchEnd={() => {
                             setPressed(false);
                             stopMic();
                         }}
-                        onContextMenu={(e) => e.preventDefault()}
+                        onTouchCancel={() => {
+                            setPressed(false);
+                            stopMic();
+                        }}
                         className={`relative flex h-24 w-24 flex-none touch-none select-none items-center justify-center rounded-full transition ${
                             listening || pressed
                                 ? "scale-90 bg-indigo-600! text-white!"
