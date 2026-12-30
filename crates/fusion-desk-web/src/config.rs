@@ -29,6 +29,10 @@ pub struct Config {
     pub identity: PathBuf,
     /// Console web root (the built SPA, must contain index.html).
     pub web_root: PathBuf,
+    /// fusion-osagent voice control socket (UDS). Optional: the voice lane
+    /// is disabled entirely when absent (fail-closed default).
+    #[serde(default)]
+    pub osagent_voice_sock: Option<PathBuf>,
     /// Release checks against the deployment's own GitHub repository.
     #[serde(default)]
     pub update: crate::update::UpdateConfig,
@@ -110,6 +114,11 @@ impl Config {
                 self.web_root.display()
             );
         }
+        if let Some(sock) = &self.osagent_voice_sock
+            && !sock.is_absolute()
+        {
+            anyhow::bail!("osagent_voice_sock must be an absolute Unix socket path");
+        }
         Ok(())
     }
 }
@@ -130,6 +139,7 @@ mod tests {
             key: "/etc/fusion-desk/web.key".into(),
             identity: "/var/lib/fusion-desk/web-identity.json".into(),
             web_root: "/usr/local/share/fusion-desk/web".into(),
+            osagent_voice_sock: None,
             update: Default::default(),
         }
     }
@@ -153,6 +163,30 @@ mod tests {
         cfg.key = file.clone();
         cfg.identity = file.clone();
         cfg.web_root = root;
+        cfg.validate().unwrap();
+    }
+
+    #[test]
+    fn voice_socket_is_optional_but_must_be_absolute() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        let root = dir.path().join("dist");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("index.html"), "").unwrap();
+        let mut cfg = config_with_password("test-initial");
+        cfg.cert = file.clone();
+        cfg.key = file.clone();
+        cfg.identity = file.clone();
+        cfg.web_root = root;
+        assert!(
+            cfg.osagent_voice_sock.is_none(),
+            "voice disabled by default"
+        );
+        cfg.osagent_voice_sock = Some("relative/voice.sock".into());
+        let error = cfg.validate().unwrap_err();
+        assert!(error.to_string().contains("osagent_voice_sock"));
+        cfg.osagent_voice_sock = Some("/var/fusion-osagent/voice.sock".into());
         cfg.validate().unwrap();
     }
 }
