@@ -147,6 +147,73 @@ async fn write_line(wr: &mut tokio::net::unix::OwnedWriteHalf, line: String) -> 
         .map_err(|e| format!("osagent voice socket flush failed: {e}"))
 }
 
+/// WebSocket glue for the audio lane: a byte-pure passthrough between the
+/// client WS and the local fusion-speech `/stream/audio` WS (loopback).
+/// No parsing, no inspection: text control frames and binary PCM frames
+/// are forwarded verbatim in both directions. All watchdog and relay
+/// semantics live on the events lane.
+pub async fn voice_audio_session<S>(socket: S, speech_url: String)
+where
+    S: futures_util::Stream<Item = Result<Message, axum::Error>>
+        + Sink<Message, Error = axum::Error>
+        + Unpin,
+{
+    use tokio_tungstenite::tungstenite::Message as TsMessage;
+
+    let (mut ws, _resp) = match tokio_tungstenite::connect_async(&speech_url).await {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!("speech audio upstream unavailable at {speech_url}: {e}");
+            return;
+        }
+    };
+    let (mut sink, mut upstream) = ws.split();
+    let (mut writer, mut reader) = socket.split();
+
+    let to_speech = async move {
+        while let Some(msg) = reader.next().await {
+            match msg {
+                Ok(Message::Text(t)) => {
+                    if sink
+                        .send(TsMessage::text(t.as_str().to_owned()))
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                Ok(Message::Binary(b)) => {
+                    if sink.send(TsMessage::binary(b)).await.is_err() {
+                        break;
+                    }
+                }
+                Ok(Message::Close(_)) | Err(_) => break,
+                // Ping/Pong are handled by the client protocol stacks.
+                Ok(_) => {}
+            }
+        }
+    };
+
+    let to_client = async move {
+        while let Some(msg) = upstream.next().await {
+            let out = match msg {
+                Ok(TsMessage::Text(t)) => Message::text(t.as_str().to_owned()),
+                Ok(TsMessage::Binary(b)) => Message::Binary(b),
+                Ok(TsMessage::Close(_)) | Err(_) => break,
+                Ok(_) => continue,
+            };
+            if writer.send(out).await.is_err() {
+                break;
+            }
+        }
+    };
+
+    tokio::select! {
+        _ = to_speech => {},
+        _ = to_client => {},
+    }
+}
+
 /// WebSocket glue for the events lane: pumps WS text frames into a
 /// [`VoiceLane`] and NDJSON lines back as text frames. Used by the
 /// `fusion.voice.v1` mobile subprotocol; the lane itself carries all
@@ -494,6 +561,82 @@ mod tests {
             };
             if found || Instant::now() > deadline {
                 assert!(found, "outbound NDJSON line must reach the WS client");
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn voice_audio_session_relays_pcm_and_events_both_ways() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (speech_out, mut speech_in) = mpsc::channel::<(bool, Vec<u8>)>(16);
+        let (speech_tx, mut speech_rx) =
+            mpsc::channel::<tokio_tungstenite::tungstenite::Message>(16);
+        tokio::spawn(async move {
+            use tokio_tungstenite::accept_async;
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut ws = accept_async(stream).await.unwrap();
+            loop {
+                tokio::select! {
+                    msg = ws.next() => {
+                        match msg {
+                            Some(Ok(m)) => {
+                                let entry = match &m {
+                                    tokio_tungstenite::tungstenite::Message::Text(t) => (true, t.as_bytes().to_vec()),
+                                    tokio_tungstenite::tungstenite::Message::Binary(b) => (false, b.to_vec()),
+                                    _ => continue,
+                                };
+                                if speech_out.send(entry).await.is_err() { break; }
+                            }
+                            _ => break,
+                        }
+                    }
+                    Some(m) = speech_rx.recv() => {
+                        if ws.send(m).await.is_err() { break; }
+                    }
+                }
+            }
+        });
+        let sent = Arc::new(Mutex::new(Vec::<Message>::new()));
+        let ws = MockWs::new(
+            vec![
+                Ok(Message::text(r#"{"mode":"talk"}"#)),
+                Ok(Message::Binary(vec![1u8, 2, 3, 4].into())),
+            ],
+            sent.clone(),
+        );
+        let url = format!("ws://{addr}");
+        tokio::spawn(voice_audio_session(ws, url));
+        // Binary PCM reaches fusion-speech; text start frames too.
+        let first = tokio::time::timeout(Duration::from_secs(2), speech_in.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(first.0 && first.1 == b"{\"mode\":\"talk\"}".to_vec());
+        let second = tokio::time::timeout(Duration::from_secs(2), speech_in.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!second.0 && second.1 == vec![1u8, 2, 3, 4]);
+        // Downstream speech events reach the client as text frames.
+        speech_tx
+            .send(tokio_tungstenite::tungstenite::Message::text(
+                r#"{"type":"speech.asr"}"#,
+            ))
+            .await
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let found = {
+                let guard = sent.lock().unwrap();
+                guard
+                    .iter()
+                    .any(|m| matches!(m, Message::Text(t) if t.as_str().contains("speech.asr")))
+            };
+            if found || Instant::now() > deadline {
+                assert!(found, "downstream speech event must reach the WS client");
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;

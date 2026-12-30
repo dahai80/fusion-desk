@@ -83,6 +83,7 @@ pub struct Auth {
     username: Option<String>,
     path: Option<PathBuf>,
     voice_sock: Option<PathBuf>,
+    speech_ws: Option<String>,
     idle: Duration,
     absolute: Duration,
     store: Arc<Mutex<Store>>,
@@ -102,6 +103,7 @@ impl Auth {
             username: None,
             path: None,
             voice_sock: None,
+            speech_ws: None,
             idle,
             absolute,
             store: Arc::new(Mutex::new(Store {
@@ -117,6 +119,7 @@ impl Auth {
         auth.username = config.username.clone();
         auth.path = Some(path);
         auth.voice_sock = config.osagent_voice_sock.clone();
+        auth.speech_ws = config.speech_audio_ws.clone();
         auth.store.lock().unwrap().credential =
             Credential::from_config(&config.password, config.password_hash.as_deref());
         auth
@@ -291,6 +294,7 @@ impl Auth {
             live: session.live.subscribe(),
             streams: session.streams.clone(),
             voice_sock: self.voice_sock.clone(),
+            speech_ws: self.speech_ws.clone(),
         })
     }
 
