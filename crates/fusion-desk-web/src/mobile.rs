@@ -18,6 +18,7 @@ use crate::http::App;
 const CONTROL: &str = "fusion.control.v1";
 const VIDEO: &str = "fusion.video.v1";
 const VOICE: &str = "fusion.voice.v1";
+const VOICE_AUDIO: &str = "fusion.voice-audio.v1";
 const JOIN_LIMIT: usize = 4;
 const JOIN_TIMEOUT: Duration = Duration::from_secs(12);
 
@@ -26,6 +27,8 @@ pub(crate) struct NativeAccess {
     pub streams: Arc<Rendezvous>,
     /// fusion-osagent voice UDS path; None disables the voice lane.
     pub voice_sock: Option<std::path::PathBuf>,
+    /// fusion-speech audio WS URL; None disables the audio lane.
+    pub speech_ws: Option<String>,
 }
 
 // One table per native bearer session. A client nonce selects an attempt,
@@ -93,16 +96,20 @@ pub(crate) async fn upgrade(app: Arc<App>, req: Request, access: NativeAccess) -
         Some(CONTROL) => CONTROL,
         Some(VIDEO) => VIDEO,
         Some(VOICE) => VOICE,
+        Some(VOICE_AUDIO) => VOICE_AUDIO,
         _ => return StatusCode::BAD_REQUEST.into_response(),
     };
     let ws = match WebSocketUpgrade::from_request_parts(&mut parts, &()).await {
         Ok(ws) => ws,
         Err(err) => return err.into_response(),
     };
+    // Audio frames are small PCM chunks; keep a generous but bounded cap.
     let limit = if lane == CONTROL {
         MAX_MESSAGE
     } else if lane == VOICE {
         64 << 10
+    } else if lane == VOICE_AUDIO {
+        512 << 10
     } else {
         1024
     };
@@ -114,6 +121,7 @@ pub(crate) async fn upgrade(app: Arc<App>, req: Request, access: NativeAccess) -
                 mut live,
                 streams,
                 voice_sock,
+                speech_ws,
             } = access;
             if lane == VOICE {
                 match voice_sock {
@@ -129,6 +137,21 @@ pub(crate) async fn upgrade(app: Arc<App>, req: Request, access: NativeAccess) -
                     None => {
                         tracing::warn!(
                             "voice lane requested but osagent_voice_sock is not configured"
+                        );
+                    }
+                }
+                return;
+            }
+            if lane == VOICE_AUDIO {
+                match speech_ws {
+                    Some(url) => {
+                        tracing::info!("mobile voice audio lane opened");
+                        crate::voice::voice_audio_session(socket, url).await;
+                        tracing::info!("mobile voice audio lane closed");
+                    }
+                    None => {
+                        tracing::warn!(
+                            "voice audio lane requested but speech_audio_ws is not configured"
                         );
                     }
                 }

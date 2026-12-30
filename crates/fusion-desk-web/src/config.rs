@@ -33,6 +33,10 @@ pub struct Config {
     /// is disabled entirely when absent (fail-closed default).
     #[serde(default)]
     pub osagent_voice_sock: Option<PathBuf>,
+    /// fusion-speech audio WS endpoint (loopback ws:// URL, /stream/audio).
+    /// Optional: the audio lane is disabled entirely when absent.
+    #[serde(default)]
+    pub speech_audio_ws: Option<String>,
     /// Release checks against the deployment's own GitHub repository.
     #[serde(default)]
     pub update: crate::update::UpdateConfig,
@@ -119,6 +123,14 @@ impl Config {
         {
             anyhow::bail!("osagent_voice_sock must be an absolute Unix socket path");
         }
+        if let Some(url) = &self.speech_audio_ws {
+            let ok = ["ws://127.0.0.1", "ws://localhost", "ws://[::1]"]
+                .iter()
+                .any(|prefix| url.starts_with(prefix));
+            if !ok {
+                anyhow::bail!("speech_audio_ws must be a loopback ws:// URL");
+            }
+        }
         Ok(())
     }
 }
@@ -140,6 +152,7 @@ mod tests {
             identity: "/var/lib/fusion-desk/web-identity.json".into(),
             web_root: "/usr/local/share/fusion-desk/web".into(),
             osagent_voice_sock: None,
+            speech_audio_ws: None,
             update: Default::default(),
         }
     }
@@ -187,6 +200,12 @@ mod tests {
         let error = cfg.validate().unwrap_err();
         assert!(error.to_string().contains("osagent_voice_sock"));
         cfg.osagent_voice_sock = Some("/var/fusion-osagent/voice.sock".into());
+        cfg.validate().unwrap();
+        // Audio endpoint: loopback ws:// only.
+        cfg.speech_audio_ws = Some("ws://10.0.0.5:11465/stream/audio".into());
+        let error = cfg.validate().unwrap_err();
+        assert!(error.to_string().contains("speech_audio_ws"));
+        cfg.speech_audio_ws = Some("ws://127.0.0.1:11465/stream/audio".into());
         cfg.validate().unwrap();
     }
 }
