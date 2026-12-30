@@ -12,8 +12,14 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use axum::extract::ws::Message;
+use axum::extract::FromRequestParts;
+use axum::extract::ws::{Message, WebSocketUpgrade};
+use axum::response::{IntoResponse, Response};
 use futures_util::{Sink, SinkExt, StreamExt};
+
+pub const VOICE_PROTOCOL: &str = "fusion.voice.v1";
+pub const VOICE_AUDIO_PROTOCOL: &str = "fusion.voice-audio.v1";
+
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -145,6 +151,66 @@ async fn write_line(wr: &mut tokio::net::unix::OwnedWriteHalf, line: String) -> 
     wr.flush()
         .await
         .map_err(|e| format!("osagent voice socket flush failed: {e}"))
+}
+
+static VOICE_SOCK: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
+static SPEECH_WS: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+/// Publishes the browser voice endpoints' configuration (set once at
+/// startup from the web config). Unset lanes stay refused (fail-closed).
+pub fn configure(voice_sock: Option<PathBuf>, speech_ws: Option<String>) {
+    *VOICE_SOCK.write().unwrap() = voice_sock;
+    *SPEECH_WS.write().unwrap() = speech_ws;
+}
+
+/// Browser voice endpoints, mounted behind the standard cookie-session
+/// auth middleware. The WS handshake additionally requires a same-origin
+/// Origin header (cookie CSRF defense) and an explicit lane configuration.
+pub fn router() -> axum::Router {
+    use axum::routing::get;
+    axum::Router::new()
+        .route("/ws/voice", get(voice_ws_events))
+        .route("/ws/voice-audio", get(voice_ws_audio))
+}
+
+async fn voice_ws_events(req: axum::extract::Request) -> Response {
+    let (mut parts, _) = req.into_parts();
+    if !crate::security::same_origin(&parts.headers) {
+        return forbidden();
+    }
+    let Some(path) = VOICE_SOCK.read().unwrap().clone() else {
+        tracing::warn!("browser voice lane requested but osagent_voice_sock is not configured");
+        return forbidden();
+    };
+    match WebSocketUpgrade::from_request_parts(&mut parts, &()).await {
+        Ok(ws) => ws
+            .protocols([VOICE_PROTOCOL])
+            .on_upgrade(move |socket| async move {
+                voice_session(socket, VoiceLaneConfig::production(path)).await;
+            }),
+        Err(err) => err.into_response(),
+    }
+}
+
+async fn voice_ws_audio(req: axum::extract::Request) -> Response {
+    let (mut parts, _) = req.into_parts();
+    if !crate::security::same_origin(&parts.headers) {
+        return forbidden();
+    }
+    let Some(url) = SPEECH_WS.read().unwrap().clone() else {
+        tracing::warn!("browser voice audio lane requested but speech_audio_ws is not configured");
+        return forbidden();
+    };
+    match WebSocketUpgrade::from_request_parts(&mut parts, &()).await {
+        Ok(ws) => ws
+            .protocols([VOICE_AUDIO_PROTOCOL])
+            .on_upgrade(move |socket| voice_audio_session(socket, url)),
+        Err(err) => err.into_response(),
+    }
+}
+
+fn forbidden() -> Response {
+    (axum::http::StatusCode::FORBIDDEN, "voice lane unavailable").into_response()
 }
 
 /// WebSocket glue for the audio lane: a byte-pure passthrough between the
@@ -565,6 +631,92 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+    }
+
+    #[tokio::test]
+    async fn browser_voice_router_requires_same_origin_and_config() {
+        use axum::body::Body;
+        use axum::http::header::{AUTHORIZATION, HOST, ORIGIN};
+        use axum::http::{Request, StatusCode};
+        use axum::middleware;
+        use tower::ServiceExt;
+
+        let basic = format!("Basic {}", use_base64("admin:pw"));
+        let app = std::sync::Arc::new(crate::http::App {
+            link: test_link().into(),
+            auth: Some(crate::auth::Auth::new("pw".into())),
+            identity: crate::identity::load(None),
+        });
+        let svc = router().layer(middleware::from_fn_with_state(
+            app.clone(),
+            crate::auth::check,
+        ));
+
+        // Voice disabled by default in this process (fresh test binary),
+        // but the origin guard must fire first: no Origin header -> 403.
+        let req = Request::builder()
+            .uri("/ws/voice")
+            .header(AUTHORIZATION, &basic)
+            .extension(crate::http::Conn { tls: true })
+            .body(Body::empty())
+            .unwrap();
+        let res = svc.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN, "missing Origin");
+
+        // Same origin but the lane is not configured -> 403 (fail-closed).
+        configure(None, None);
+        let req = Request::builder()
+            .uri("/ws/voice")
+            .header(AUTHORIZATION, &basic)
+            .header(HOST, "web.local")
+            .header(ORIGIN, "https://web.local")
+            .extension(crate::http::Conn { tls: true })
+            .body(Body::empty())
+            .unwrap();
+        let res = svc.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN, "voice not configured");
+
+        // Configured: the guards pass and the WS upgrade is attempted
+        // (plain request -> upgrade error 400, not 401/403).
+        configure(
+            Some(std::env::temp_dir().join("fdw-voice-router.sock")),
+            Some("ws://127.0.0.1:11465/stream/audio".into()),
+        );
+        let req = Request::builder()
+            .uri("/ws/voice")
+            .header(AUTHORIZATION, &basic)
+            .header(HOST, "web.local")
+            .header(ORIGIN, "https://web.local")
+            .extension(crate::http::Conn { tls: true })
+            .body(Body::empty())
+            .unwrap();
+        let res = svc.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let req = Request::builder()
+            .uri("/ws/voice-audio")
+            .header(AUTHORIZATION, &basic)
+            .header(HOST, "web.local")
+            .header(ORIGIN, "https://web.local")
+            .extension(crate::http::Conn { tls: true })
+            .body(Body::empty())
+            .unwrap();
+        let res = svc.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    }
+
+    fn test_link() -> airhand_link::LinkConfig {
+        airhand_link::LinkConfig::new(
+            "127.0.0.1:14433",
+            &"0".repeat(64),
+            "test".to_string(),
+            "test".to_string(),
+        )
+        .unwrap()
+    }
+
+    fn use_base64(raw: &str) -> String {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.encode(raw)
     }
 
     #[tokio::test]

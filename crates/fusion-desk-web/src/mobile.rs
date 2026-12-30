@@ -17,8 +17,8 @@ use crate::http::App;
 
 const CONTROL: &str = "fusion.control.v1";
 const VIDEO: &str = "fusion.video.v1";
-const VOICE: &str = "fusion.voice.v1";
-const VOICE_AUDIO: &str = "fusion.voice-audio.v1";
+use crate::voice::{VOICE_AUDIO_PROTOCOL, VOICE_PROTOCOL};
+
 const JOIN_LIMIT: usize = 4;
 const JOIN_TIMEOUT: Duration = Duration::from_secs(12);
 
@@ -95,8 +95,8 @@ pub(crate) async fn upgrade(app: Arc<App>, req: Request, access: NativeAccess) -
     {
         Some(CONTROL) => CONTROL,
         Some(VIDEO) => VIDEO,
-        Some(VOICE) => VOICE,
-        Some(VOICE_AUDIO) => VOICE_AUDIO,
+        Some(VOICE_PROTOCOL) => VOICE_PROTOCOL,
+        Some(VOICE_AUDIO_PROTOCOL) => VOICE_AUDIO_PROTOCOL,
         _ => return StatusCode::BAD_REQUEST.into_response(),
     };
     let ws = match WebSocketUpgrade::from_request_parts(&mut parts, &()).await {
@@ -106,9 +106,9 @@ pub(crate) async fn upgrade(app: Arc<App>, req: Request, access: NativeAccess) -
     // Audio frames are small PCM chunks; keep a generous but bounded cap.
     let limit = if lane == CONTROL {
         MAX_MESSAGE
-    } else if lane == VOICE {
+    } else if lane == VOICE_PROTOCOL {
         64 << 10
-    } else if lane == VOICE_AUDIO {
+    } else if lane == VOICE_AUDIO_PROTOCOL {
         512 << 10
     } else {
         1024
@@ -123,7 +123,7 @@ pub(crate) async fn upgrade(app: Arc<App>, req: Request, access: NativeAccess) -
                 voice_sock,
                 speech_ws,
             } = access;
-            if lane == VOICE {
+            if lane == VOICE_PROTOCOL {
                 match voice_sock {
                     Some(path) => {
                         tracing::info!("mobile voice lane opened");
@@ -142,7 +142,7 @@ pub(crate) async fn upgrade(app: Arc<App>, req: Request, access: NativeAccess) -
                 }
                 return;
             }
-            if lane == VOICE_AUDIO {
+            if lane == VOICE_AUDIO_PROTOCOL {
                 match speech_ws {
                     Some(url) => {
                         tracing::info!("mobile voice audio lane opened");
