@@ -15,7 +15,8 @@ test("preempt carries every contract-required field", () => {
     const line = buildPreempt(SESSION, "user pressed panic");
     const ev = JSON.parse(line);
     assert.equal(ev.type, "control.preempt");
-    assert.equal(ev.source, "remote_ui");
+    // Contract enum: remote_ui is not a valid preempt source; remote_stop is.
+    assert.equal(ev.source, "remote_stop");
     assert.equal(ev.schema_version, "1.0");
     for (const key of ["event_id", "session_id", "seq", "ts_ms", "new_plan_epoch", "cancel_before_seq"]) {
         assert.ok(ev[key] !== undefined && ev[key] !== null, `${key} present`);
