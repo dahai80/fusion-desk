@@ -26,7 +26,10 @@ export const buildPreempt = (session: VoiceSession, reason: string): string =>
     JSON.stringify({
         ...base(session),
         type: "control.preempt",
-        source: "remote_ui",
+        // Contract enum: control.preempt.source has no remote_ui; remote_stop
+        // is the wire name for user-initiated remote stops. (ApprovalDecision
+        // keeps source: "remote_ui" — a different field, different enum.)
+        source: "remote_stop",
         // osagent rejects new_plan_epoch < 1 (contract floor); 1 lets the
         // epoch gate self-advance past the active epoch on cancel.
         new_plan_epoch: 1,

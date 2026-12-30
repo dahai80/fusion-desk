@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Mic, MicOff, OctagonX, Send, ShieldAlert } from "lucide-react";
+import { ChevronDown, Keyboard, Mic, MicOff, OctagonX, Send, ShieldAlert } from "lucide-react";
 import { useLang } from "@vendor/lib/i18n.ts";
 import {
     buildApprovalDecision,
@@ -36,6 +36,7 @@ export function VoicePanel() {
     const [listening, setListening] = useState(false);
     const [approval, setApproval] = useState<Approval | null>(null);
     const [text, setText] = useState("");
+    const [textMode, setTextMode] = useState(false);
     const [error, setError] = useState("");
 
     const eventsRef = useRef<WebSocket | null>(null);
@@ -217,10 +218,10 @@ export function VoicePanel() {
                     setOpen(true);
                     connect();
                 }}
-                className="fixed bottom-20 right-4 z-40 flex h-12 w-12 items-center justify-center rounded-full border border-zinc-200/80 bg-white shadow-md shadow-zinc-900/5 transition hover:bg-zinc-50 dark:border-zinc-700/80 dark:bg-zinc-900 dark:hover:bg-zinc-800"
+                className="fixed bottom-20 right-4 z-40 flex h-16 w-16 items-center justify-center rounded-full border border-zinc-200/80 bg-white shadow-md shadow-zinc-900/5 transition hover:bg-zinc-50 dark:border-zinc-700/80 dark:bg-zinc-900 dark:hover:bg-zinc-800"
                 aria-label={t("Open voice control", "打开语音控制")}
             >
-                <Mic className="h-5 w-5 text-zinc-600 dark:text-zinc-300" />
+                <Mic className="h-7 w-7 text-zinc-600 dark:text-zinc-300" />
             </button>
         );
     }
@@ -231,17 +232,27 @@ export function VoicePanel() {
                 <span className="text-sm font-medium text-zinc-800 dark:text-zinc-100">
                     {t("Voice control", "语音控制")}
                 </span>
-                <span
-                    className={`text-xs ${
-                        status === "live"
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : status === "error"
-                              ? "text-red-600 dark:text-red-400"
-                              : "text-zinc-500"
-                    }`}
-                >
-                    {status}
-                </span>
+                <div className="flex items-center gap-2">
+                    <span
+                        className={`text-xs ${
+                            status === "live"
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : status === "error"
+                                  ? "text-red-600 dark:text-red-400"
+                                  : "text-zinc-500"
+                        }`}
+                    >
+                        {status}
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => setOpen(false)}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                        aria-label={t("Minimize (stays connected)", "收起（保持连接）")}
+                    >
+                        <ChevronDown className="h-4 w-4" />
+                    </button>
+                </div>
             </div>
 
             {error && <p className="mb-2 text-xs text-red-600 dark:text-red-400">{error}</p>}
@@ -278,46 +289,62 @@ export function VoicePanel() {
             )}
 
             <div className="flex items-center gap-2">
+                {textMode ? (
+                    <form onSubmit={submitText} className="flex min-w-0 flex-1 items-center gap-2">
+                        <input
+                            autoFocus
+                            value={text}
+                            onChange={(e) => setText(e.target.value)}
+                            placeholder={t("Type a command", "输入文字指令")}
+                            className="min-w-0 flex-1 rounded-xl border border-zinc-200/80 bg-transparent px-3 py-2.5 text-sm text-zinc-800 outline-none focus:border-indigo-400 dark:border-zinc-700 dark:text-zinc-100"
+                        />
+                        <button
+                            type="submit"
+                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white transition hover:bg-indigo-700"
+                            aria-label={t("Send", "发送")}
+                        >
+                            <Send className="h-4 w-4" />
+                        </button>
+                    </form>
+                ) : (
+                    <button
+                        type="button"
+                        onPointerDown={() => void startMic()}
+                        onPointerUp={stopMic}
+                        onPointerLeave={() => listening && stopMic()}
+                        className={`flex h-14 flex-1 select-none items-center justify-center gap-2 rounded-xl text-sm font-medium transition ${
+                            listening
+                                ? "bg-indigo-600 text-white"
+                                : "border border-zinc-200/80 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                        }`}
+                        aria-label={t("Push to talk", "按住说话")}
+                    >
+                        {listening ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+                        {listening ? t("Release to send", "松开发送") : t("Hold to talk", "按住说话")}
+                    </button>
+                )}
                 <button
                     type="button"
-                    onPointerDown={() => void startMic()}
-                    onPointerUp={stopMic}
-                    onPointerLeave={() => listening && stopMic()}
-                    className={`flex h-11 w-11 items-center justify-center rounded-full transition ${
-                        listening
-                            ? "bg-indigo-600 text-white"
-                            : "border border-zinc-200/80 bg-zinc-50 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-                    }`}
-                    aria-label={t("Push to talk", "按住说话")}
+                    onClick={() => {
+                        setTextMode((v) => !v);
+                        stopMic();
+                    }}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 bg-zinc-50 text-zinc-600 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                    aria-label={textMode ? t("Switch to voice", "切换到语音") : t("Switch to text", "切换到文字")}
                 >
-                    {listening ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
-                </button>
-                <button
-                    type="button"
-                    onClick={panic}
-                    className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-600 text-sm font-medium text-white transition hover:bg-red-700"
-                    aria-label={t("Panic stop", "紧急停止")}
-                >
-                    <OctagonX className="h-4 w-4" />
-                    {t("Stop", "停止")}
+                    {textMode ? <Mic className="h-5 w-5" /> : <Keyboard className="h-5 w-5" />}
                 </button>
             </div>
 
-            <form onSubmit={submitText} className="mt-3 flex gap-2">
-                <input
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
-                    placeholder={t("Type a command", "输入文字指令")}
-                    className="min-w-0 flex-1 rounded-xl border border-zinc-200/80 bg-transparent px-3 py-1.5 text-xs text-zinc-800 outline-none focus:border-indigo-400 dark:border-zinc-700 dark:text-zinc-100"
-                />
-                <button
-                    type="submit"
-                    className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-600 text-white transition hover:bg-indigo-700"
-                    aria-label={t("Send", "发送")}
-                >
-                    <Send className="h-4 w-4" />
-                </button>
-            </form>
+            <button
+                type="button"
+                onClick={panic}
+                className="mt-2 flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-red-600 text-sm font-medium text-white transition hover:bg-red-700"
+                aria-label={t("Panic stop", "紧急停止")}
+            >
+                <OctagonX className="h-4 w-4" />
+                {t("Stop", "停止")}
+            </button>
 
             <button
                 type="button"
