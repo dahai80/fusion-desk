@@ -62,3 +62,11 @@ flutter test test/protocol
 ```
 
 No mobile package, hardware decoder, physical-device run, 72-hour workload soak, or production cutover is claimed here.
+
+## App icon assets
+
+Master app icon sources (light and dark appearance) live in the config
+repository at `fusion-remote/deploy/fusion-desk/icons/`
+(`fusion-desk-icon-light.png`, `fusion-desk-icon-dark.png`, SHA-256 recorded
+in its README). All iOS / Android / HarmonyOS packaging generates platform
+icon sets from those masters; do not commit resized variants elsewhere.
