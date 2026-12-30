@@ -17,12 +17,15 @@ use crate::http::App;
 
 const CONTROL: &str = "fusion.control.v1";
 const VIDEO: &str = "fusion.video.v1";
+const VOICE: &str = "fusion.voice.v1";
 const JOIN_LIMIT: usize = 4;
 const JOIN_TIMEOUT: Duration = Duration::from_secs(12);
 
 pub(crate) struct NativeAccess {
     pub live: watch::Receiver<Instant>,
     pub streams: Arc<Rendezvous>,
+    /// fusion-osagent voice UDS path; None disables the voice lane.
+    pub voice_sock: Option<std::path::PathBuf>,
 }
 
 // One table per native bearer session. A client nonce selects an attempt,
@@ -89,18 +92,48 @@ pub(crate) async fn upgrade(app: Arc<App>, req: Request, access: NativeAccess) -
     {
         Some(CONTROL) => CONTROL,
         Some(VIDEO) => VIDEO,
+        Some(VOICE) => VOICE,
         _ => return StatusCode::BAD_REQUEST.into_response(),
     };
     let ws = match WebSocketUpgrade::from_request_parts(&mut parts, &()).await {
         Ok(ws) => ws,
         Err(err) => return err.into_response(),
     };
-    let limit = if lane == CONTROL { MAX_MESSAGE } else { 1024 };
+    let limit = if lane == CONTROL {
+        MAX_MESSAGE
+    } else if lane == VOICE {
+        64 << 10
+    } else {
+        1024
+    };
     ws.protocols([lane])
         .max_message_size(limit)
         .max_frame_size(limit)
         .on_upgrade(move |socket| async move {
-            let NativeAccess { mut live, streams } = access;
+            let NativeAccess {
+                mut live,
+                streams,
+                voice_sock,
+            } = access;
+            if lane == VOICE {
+                match voice_sock {
+                    Some(path) => {
+                        tracing::info!("mobile voice lane opened");
+                        crate::voice::voice_session(
+                            socket,
+                            crate::voice::VoiceLaneConfig::production(path),
+                        )
+                        .await;
+                        tracing::info!("mobile voice lane closed");
+                    }
+                    None => {
+                        tracing::warn!(
+                            "voice lane requested but osagent_voice_sock is not configured"
+                        );
+                    }
+                }
+                return;
+            }
             let expires = *live.borrow();
             // Keep both streams in one cancellation scope, including rendezvous.
             tokio::select! {

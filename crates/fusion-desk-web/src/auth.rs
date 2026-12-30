@@ -82,6 +82,7 @@ struct Store {
 pub struct Auth {
     username: Option<String>,
     path: Option<PathBuf>,
+    voice_sock: Option<PathBuf>,
     idle: Duration,
     absolute: Duration,
     store: Arc<Mutex<Store>>,
@@ -100,6 +101,7 @@ impl Auth {
         Self {
             username: None,
             path: None,
+            voice_sock: None,
             idle,
             absolute,
             store: Arc::new(Mutex::new(Store {
@@ -114,6 +116,7 @@ impl Auth {
         let mut auth = Self::new(config.password.clone());
         auth.username = config.username.clone();
         auth.path = Some(path);
+        auth.voice_sock = config.osagent_voice_sock.clone();
         auth.store.lock().unwrap().credential =
             Credential::from_config(&config.password, config.password_hash.as_deref());
         auth
@@ -287,6 +290,7 @@ impl Auth {
         Some(crate::mobile::NativeAccess {
             live: session.live.subscribe(),
             streams: session.streams.clone(),
+            voice_sock: self.voice_sock.clone(),
         })
     }
 

@@ -12,6 +12,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use axum::extract::ws::Message;
+use futures_util::{Sink, SinkExt, StreamExt};
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -145,6 +147,61 @@ async fn write_line(wr: &mut tokio::net::unix::OwnedWriteHalf, line: String) -> 
         .map_err(|e| format!("osagent voice socket flush failed: {e}"))
 }
 
+/// WebSocket glue for the events lane: pumps WS text frames into a
+/// [`VoiceLane`] and NDJSON lines back as text frames. Used by the
+/// `fusion.voice.v1` mobile subprotocol; the lane itself carries all
+/// watchdog and relay semantics.
+pub async fn voice_session<S>(socket: S, cfg: VoiceLaneConfig)
+where
+    S: futures_util::Stream<Item = Result<Message, axum::Error>>
+        + Sink<Message, Error = axum::Error>
+        + Unpin,
+{
+    let (client_tx, client_rx) = mpsc::channel::<LaneMessage>(64);
+    let (out_tx, mut out_rx) = mpsc::channel::<LaneMessage>(64);
+    let (mut writer, mut reader) = socket.split();
+
+    let inbound = async move {
+        while let Some(msg) = reader.next().await {
+            match msg {
+                Ok(Message::Text(t)) => {
+                    if client_tx
+                        .send(LaneMessage::Text(t.as_str().to_owned()))
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                // The events lane carries JSON only; audio PCM rides the
+                // separate voice lane.
+                Ok(Message::Binary(_)) => {}
+                Ok(Message::Close(_)) | Err(_) => break,
+                Ok(_) => {}
+            }
+        }
+        // Dropping the sender is what makes the lane owe its watchdog
+        // preempt before it ends.
+    };
+
+    let outbound = async move {
+        while let Some(LaneMessage::Text(line)) = out_rx.recv().await {
+            if writer.send(Message::text(line)).await.is_err() {
+                break;
+            }
+        }
+    };
+
+    let lane = tokio::spawn(async move { VoiceLane::new(cfg, client_rx, out_tx).run().await });
+    tokio::select! {
+        _ = inbound => {},
+        _ = outbound => {},
+    }
+    if let Ok(Err(e)) = lane.await {
+        tracing::warn!("voice lane ended: {e}");
+    }
+}
+
 fn watchdog_preempt() -> String {
     json!({
         "type": "control.preempt",
@@ -181,6 +238,11 @@ fn is_heartbeat(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::extract::ws::Message;
+    use futures_util::Sink;
+    use std::pin::Pin;
+    use std::sync::{Arc, Mutex};
+    use std::task::{Context, Poll};
     use tokio::net::UnixListener;
 
     async fn temp_sock(dir: &str) -> PathBuf {
@@ -388,5 +450,115 @@ mod tests {
         let (lane, _tx, _rx) = lane(cfg);
         let err = lane.run().await.unwrap_err();
         assert!(err.contains("osagent voice socket unavailable"));
+    }
+
+    #[tokio::test]
+    async fn voice_session_relays_ws_text_and_binary_is_ignored() {
+        let sock = temp_sock("ws").await;
+        let listener = UnixListener::bind(&sock).unwrap();
+        let (srv_out, mut srv_in) = spawn_server(listener).await;
+        let cfg = VoiceLaneConfig {
+            osagent_sock: sock,
+            heartbeat_timeout: Duration::from_secs(60),
+        };
+        let sent = Arc::new(Mutex::new(Vec::<Message>::new()));
+        let ws = MockWs::new(
+            vec![
+                Ok(Message::text(r#"{"type":"os.action","step_id":"s9"}"#)),
+                Ok(Message::Binary(vec![1u8; 8].into())),
+            ],
+            sent.clone(),
+        );
+        tokio::spawn(voice_session(ws, cfg));
+        let line = tokio::time::timeout(Duration::from_secs(2), srv_in.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(line.contains("\"step_id\":\"s9\""));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(
+            srv_in.try_recv().is_err(),
+            "binary frames must never reach the events socket"
+        );
+        srv_out
+            .send(r#"{"type":"safety.approval_required"}"#.into())
+            .await
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let found = {
+                let guard = sent.lock().unwrap();
+                guard.iter().any(|m| {
+                    matches!(m, Message::Text(t) if t.as_str().contains("safety.approval_required"))
+                })
+            };
+            if found || Instant::now() > deadline {
+                assert!(found, "outbound NDJSON line must reach the WS client");
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    struct MockWs {
+        inbound: std::sync::mpsc::Receiver<Result<Message, axum::Error>>,
+        back: std::sync::mpsc::Sender<Result<Message, axum::Error>>,
+        sent: Arc<Mutex<Vec<Message>>>,
+    }
+
+    impl MockWs {
+        fn new(inbound: Vec<Result<Message, axum::Error>>, sent: Arc<Mutex<Vec<Message>>>) -> Self {
+            let (back, rx) = std::sync::mpsc::channel();
+            for frame in inbound {
+                back.send(frame).unwrap();
+            }
+            Self {
+                inbound: rx,
+                back,
+                sent,
+            }
+        }
+    }
+
+    impl futures_util::Stream for MockWs {
+        type Item = Result<Message, axum::Error>;
+
+        fn poll_next(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+            match self.inbound.try_recv() {
+                Ok(frame) => Poll::Ready(Some(frame)),
+                Err(std::sync::mpsc::TryRecvError::Empty) => Poll::Pending,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => Poll::Ready(None),
+            }
+        }
+    }
+
+    impl Sink<Message> for MockWs {
+        type Error = axum::Error;
+
+        fn poll_ready(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn start_send(self: Pin<&mut Self>, item: Message) -> Result<(), Self::Error> {
+            self.sent.lock().unwrap().push(item);
+            Ok(())
+        }
+
+        fn poll_flush(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_close(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
     }
 }
