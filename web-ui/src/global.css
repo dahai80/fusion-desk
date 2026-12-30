@@ -101,6 +101,14 @@
     touch-action: none;
     -webkit-touch-callout: none;
 }
+.mac-app-fullscreen {
+    touch-action: manipulation;
+}
+.toolbar:has(.mac-app-fullscreen) .addr-stats:has(.rtt) {
+    flex-wrap: wrap;
+    line-height: 1.5;
+    max-height: 1.5em;
+}
 .touch-key-actions {
     display: inline-flex;
     align-items: center;
@@ -125,6 +133,10 @@
     }
     .toolbar:not(.side-bar) .tb-right:has(.touch-key-actions) .tb-label { display: none; }
     .toolbar:not(.side-bar) .tb-right:has(.touch-key-actions) .tb-sep { margin-inline: 1px; }
+    /* Reserve the keyboard's 44px target, quality button, separator and gaps. */
+    .toolbar:not(.side-bar) .tb-right:has(.touch-key-actions):has(.mac-app-fullscreen) .tb-btn.icon {
+        width: clamp(24px, (100vw - 100px) / 9, 32px);
+    }
 }
 .touch-marker, .touch-keyboard {
     position: fixed;

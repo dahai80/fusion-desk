@@ -18,16 +18,22 @@ import '../support/session_fakes.dart';
 
 // testWidgets bodies run in FakeAsync: plain Future.delayed never elapses
 // there, so the connect flow is drained with tester.pump() microtask runs.
-Future<SessionCoordinator> buildConnectedCoordinator(WidgetTester tester, FakeLink link) async {
+Future<SessionCoordinator> buildConnectedCoordinator(
+  WidgetTester tester,
+  FakeLink link, {
+  String hostOs = 'macOS',
+  bool requireRenderedVideo = false,
+}) async {
   final identity = HostIdentityStore(FakeStore());
   final coordinator = SessionCoordinator(
     linkFactory: () async => link,
     identity: identity,
+    requireRenderedVideo: requireRenderedVideo,
     timerFactory: (delay, action) => FakeTimer(delay, action),
   );
   unawaited(coordinator.connect('123456'));
   await tester.pump();
-  link.succeed();
+  link.succeed({...sessionInfo(), 'hostOs': hostOs});
   await tester.pump();
   await tester.pump();
   return coordinator;
@@ -344,6 +350,112 @@ void main() {
     sessionEvent({'type': 'hello', 'pasteAck': true});
     await tester.pump();
   }
+
+  final macFullscreen = find.byKey(const Key('session.macAppFullscreen'));
+  const fullscreenChord = [
+    {'type': 'key', 'code': 'ControlLeft', 'down': true},
+    {'type': 'key', 'code': 'MetaLeft', 'down': true},
+    {'type': 'key', 'code': 'KeyF', 'down': true},
+    {'type': 'key', 'code': 'KeyF', 'down': false},
+    {'type': 'key', 'code': 'MetaLeft', 'down': false},
+    {'type': 'key', 'code': 'ControlLeft', 'down': false},
+  ];
+
+  void expectBesidePaste(WidgetTester tester) {
+    final paste = tester.getRect(find.byKey(const Key('clipboard.paste')));
+    final toggle = tester.getRect(macFullscreen);
+    expect(toggle.size, paste.size);
+    expect(toggle.top, paste.top);
+    expect(toggle.left - paste.right, 8);
+    expect(find.byIcon(Icons.open_in_full), findsOneWidget);
+    expect(find.descendant(of: macFullscreen, matching: find.byType(Text)), findsNothing);
+    expect(find.descendant(of: macFullscreen, matching: find.byType(Tooltip)), findsNothing);
+  }
+
+  testWidgets('Mac app full screen follows Paste and sends the same chord to exit', (
+    tester,
+  ) async {
+    coordinator = await buildConnectedCoordinator(tester, link, hostOs: 'macOS 27.2');
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    await pumpPage(tester, onToggleLandscape: () {});
+    expectBesidePaste(tester);
+    await tester.pump(const Duration(seconds: 4));
+    expect(macFullscreen, findsNothing);
+    await tester.tapAt(const Offset(40, 110));
+    await tester.pump();
+    input.applyViewportTransform(2, Offset.zero);
+    for (var i = 0; i < 2; i++) {
+      await tester.pump(const Duration(seconds: 2));
+      expectBesidePaste(tester);
+      sent.clear();
+      batches = 0;
+      await tester.tap(macFullscreen);
+      await tester.pump();
+      expect(batches, 2);
+      expect(sent, [
+        {'type': 'releaseAll'},
+        ...fullscreenChord,
+      ]);
+      expect(input.pressedCodes, isEmpty);
+      expect(input.zoomed, isTrue);
+      expect(tester.testTextInput.isVisible, isFalse);
+    }
+  }, variant: mobile);
+
+  testWidgets('Mac app full screen dismisses IME and never replays a pending paste', (
+    tester,
+  ) async {
+    mockClipboard();
+    coordinator = await buildConnectedCoordinator(tester, link);
+    await pumpPage(tester);
+    await announcePasteAck(tester);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('clipboard.paste')));
+    await tester.pump();
+    final id = link.commands.last['pasteId'] as int;
+    await tester.tap(find.byKey(const Key('session.keybar.cmd')));
+    await tester.pump();
+    expect(input.pressedCodes, contains('MetaLeft'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    sent.clear();
+    expectBesidePaste(tester);
+    await tester.tap(macFullscreen);
+    await tester.pump();
+    sessionEvent({'type': 'pasteReady', 'id': id, 'ok': true});
+    await tester.pump();
+    expect(input.pressedCodes, isEmpty);
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(sent.first, {'type': 'releaseAll'});
+    expect(sent.skip(1), fullscreenChord);
+  }, variant: mobile);
+
+  testWidgets('Mac app full screen is absent on other hosts', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link, hostOs: 'Windows 11');
+    await pumpPage(tester);
+    expect(macFullscreen, findsNothing);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    expect(macFullscreen, findsNothing);
+  });
+
+  testWidgets('Mac app full screen waits for the current picture and disappears on link loss', (tester) async {
+    coordinator = await buildConnectedCoordinator(tester, link, requireRenderedVideo: true);
+    await pumpPage(tester);
+    expect(macFullscreen, findsNothing);
+    coordinator.picturePresented(coordinator.pictureTicket);
+    await tester.pump();
+    expect(macFullscreen, findsOneWidget);
+    link.drop();
+    await tester.pump();
+    await tester.pump();
+    expect(macFullscreen, findsNothing);
+    expect(sent, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    unawaited(coordinator.dispose());
+    await tester.pump();
+  });
 
   testWidgets('hold and drag selects without a popup and toolbar copy preserves the selection', (tester) async {
     final clipboard = mockClipboard();
@@ -1400,7 +1512,7 @@ void main() {
     expect(sent.where((event) => event['type'] == 'releaseAll'), isNotEmpty);
   });
 
-  testWidgets('fullscreen glass button invokes callback', (tester) async {
+  testWidgets('device and Mac app full screen controls are independent', (tester) async {
     coordinator = await buildConnectedCoordinator(tester, link);
     var toggled = 0;
     await tester.pumpWidget(
@@ -1413,7 +1525,7 @@ void main() {
           ime: ime,
           textureId: textureId,
           readStatistics: () => statistics,
-          onInputEvents: (events) {},
+          onInputEvents: (events) => sent.addAll(events.map((event) => event.toJson())),
           onDisconnect: () {},
           onLogout: () {},
           onOpenDiagnostics: () {},
@@ -1425,6 +1537,11 @@ void main() {
     await tester.tap(find.byKey(const Key('session.fullscreen')));
     await tester.pump();
     expect(toggled, 1);
+    expect(sent, isEmpty);
+    await tester.tap(macFullscreen);
+    await tester.pump();
+    expect(toggled, 1);
+    expect(sent.skip(1), fullscreenChord);
   });
 
   testWidgets('disconnect and diagnostics buttons are wired', (tester) async {

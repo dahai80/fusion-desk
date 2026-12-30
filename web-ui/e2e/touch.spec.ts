@@ -5,6 +5,7 @@ declare global {
     interface Window {
         fixture: {
             events: InputEvent[];
+            batches: InputEvent[][];
             writes: { id: number; length: number }[];
             areaRequests: number[];
             focusRequests: number[];
@@ -13,6 +14,8 @@ declare global {
             s: {
                 sid: number;
                 mode: string;
+                scaleMode: string;
+                emit(): void;
                 setScaleMode(mode: string, zoom?: number): void;
                 shown: number[];
                 onEvent(event: { type: "pasteReady"; id: number; ok: boolean }
@@ -106,10 +109,97 @@ test("a desktop mouse keeps the existing shortcut menu", async ({ page, hasTouch
     expect(await page.evaluate(() => window.fixture.areaRequests)).toEqual([]);
 });
 
+const macFullscreen = ".mac-app-fullscreen";
+const macFullscreenKeys = [
+    { type: "key", code: "ControlLeft", down: true },
+    { type: "key", code: "MetaLeft", down: true },
+    { type: "key", code: "KeyF", down: true },
+    { type: "key", code: "KeyF", down: false },
+    { type: "key", code: "MetaLeft", down: false },
+    { type: "key", code: "ControlLeft", down: false },
+];
+
+test("Mac app full screen sends a single balanced chord without changing the viewer", async ({ page, hasTouch }) => {
+    if (hasTouch) {
+        await page.setViewportSize({ width: 320, height: 640 });
+        await page.evaluate(() => {
+            Object.assign(window.fixture.s, { viewOnlyLocked: false });
+            window.fixture.s.emit();
+        });
+    }
+    const button = page.getByRole("button", { name: "Toggle Mac app full screen" });
+    await expect(button).toBeInViewport({ ratio: 1 });
+    await expect(button).toHaveText("");
+    await expect(button).not.toHaveAttribute("title");
+    await expect(button.locator("svg")).toBeVisible();
+    const clipboard = page.getByRole("button", { name: "Clipboard", exact: true });
+    const anchor = (await clipboard.boundingBox())!;
+    const action = (await button.boundingBox())!;
+    expect(action.y).toBeCloseTo(anchor.y, 0);
+    expect(action.x).toBeGreaterThanOrEqual(anchor.x + anchor.width);
+    expect(action.x - anchor.x - anchor.width).toBeLessThan(10);
+    if (hasTouch) await expect(page.locator(".tb-right")).toHaveCSS("height", "44px");
+    await zoomIn(page);
+    for (let tap = 0; tap < 2; tap++) {
+        await page.evaluate(() => { window.fixture.batches.length = 0; });
+        if (hasTouch) await button.tap();
+        else await button.click();
+        const commands = await page.evaluate(() => window.fixture.batches.filter(
+            batch => batch.some(e => e.type === "key")));
+        expect(commands).toHaveLength(1);
+        expect(commands[0].filter(e => e.type !== "releaseAll")).toEqual(macFullscreenKeys);
+        expect(await page.evaluate(() => window.fixture.s.scaleMode)).toBe("native");
+        expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+    }
+    expect((await sent(page)).filter(e => e.type === "mouseButton" || e.type === "text")).toEqual([]);
+    await expect(page.locator(keybar)).toHaveCount(0);
+});
+
+test("Mac app full screen is restricted to the live interactive Mac desktop", async ({ page }) => {
+    const controls = page.locator(macFullscreen);
+    await expect(controls).toBeVisible();
+    for (const patch of [{ hostPlatform: "linux" }, { mode: "viewOnly" }, { mode: "application" },
+        { state: "reconnecting" }, { annotating: true, annotationGeneration: 1 }, { sid: null }]) {
+        await page.evaluate(patch => {
+            const s = window.fixture.s;
+            Object.assign(s, patch);
+            s.emit();
+        }, patch);
+        await expect(controls, JSON.stringify(patch)).toHaveCount(0);
+        await page.evaluate(() => {
+            const s = window.fixture.s;
+            Object.assign(s, {
+                hostPlatform: "mac", mode: "desktop", state: "live", annotating: false, annotationGeneration: 0, sid: 7,
+            });
+            s.emit();
+        });
+        await expect(controls).toBeVisible();
+    }
+    expect((await sent(page)).filter(e => e.type === "key")).toEqual([]);
+});
+
 test.describe("touch gestures", () => {
     test.skip(({ hasTouch }) => !hasTouch, "Touchscreen only");
     test.beforeEach(async ({ page }) => {
         await expect(page.locator(field)).not.toBeFocused();
+    });
+
+    test("Mac app full screen dismisses the keyboard and cancels a pending paste", async ({ page }) => {
+        await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+            configurable: true, value: { readText: async () => "pending" },
+        }));
+        await confirmedTap(page, true);
+        await page.locator(".touch-edit-menu").getByText("Paste").tap();
+        await expect.poll(() => page.evaluate(() => window.fixture.writes.length)).toBe(1);
+        await page.keyboard.press("Backspace");
+        await page.locator(macFullscreen).tap();
+        await page.evaluate(() => {
+            const { s, writes } = window.fixture;
+            s.onEvent({ type: "pasteReady", id: writes[0].id, ok: true });
+        });
+        await expect(page.locator(field)).not.toBeFocused();
+        await expect(page.locator(keybar)).toHaveCount(0);
+        expect((await sent(page)).filter(e => e.type === "key")).toEqual(macFullscreenKeys);
     });
 
     test("the real shortcut menu opens the IME and a later canvas tap dismisses it", async ({ page }) => {

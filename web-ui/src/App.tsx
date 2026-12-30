@@ -4,6 +4,7 @@ import { HomeView } from "@vendor/components/HomeView.tsx";
 import { SessionView } from "@vendor/components/SessionView.tsx";
 import { TouchGestures } from "./components/TouchGestures.tsx";
 import { KeyBar } from "./components/KeyBar.tsx";
+import { MacAppFullscreen } from "./components/MacAppFullscreen.tsx";
 import { AccountPanel } from "./components/AccountPanel.tsx";
 import { SettingsView } from "@vendor/components/SettingsView.tsx";
 import { TitleBar } from "@vendor/components/TitleBar.tsx";
@@ -107,7 +108,7 @@ function Main() {
                     ) : active ? (
                         <>
                             <TouchGestures key={active.id} s={active}>
-                                <SessionView key={active.id} s={active} />
+                                <SessionView key={active.id} s={active} afterClipboard={<MacAppFullscreen s={active} />} />
                             </TouchGestures>
                             <KeyBar key={`kb-${active.id}`} s={active} />
                         </>

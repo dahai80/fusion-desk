@@ -68,6 +68,10 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   late final SystemImeClient _imeClient;
   late final StreamSubscription<SessionViewState> _sessionStates;
   bool get _online => widget.coordinator.currentState is SessionConnected;
+  bool get _macDesktop {
+    final state = widget.coordinator.currentState;
+    return state is SessionConnected && state.info.hostOs.toLowerCase().startsWith('mac');
+  }
   Timer? _chromeTimer;
   Timer? _holdTimer;
   MouseMoveInput? _tapTarget;
@@ -509,6 +513,28 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     ];
   }
 
+  void _toggleMacAppFullscreen() {
+    if (!_macDesktop || widget.coordinator.pictureState.value != PictureState.ready) return;
+    _holdTimer?.cancel();
+    // Release sticky modifiers and cancel any pending paste. Keep this separate
+    // from the chord: only the safety release may pass during a display switch.
+    if (_keyboardVisible) {
+      _handleKeyboardClosed();
+    } else {
+      _invalidateTextCheck();
+      _send(widget.input.releaseAll());
+      _armChromeTimer();
+    }
+    _send(const [
+      KeyInput(code: 'ControlLeft', down: true),
+      KeyInput(code: 'MetaLeft', down: true),
+      KeyInput(code: 'KeyF', down: true),
+      KeyInput(code: 'KeyF', down: false),
+      KeyInput(code: 'MetaLeft', down: false),
+      KeyInput(code: 'ControlLeft', down: false),
+    ]);
+  }
+
   void _clipboardNotice(String message, {SnackBarAction? action}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -741,6 +767,24 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
     );
   }
 
+  Widget _macAppFullscreen() {
+    return ValueListenableBuilder<PictureState>(
+      valueListenable: widget.coordinator.pictureState,
+      builder: (context, picture, _) {
+        if (picture != PictureState.ready) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: _compactAction(
+            const Key('session.macAppFullscreen'),
+            widget.strings.macAppFullscreen,
+            _toggleMacAppFullscreen,
+            Icons.open_in_full,
+          ),
+        );
+      },
+    );
+  }
+
   Widget _statusBanners(bool decoderFailed) {
     return StreamBuilder<SessionViewState>(
       stream: widget.coordinator.states,
@@ -878,6 +922,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
   }
 
   Widget _chrome() {
+    final showClipboard = _keyboardVisible || _systemImeHidden || widget.onToggleLandscape != null;
     final content = SizedBox(
       height: 28,
       child: SingleChildScrollView(
@@ -909,7 +954,7 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
               _keyboardVisible ? Icons.keyboard_hide : Icons.keyboard,
             ),
             const SizedBox(width: 8),
-            if (_keyboardVisible || _systemImeHidden || widget.onToggleLandscape != null) ...[
+            if (showClipboard) ...[
               _compactAction(
                 const Key('clipboard.copy'),
                 widget.strings.clipboardCopy,
@@ -924,6 +969,9 @@ final class _SessionPageState extends State<SessionPage> with WidgetsBindingObse
                 Icons.content_paste,
               ),
               const SizedBox(width: 8),
+            ],
+            if (_macDesktop) _macAppFullscreen(),
+            if (showClipboard) ...[
               _compactAction(
                 const Key('session.disconnect'),
                 widget.strings.disconnect,
