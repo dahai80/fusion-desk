@@ -137,3 +137,7 @@ The airhand-link console and its outbox module compact pending video
 per channel and stream when an independent frame arrives. The browser
 player in client/src/lib/video.ts handles delayed delivery and bounds
 decoder submissions. Existing packet formats and receipt ACKs are unchanged.
+
+### Fusion Desk session toolbar
+client/src/components/SessionView.tsx accepts an optional control after
+the clipboard button. Fusion supplies the Mac app full-screen action.

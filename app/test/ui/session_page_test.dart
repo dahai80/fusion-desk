@@ -78,6 +78,7 @@ void main() {
     void Function()? onOpenDiagnostics,
     void Function(int index)? onSelectDisplay,
     void Function()? onToggleLandscape,
+    void Function()? onToggleFullscreen,
     Future<bool?> Function(MouseMoveInput? point)? onProbeTextTarget,
     bool asRoute = false,
   }) async {
@@ -100,6 +101,7 @@ void main() {
       onLogout: onLogout ?? () {},
       onOpenDiagnostics: onOpenDiagnostics ?? () {},
       onToggleLandscape: onToggleLandscape,
+      onToggleFullscreen: onToggleFullscreen,
     );
     if (asRoute) {
       // The root route cannot pop; tests that exercise pop paths push the
@@ -371,6 +373,59 @@ void main() {
     expect(find.descendant(of: macFullscreen, matching: find.byType(Text)), findsNothing);
     expect(find.descendant(of: macFullscreen, matching: find.byType(Tooltip)), findsNothing);
   }
+
+  testWidgets('all visible session actions are centered and evenly spaced on narrow and wide screens', (
+    tester,
+  ) async {
+    coordinator = await buildConnectedCoordinator(tester, link);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    await pumpPage(tester, onToggleLandscape: () {}, onToggleFullscreen: () {}, onSelectDisplay: (_) {});
+
+    void checkRow({bool multiple = false, bool keyboard = false}) {
+      final keys = [
+        if (multiple) 'session.displays',
+        'session.quality', 'session.wheel', 'session.keyboard',
+        'clipboard.copy', 'clipboard.paste', 'session.macAppFullscreen', 'session.disconnect',
+        if (!keyboard) ...['session.landscape', 'session.fullscreen'],
+      ];
+      final row = tester.getRect(find.byKey(const Key('session.chrome')));
+      final buttons = keys.map((key) => tester.getRect(find.byKey(Key(key)))).toList();
+      final gap = buttons[1].left - buttons[0].right;
+      expect(gap, inInclusiveRange(4.0, 8.0));
+      expect(buttons.first.left - row.left, closeTo(row.right - buttons.last.right, 0.01));
+      for (var i = 0; i < buttons.length; i++) {
+        final rect = buttons[i];
+        expect(rect.size, const Size.square(28));
+        expect(rect.top, buttons.first.top);
+        expect(rect.left, greaterThanOrEqualTo(row.left));
+        expect(rect.right, lessThanOrEqualTo(row.right));
+        if (i > 0) expect(rect.left - buttons[i - 1].right, closeTo(gap, 0.01), reason: keys[i]);
+      }
+    }
+
+    checkRow();
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    await tester.pump();
+    checkRow();
+    sessionEvent({
+      'type': 'displays',
+      'displays': [
+        {'index': 0, 'name': 'Main', 'width': 1920, 'height': 1080},
+        {'index': 1, 'name': 'Second', 'width': 1920, 'height': 1080},
+      ],
+      'current': 0,
+      'shown': [0],
+    });
+    await tester.pump();
+    checkRow(multiple: true);
+    await tester.binding.setSurfaceSize(const Size(844, 390));
+    await tester.pump();
+    checkRow(multiple: true);
+    await tester.tap(find.byKey(const Key('session.keyboard')));
+    await tester.pump();
+    checkRow(multiple: true, keyboard: true);
+  }, variant: mobile);
 
   testWidgets('Mac app full screen follows Paste and sends the same chord to exit', (
     tester,
