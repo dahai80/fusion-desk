@@ -80,13 +80,22 @@ async fn run(config_path: PathBuf) -> Result<()> {
 
     // Quiet release detection: log a newer release and expose it to signed-in
     // controllers. Never downloads or restarts anything.
-    let update = Arc::new(fusion_desk_web::update::UpdateMonitor::new(env!("CARGO_PKG_VERSION")));
+    let update = Arc::new(fusion_desk_web::update::UpdateMonitor::new(env!(
+        "CARGO_PKG_VERSION"
+    )));
     update.spawn(
         cfg.update.enabled,
         std::time::Duration::from_secs(cfg.update.interval_hours.saturating_mul(3600)),
     );
 
+    // Browser voice lanes: same cookie-session auth as the SPA, same-origin
+    // WS handshake guard inside the endpoints, fail-closed when unconfigured.
+    fusion_desk_web::voice::configure(cfg.osagent_voice_sock.clone(), cfg.speech_audio_ws.clone());
     let router = fusion_desk_web::update::status_router(app.clone(), update)
+        .merge(
+            fusion_desk_web::voice::router()
+                .layer(middleware::from_fn_with_state(app.clone(), auth::check)),
+        )
         .merge(http::router(app.clone(), &cfg.web_root))
         .layer(middleware::from_fn(security::strict_headers));
 
