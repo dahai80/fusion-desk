@@ -10,6 +10,7 @@ import {
     type VoiceSession,
 } from "../lib/voice-events.ts";
 import { chunkFrames, downsampleTo16k, floatTo16 } from "../lib/voice-audio.ts";
+import { pttTransition, type PttEvent, type PttState } from "../lib/ptt-touch.ts";
 
 // Browser voice control surface (review-1230 Phase 3): plain WebSockets to
 // the desk-web voice endpoints. No vendored session layer, no LLM SDK, no
@@ -52,6 +53,8 @@ export function VoicePanel() {
     const micRef = useRef<{ ctx: AudioContext; stream: MediaStream; node: ScriptProcessorNode } | null>(null);
     const approvalRef = useRef<Approval | null>(null);
     const pttRef = useRef<HTMLButtonElement | null>(null);
+    const pttStateRef = useRef<PttState>("idle");
+    const [pttState, setPttState] = useState<PttState>("idle");
 
     // React attaches onTouchStart/onTouchEnd as passive listeners, where
     // preventDefault is a no-op. A native non-passive listener is needed to
@@ -63,9 +66,11 @@ export function VoicePanel() {
         const block = (e: Event) => e.preventDefault();
         el.addEventListener("touchstart", block, { passive: false });
         el.addEventListener("touchend", block, { passive: false });
+        el.addEventListener("touchcancel", block, { passive: false });
         return () => {
             el.removeEventListener("touchstart", block);
             el.removeEventListener("touchend", block);
+            el.removeEventListener("touchcancel", block);
         };
     }, []);
 
@@ -219,6 +224,21 @@ export function VoicePanel() {
         }
     };
 
+    const handlePtt = useCallback(
+        (event: PttEvent) => {
+            const next = pttTransition(pttStateRef.current, event);
+            pttStateRef.current = next.state;
+            setPttState(next.state);
+            if (next.action === "start") {
+                navigator.vibrate?.(30);
+                void startMic();
+            } else if (next.action === "stop") {
+                stopMic();
+            }
+        },
+        [startMic, stopMic],
+    );
+
     const submitText = (e: React.FormEvent) => {
         e.preventDefault();
         const value = text.trim();
@@ -335,7 +355,8 @@ export function VoicePanel() {
                             navigator.vibrate?.(30);
                             void startMic();
                         }}
-                        onPointerUp={() => {
+                        onPointerUp={(e) => {
+                            if (e.pointerType === "touch") return;
                             setPressed(false);
                             stopMic();
                         }}
@@ -347,20 +368,17 @@ export function VoicePanel() {
                         }}
                         onTouchStart={(e) => {
                             e.preventDefault();
-                            setPressed(true);
-                            navigator.vibrate?.(30);
-                            void startMic();
+                            handlePtt("press");
                         }}
                         onTouchEnd={() => {
-                            setPressed(false);
-                            stopMic();
+                            handlePtt("release");
                         }}
                         onTouchCancel={() => {
-                            setPressed(false);
-                            stopMic();
+                            handlePtt("cancel");
                         }}
+                        style={{ WebkitTouchCallout: "none" }}
                         className={`relative flex h-24 w-24 flex-none touch-none select-none items-center justify-center rounded-full transition ${
-                            listening || pressed
+                            listening || pressed || pttState !== "idle"
                                 ? "scale-90 bg-indigo-600! text-white!"
                                 : "bg-indigo-100! text-indigo-700! hover:bg-indigo-200! dark:bg-indigo-500/25! dark:text-indigo-300! dark:hover:bg-indigo-500/40!"
                         }`}
@@ -390,9 +408,11 @@ export function VoicePanel() {
                 <p className="mt-2 text-center text-xs text-zinc-500">
                     {listening
                         ? t("Ready — start speaking", "可以说话了")
-                        : pressed
-                          ? t("Release to send", "松开发送")
-                          : t("Hold to talk", "按住说话")}
+                        : pttState === "latched"
+                          ? t("Tap the mic to end", "点击麦克风结束")
+                          : pressed || pttState === "holding"
+                            ? t("Release to send", "松开发送")
+                            : t("Hold to talk", "按住说话")}
                 </p>
             )}
 
