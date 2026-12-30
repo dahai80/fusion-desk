@@ -1,0 +1,392 @@
+//! Voice control-plane lane (review-1230 Phase 3): a thin, pure relay
+//! between the browser session and the local fusion-osagent voice socket.
+//!
+//! Trust-point rules: the lane never interprets business payloads — text
+//! frames are forwarded to the osagent UDS as NDJSON lines verbatim (the
+//! ONLY inspection is the minimal heartbeat marker read for the watchdog),
+//! and outbound NDJSON lines from osagent are forwarded to the client as
+//! text frames. A 10 s heartbeat silence trips the watchdog exactly once:
+//! a `control.preempt(source=watchdog)` is injected into the socket and
+//! the lane ends, stopping automation even if the browser vanished.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use serde_json::json;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::UnixStream;
+use tokio::sync::mpsc;
+use tokio::time::{self, Instant};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LaneMessage {
+    Text(String),
+    Binary(Vec<u8>),
+}
+
+#[derive(Debug, Clone)]
+pub struct VoiceLaneConfig {
+    pub osagent_sock: PathBuf,
+    pub heartbeat_timeout: Duration,
+}
+
+impl VoiceLaneConfig {
+    pub fn production(osagent_sock: PathBuf) -> Self {
+        Self {
+            osagent_sock,
+            heartbeat_timeout: Duration::from_secs(10),
+        }
+    }
+}
+
+pub struct VoiceLane {
+    cfg: VoiceLaneConfig,
+    /// Client-facing inbound (frames the browser sent).
+    client_rx: mpsc::Receiver<LaneMessage>,
+    /// Client-facing outbound (frames delivered back to the browser).
+    client_tx: mpsc::Sender<LaneMessage>,
+}
+
+impl VoiceLane {
+    pub fn new(
+        cfg: VoiceLaneConfig,
+        client_rx: mpsc::Receiver<LaneMessage>,
+        client_tx: mpsc::Sender<LaneMessage>,
+    ) -> Self {
+        Self {
+            cfg,
+            client_rx,
+            client_tx,
+        }
+    }
+
+    /// Runs the lane to completion. Returns when the client disconnects,
+    /// the osagent socket dies, or the watchdog fires.
+    pub async fn run(mut self) -> Result<(), String> {
+        let stream = UnixStream::connect(&self.cfg.osagent_sock)
+            .await
+            .map_err(|e| format!("osagent voice socket unavailable: {e}"))?;
+        let (rd, mut wr) = stream.into_split();
+        let mut lines = BufReader::new(rd).lines();
+        let (uds_tx, mut uds_rx) = mpsc::channel::<String>(64);
+        let mut watchdog_last = Instant::now();
+        let mut watchdog_fired = false;
+        let mut tick = time::interval(Duration::from_secs(1));
+
+        loop {
+            tokio::select! {
+                biased;
+                line = lines.next_line() => {
+                    match line {
+                        Ok(Some(line)) => {
+                            watchdog_last = Instant::now();
+                            if self.client_tx.send(LaneMessage::Text(line)).await.is_err() {
+                                return Ok(());
+                            }
+                        }
+                        Ok(None) | Err(_) => return Err("osagent voice socket closed".into()),
+                    }
+                }
+                Some(line) = uds_rx.recv() => {
+                    if wr.write_all(line.as_bytes()).await.is_err()
+                        || wr.write_all(b"\n").await.is_err()
+                    {
+                        return Err("osagent voice socket write failed".into());
+                    }
+                }
+                frame = self.client_rx.recv() => {
+                    match frame {
+                        Some(LaneMessage::Text(text)) => {
+                            watchdog_last = Instant::now();
+                            if is_heartbeat(&text) {
+                                // Heartbeats are watchdog traffic only; they
+                                // are never forwarded to osagent.
+                            } else {
+                                let _ = uds_tx.send(text).await;
+                            }
+                        }
+                        Some(LaneMessage::Binary(_)) => {
+                            // The events lane carries JSON only; binary
+                            // (audio PCM) rides the separate voice lane.
+                        }
+                        None => {
+                            // Client went away: the watchdog still owes one
+                            // preempt before the lane ends.
+                            if !watchdog_fired {
+                                watchdog_fired = true;
+                                write_line(&mut wr, watchdog_preempt()).await?;
+                            }
+                            return Ok(());
+                        }
+                    }
+                }
+                _ = tick.tick() => {
+                    if !watchdog_fired && watchdog_last.elapsed() >= self.cfg.heartbeat_timeout {
+                        watchdog_fired = true;
+                        tracing::warn!("voice lane watchdog: no heartbeat for {:?}, injecting preempt", self.cfg.heartbeat_timeout);
+                        write_line(&mut wr, watchdog_preempt()).await?;
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    }
+}
+
+async fn write_line(wr: &mut tokio::net::unix::OwnedWriteHalf, line: String) -> Result<(), String> {
+    wr.write_all(line.as_bytes())
+        .await
+        .map_err(|e| format!("osagent voice socket write failed: {e}"))?;
+    wr.write_all(b"\n")
+        .await
+        .map_err(|e| format!("osagent voice socket write failed: {e}"))?;
+    wr.flush()
+        .await
+        .map_err(|e| format!("osagent voice socket flush failed: {e}"))
+}
+
+fn watchdog_preempt() -> String {
+    json!({
+        "type": "control.preempt",
+        "schema_version": "1.0",
+        "event_id": uuid::Uuid::new_v4().to_string(),
+        "session_id": "desk-watchdog",
+        "seq": 0,
+        "ts_ms": std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0),
+        "source": "watchdog",
+        "new_plan_epoch": 0,
+        "cancel_before_seq": 0,
+        "flush_tts": true,
+        "clear_overlay": true,
+        "reason": "heartbeat lost 10s, automation stopped by desk-web watchdog",
+    })
+    .to_string()
+}
+
+fn is_heartbeat(text: &str) -> bool {
+    // Minimal, allocation-light marker read. Anything that does not carry
+    // the heartbeat marker is forwarded untouched (pure relay).
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .map(|v| {
+            v.get("type").and_then(|t| t.as_str()) == Some("heartbeat")
+                || v.get("kind").and_then(|t| t.as_str()) == Some("heartbeat")
+        })
+        .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::net::UnixListener;
+
+    async fn temp_sock(dir: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("fdw-voice-{dir}.sock"));
+        let _ = std::fs::remove_file(&path);
+        path
+    }
+
+    async fn spawn_server(
+        listener: UnixListener,
+    ) -> (mpsc::Sender<String>, mpsc::Receiver<String>) {
+        let (in_tx, mut in_rx) = mpsc::channel::<String>(16);
+        let (out_tx, out_rx) = mpsc::channel::<String>(16);
+        tokio::spawn(async move {
+            let mut out_rx = out_rx;
+            let (stream, _) = listener.accept().await.unwrap();
+            let (rd, mut wr) = stream.into_split();
+            let mut lines = BufReader::new(rd).lines();
+            loop {
+                tokio::select! {
+                    line = lines.next_line() => {
+                        match line {
+                            Ok(Some(l)) => { in_tx.send(l).await.unwrap(); }
+                            _ => break,
+                        }
+                    }
+                    Some(l) = out_rx.recv() => {
+                        wr.write_all(l.as_bytes()).await.unwrap();
+                        wr.write_all(b"\n").await.unwrap();
+                    }
+                }
+            }
+        });
+        (out_tx, in_rx)
+    }
+
+    fn lane(
+        cfg: VoiceLaneConfig,
+    ) -> (
+        VoiceLane,
+        mpsc::Sender<LaneMessage>,
+        mpsc::Receiver<LaneMessage>,
+    ) {
+        let (in_tx, in_rx) = mpsc::channel(16);
+        let (out_tx, out_rx) = mpsc::channel(16);
+        (VoiceLane::new(cfg, in_rx, out_tx), in_tx, out_rx)
+    }
+
+    #[tokio::test]
+    async fn text_frames_are_relayed_to_osagent_as_ndjson_lines() {
+        let sock = temp_sock("fwd").await;
+        let listener = UnixListener::bind(&sock).unwrap();
+        let (srv_out, mut srv_in) = spawn_server(listener).await;
+        let cfg = VoiceLaneConfig {
+            osagent_sock: sock,
+            heartbeat_timeout: Duration::from_secs(60),
+        };
+        let (lane, client_tx, mut client_rx) = lane(cfg);
+        tokio::spawn(lane.run());
+        client_tx
+            .send(LaneMessage::Text(
+                r#"{"type":"os.action","step_id":"s1"}"#.into(),
+            ))
+            .await
+            .unwrap();
+        let line = tokio::time::timeout(Duration::from_secs(2), srv_in.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(line.contains("\"step_id\":\"s1\""));
+        // Outbound from osagent reaches the client as text.
+        srv_out
+            .send(r#"{"type":"control.preempt"}"#.into())
+            .await
+            .unwrap();
+        let msg = tokio::time::timeout(Duration::from_secs(2), client_rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(msg, LaneMessage::Text(t) if t.contains("control.preempt")));
+    }
+
+    #[tokio::test]
+    async fn binary_frames_never_reach_the_events_socket() {
+        let sock = temp_sock("bind").await;
+        let listener = UnixListener::bind(&sock).unwrap();
+        let (_srv_out, mut srv_in) = spawn_server(listener).await;
+        let cfg = VoiceLaneConfig {
+            osagent_sock: sock,
+            heartbeat_timeout: Duration::from_secs(60),
+        };
+        let (lane, client_tx, _client_rx) = lane(cfg);
+        tokio::spawn(lane.run());
+        client_tx
+            .send(LaneMessage::Binary(vec![0u8; 32]))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(srv_in.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn heartbeat_silence_trips_watchdog_preempt_exactly_once() {
+        let sock = temp_sock("wd").await;
+        let listener = UnixListener::bind(&sock).unwrap();
+        let (_srv_out, mut srv_in) = spawn_server(listener).await;
+        let cfg = VoiceLaneConfig {
+            osagent_sock: sock,
+            heartbeat_timeout: Duration::from_millis(300),
+        };
+        let (lane, client_tx, _client_rx) = lane(cfg);
+        tokio::spawn(lane.run());
+        client_tx
+            .send(LaneMessage::Text(r#"{"kind":"heartbeat"}"#.into()))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(
+            srv_in.try_recv().is_err(),
+            "heartbeat must not be forwarded"
+        );
+        // Silence past the timeout: exactly one preempt.
+        let first = tokio::time::timeout(Duration::from_secs(3), srv_in.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(first.contains("\"source\":\"watchdog\""));
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        assert!(
+            srv_in.try_recv().is_err(),
+            "watchdog must fire exactly once"
+        );
+    }
+
+    #[tokio::test]
+    async fn heartbeats_keep_the_lane_alive() {
+        let sock = temp_sock("hb").await;
+        let listener = UnixListener::bind(&sock).unwrap();
+        let (srv_out, mut srv_in) = spawn_server(listener).await;
+        let cfg = VoiceLaneConfig {
+            osagent_sock: sock,
+            heartbeat_timeout: Duration::from_millis(400),
+        };
+        let (lane, client_tx, mut client_rx) = lane(cfg);
+        tokio::spawn(lane.run());
+        for _ in 0..4 {
+            client_tx
+                .send(LaneMessage::Text(r#"{"type":"heartbeat"}"#.into()))
+                .await
+                .unwrap();
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        assert!(
+            srv_in.try_recv().is_err(),
+            "no watchdog preempt while beating"
+        );
+        // And a real event forwarded right after still flows.
+        client_tx
+            .send(LaneMessage::Text(
+                r#"{"type":"os.overlay","op":"clear"}"#.into(),
+            ))
+            .await
+            .unwrap();
+        let line = tokio::time::timeout(Duration::from_secs(2), srv_in.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(line.contains("os.overlay"));
+        srv_out
+            .send(r#"{"type":"speech.asr","state":"final"}"#.into())
+            .await
+            .unwrap();
+        let msg = tokio::time::timeout(Duration::from_secs(2), client_rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(msg, LaneMessage::Text(t) if t.contains("speech.asr")));
+    }
+
+    #[tokio::test]
+    async fn client_vanishing_still_owes_one_preempt() {
+        let sock = temp_sock("van").await;
+        let listener = UnixListener::bind(&sock).unwrap();
+        let (_srv_out, mut srv_in) = spawn_server(listener).await;
+        let cfg = VoiceLaneConfig {
+            osagent_sock: sock,
+            heartbeat_timeout: Duration::from_secs(60),
+        };
+        let (lane, client_tx, _client_rx) = lane(cfg);
+        tokio::spawn(lane.run());
+        drop(client_tx); // browser vanished
+        let line = tokio::time::timeout(Duration::from_secs(2), srv_in.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(line.contains("\"source\":\"watchdog\""));
+    }
+
+    #[tokio::test]
+    async fn missing_socket_fails_fast_with_clear_error() {
+        let cfg = VoiceLaneConfig {
+            osagent_sock: std::env::temp_dir().join("fdw-voice-nope.sock"),
+            heartbeat_timeout: Duration::from_secs(1),
+        };
+        let (lane, _tx, _rx) = lane(cfg);
+        let err = lane.run().await.unwrap_err();
+        assert!(err.contains("osagent voice socket unavailable"));
+    }
+}

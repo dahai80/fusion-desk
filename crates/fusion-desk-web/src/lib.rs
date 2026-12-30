@@ -11,6 +11,7 @@ mod login;
 mod mobile;
 pub mod security;
 pub mod update;
+pub mod voice;
 
 #[rustfmt::skip]
 #[path = "../../../vendor/airhand/web/src/console.rs"]
