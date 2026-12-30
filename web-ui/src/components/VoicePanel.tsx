@@ -326,7 +326,12 @@ export function VoicePanel() {
                                 stopMic();
                             }
                         }}
-                        className={`relative flex h-24 w-24 flex-none select-none items-center justify-center rounded-full transition ${
+                        onPointerCancel={() => {
+                            setPressed(false);
+                            stopMic();
+                        }}
+                        onContextMenu={(e) => e.preventDefault()}
+                        className={`relative flex h-24 w-24 flex-none touch-none select-none items-center justify-center rounded-full transition ${
                             listening || pressed
                                 ? "scale-90 bg-indigo-600! text-white!"
                                 : "bg-indigo-100! text-indigo-700! hover:bg-indigo-200! dark:bg-indigo-500/25! dark:text-indigo-300! dark:hover:bg-indigo-500/40!"
