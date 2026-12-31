@@ -3,6 +3,8 @@ import { test } from "node:test";
 
 import {
     buildApprovalDecision,
+    buildAudioStart,
+    buildAudioStop,
     buildHeartbeat,
     buildPreempt,
     buildTextInput,
@@ -51,6 +53,21 @@ test("text command rides user.input with the typed text", () => {
 
 test("heartbeat is the watchdog marker only", () => {
     assert.equal(JSON.parse(buildHeartbeat()).type, "heartbeat");
+});
+
+test("audio start names the fusion-speech ingress contract", () => {
+    const ev = JSON.parse(buildAudioStart());
+    // fusion-speech /stream/audio requires type:"start" — a frame without
+    // "type" is rejected as `unknown control type ''` and every PCM frame
+    // after it is dropped with `session not started`.
+    assert.equal(ev.type, "start");
+    assert.equal(ev.mode, "full_duplex");
+    assert.equal(ev.encoding, "int16");
+    assert.equal(ev.tts_sink, "ws");
+});
+
+test("audio stop is the bare ingress stop frame", () => {
+    assert.deepEqual(JSON.parse(buildAudioStop()), { type: "stop" });
 });
 
 test("inbound contract events classify without inventing types", () => {
