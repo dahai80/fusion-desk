@@ -88,3 +88,11 @@ export const classifyInbound = (line: string): Inbound | null => {
     if (ev.event === "speech.session.error") return { kind: "speechError", event: ev };
     return { kind: "other", event: ev };
 };
+
+// fusion-speech /stream/audio control contract: a session only starts on a
+// frame carrying type:"start"; binary PCM before that is dropped with
+// "session not started". full_duplex enables barge-in while TTS plays.
+export const buildAudioStart = (): string =>
+    JSON.stringify({ type: "start", mode: "full_duplex", encoding: "int16", tts_sink: "ws" });
+
+export const buildAudioStop = (): string => JSON.stringify({ type: "stop" });
