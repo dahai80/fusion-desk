@@ -4,6 +4,7 @@ import type { RemoteSession } from "@vendor/lib/session.ts";
 import { IconKeyboard } from "@vendor/components/Icons.tsx";
 import { t, useLang } from "@vendor/lib/i18n.ts";
 import { isDoubleTap, pinchZoom, type TapPoint } from "../lib/pinch.ts";
+import { isRightTap, normalizedPoint, rightClickEvents } from "../lib/right-tap.ts";
 import { nextTextId, watchTextAreas } from "../lib/text-areas.ts";
 
 const HOLD_MS = 400;
@@ -66,6 +67,13 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
         let startSession: number | null = null;
         let host: HTMLElement;
         let pinch: { dist: number; zoom: number; middle: Point } | null = null;
+        // Two-finger tap = right-click (mobile convention). Track the
+        // gesture's contact time, worst finger drift and midpoint so a
+        // pinch or a resting pair never clicks.
+        let multiAt = 0;
+        let multiMove = 0;
+        let multiMid: Point | null = null;
+        let multiStart = new Map<number, Point>();
         let lastTap: TapPoint | null = null;
         let holdTimer: number | undefined;
         let markerTimer: number | undefined;
@@ -159,6 +167,10 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
             stopSingle();
             points.clear();
             pinch = null;
+            multiAt = 0;
+            multiMove = 0;
+            multiMid = null;
+            multiStart = new Map();
             mode = "pending";
         }
 
@@ -175,6 +187,12 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
                 stopSingle();
                 mode = "multi";
                 const [a, b] = points.values();
+                if (points.size === 2 && multiStart.size !== 2) {
+                    multiAt = performance.now();
+                    multiMove = 0;
+                    multiMid = midpoint(a, b);
+                    multiStart = new Map(points);
+                }
                 pinch = points.size === 2 ? { dist: distance(a, b), zoom: s.renderedZoom, middle: midpoint(a, b) } : null;
                 return;
             }
@@ -223,6 +241,11 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
                 if (!pinch || points.size !== 2) return;
                 const [a, b] = points.values();
                 const middle = midpoint(a, b);
+                multiMid = middle;
+                for (const [id, at0] of multiStart) {
+                    const cur = points.get(id);
+                    if (cur) multiMove = Math.max(multiMove, distance(at0, cur));
+                }
                 const before = s.screen.getBoundingClientRect();
                 const zoom = pinchZoom(pinch.dist, pinch.zoom, distance(a, b));
                 if (Math.abs(distance(a, b) - pinch.dist) >= 3 || s.scaleMode === "native") {
@@ -260,7 +283,20 @@ export function TouchGestures({ s, children }: { s: RemoteSession; children: Rea
             points.delete(e.pointerId);
             clearTimeout(holdTimer);
             if (mode === "multi") {
+                const twoFinger = points.size === 0 && multiStart.size === 2
+                    && multiMid !== null && s.canCaptureKeyboard && s.mode === "desktop";
+                const duration = performance.now() - multiAt;
+                const mid = multiMid;
+                const move = multiMove;
                 pinch = null;
+                multiAt = 0;
+                multiMove = 0;
+                multiMid = null;
+                multiStart = new Map();
+                if (twoFinger && mid && isRightTap(move, duration)) {
+                    const p = normalizedPoint(mid.clientX, mid.clientY, s.screen.getBoundingClientRect());
+                    s.input.enqueue(rightClickEvents(p), true);
+                }
                 return;
             }
             if (mode === "drag") {
